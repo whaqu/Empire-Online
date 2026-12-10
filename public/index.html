@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2b2622">
+<title>Empire Online</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="labels"></div>
+
+<header id="hud">
+  <div class="pill me"><span class="dot" id="mycolor"></span><b id="pname">-</b><small id="prank"></small></div>
+  <div class="pill"><span class="coin"></span><b id="gold">0</b></div>
+  <button class="pill" id="bagpill" data-open="bag"><span class="sack"></span><b id="bagn">0</b><small>/120</small></button>
+  <div class="spacer"></div>
+  <div class="pill warn hidden" id="slowpill">절약 모드</div>
+  <canvas id="mini" width="128" height="128"></canvas>
+</header>
+
+<div id="tip" class="hidden"></div>
+<div id="toasts"></div>
+<div id="ctx" class="hidden"></div>
+
+<nav id="dock">
+  <button data-open="bag"><i class="ic ic-bag"></i>가방</button>
+  <button data-open="nation"><i class="ic ic-crown"></i>나라</button>
+  <button data-open="army"><i class="ic ic-sword"></i>군사</button>
+  <button data-open="market" id="marketbtn" class="hidden"><i class="ic ic-coin"></i>시장</button>
+  <button data-open="chat"><i class="ic ic-chat"></i>대화</button>
+</nav>
+
+<section id="sheet" class="hidden">
+  <div class="sheet-head"><h2 id="sheet-title"></h2><button id="sheet-close" aria-label="닫기">✕</button></div>
+  <div id="sheet-body"></div>
+</section>
+
+<div id="intro">
+  <div class="intro-card">
+    <h1>Empire Online</h1>
+    <p class="sub">숲에서 나무를 베고, 땅을 사고, 나라를 세워 제국을 키우세요.</p>
+    <label>이름<input id="nameinput" maxlength="12" placeholder="닉네임" autocomplete="off"></label>
+    <button id="startbtn" class="primary big">시작하기</button>
+    <p class="keys">이동: 땅 누르기 · WASD / 화면 끌기: 둘러보기 · 휠/두 손가락: 확대</p>
+    <p id="introerr" class="err"></p>
+  </div>
+</div>
+<div id="conn" class="hidden"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

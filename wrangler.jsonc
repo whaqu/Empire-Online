@@ -1,0 +1,16 @@
+{
+  // Cloudflare Workers 무료 플랜 설정. 결제수단 없이 사용.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "empire-online",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "WORLD", "class_name": "World" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["World"] }],
+  "observability": { "enabled": true }
+}

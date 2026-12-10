@@ -1,0 +1,961 @@
+// Empire Online 서버 게임 로직 (호스팅과 무관한 순수 JS).
+// 어댑터(Cloudflare Durable Object / 로컬 Node)가 저장소와 연결을 넘겨준다.
+//
+// store: { put(key, obj), del(key) }   — 변경분만 쓴다
+// conn : { send(obj), att, saveAtt(), close(code, reason) }
+//        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
+import {
+  WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
+  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC,
+} from '../public/shared/data.js';
+import {
+  nodeById, clipMove, posAt, parcelInfo, parcelCenter, slotCenter, parcelIndex,
+  forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld,
+} from '../public/shared/world.js';
+import { resolveBattle, armySize } from '../public/shared/combat.js';
+
+const DAY = (t) => Math.floor(t / 86400000);
+const clampInt = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : lo);
+const cleanName = (s, max) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
+const bagCount = (bag) => RES_KEYS.reduce((s, k) => s + (bag[k] || 0), 0);
+const lvMult = (lv) => 1 + LEVEL_EFFECT_MULT * ((lv || 1) - 1);
+
+export function levelCost(kind, lv) {
+  const base = BUILDINGS[kind].cost;
+  const m = Math.pow(LEVEL_COST_MULT, lv);
+  return Object.fromEntries(Object.entries(base).map(([k, v]) => [k, Math.ceil(v * m)]));
+}
+export function rankOf(fame) {
+  let r = 0;
+  NATION.ranks.forEach((x, i) => { if (fame >= x.min) r = i; });
+  return r;
+}
+
+export class Game {
+  constructor(store, rows = [], opts = {}) {
+    initWorld();
+    this.dev = !!opts.dev; // 로컬 개발 서버에서만 켜짐 (Cloudflare에서는 항상 꺼짐)
+    this.store = store;
+    this.players = new Map();
+    this.nations = new Map();
+    this.parcels = new Map();   // index -> { o: 'p:id'|'n:id', b: [null|{k,lv,done,own}] }
+    this.nodes = new Map();     // id -> { a, t }
+    this.marches = new Map();
+    this.forts = new Map();     // id -> { down }
+    this.meta = { seq: 1, usage: { day: 0, req: 0, msgs: 0, rows: 0 } };
+    this.tokens = new Map();
+    this.online = new Map();    // pid -> conn
+    this.dirty = new Set();
+    for (const [key, v] of rows) this.loadRow(key, v);
+    for (const f of fortDefs()) if (!this.forts.has(f.id)) this.forts.set(f.id, { down: 0 });
+  }
+
+  loadRow(key, v) {
+    const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+    if (kind === 'p') { this.players.set(id, v); this.tokens.set(v.token, id); }
+    else if (kind === 'n') this.nations.set(id, v);
+    else if (kind === 'pc') this.parcels.set(Number(id), v);
+    else if (kind === 'nd') this.nodes.set(Number(id), v);
+    else if (kind === 'm') this.marches.set(id, v);
+    else if (kind === 'f') this.forts.set(id, v);
+    else if (kind === 'meta') this.meta = v;
+  }
+
+  // ---------- 저장 ----------
+  mark(key) { this.dirty.add(key); }
+  flush() {
+    for (const key of this.dirty) {
+      const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+      const map = { p: this.players, n: this.nations, pc: this.parcels, nd: this.nodes, m: this.marches, f: this.forts }[kind];
+      let v;
+      if (kind === 'meta') v = this.meta;
+      else v = map.get(kind === 'pc' || kind === 'nd' ? Number(id) : id);
+      if (v) this.store.put(key, v); else this.store.del(key);
+      this.meta.usage.rows++;
+    }
+    this.dirty.clear();
+  }
+  newId(prefix) { this.meta.seq++; this.mark('meta:0'); return prefix + this.meta.seq.toString(36); }
+
+  // ---------- 사용량 안전장치 ----------
+  usageTick(now, kind) {
+    const u = this.meta.usage;
+    const d = DAY(now);
+    if (u.day !== d) { u.day = d; u.req = 0; u.msgs = 0; u.rows = 0; this.mark('meta:0'); }
+    if (kind === 'conn') { u.req++; this.mark('meta:0'); }
+    else if (kind === 'msg') { u.msgs++; if (u.msgs % 400 === 0) this.mark('meta:0'); }
+  }
+  usageRatio() {
+    const u = this.meta.usage;
+    const req = u.req + u.msgs / USAGE.wsMsgRatio;
+    return Math.max(req / (USAGE.requestsPerDay * USAGE.share), u.rows / (USAGE.rowsWrittenPerDay * USAGE.share));
+  }
+  usageLevel() {
+    const r = this.usageRatio();
+    return r >= USAGE.closeAt ? 2 : r >= USAGE.slowAt ? 1 : 0;
+  }
+
+  // ---------- 연결 ----------
+  // 동면에서 깨어났을 때 살아있는 연결 복구
+  restore(conn) {
+    const pid = conn.att && conn.att.pid;
+    if (pid && this.players.has(pid)) this.online.set(pid, conn);
+  }
+
+  message(conn, raw, now) {
+    this.now = now;
+    this.usageTick(now, 'msg');
+    // 연결당 속도 제한
+    const rl = conn.rl || (conn.rl = { s: 0, n: 0 });
+    const sec = Math.floor(now / 1000);
+    if (rl.s !== sec) { rl.s = sec; rl.n = 0; }
+    if (++rl.n > USAGE.msgPerSecMax) return;
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m.t !== 'string' || (typeof raw === 'string' && raw.length > 2000)) return;
+    this.processDue(now);
+    if (m.t === 'hello') this.hello(conn, m, now);
+    else {
+      const pid = conn.att && conn.att.pid;
+      const p = pid && this.players.get(pid);
+      if (!p) return;
+      const fn = this['c_' + m.t];
+      if (typeof fn === 'function') {
+        const err = fn.call(this, p, m, now, conn);
+        if (typeof err === 'string') conn.send({ t: 'err', m: err });
+      }
+    }
+    this.flush();
+  }
+
+  hello(conn, m, now) {
+    if (conn.att && conn.att.pid) return;
+    const token = typeof m.token === 'string' && /^[a-f0-9]{32}$/.test(m.token) ? m.token : null;
+    if (!token) return conn.close(4000, 'bad token');
+    let pid = this.tokens.get(token);
+    if (!pid && this.usageLevel() >= 2) {
+      conn.send({ t: 'full', m: '오늘 서버 사용량이 한도에 가까워 새 입장을 잠시 막았어요. 한국 시간 오전 9시에 풀려요.' });
+      return conn.close(4001, 'usage');
+    }
+    this.usageTick(now, 'conn');
+    let p;
+    if (!pid) {
+      const name = cleanName(m.name, PLAYER.nameMax) || '방랑자';
+      pid = this.newId('u');
+      const sp = spawnPoint(this.players.size);
+      p = { id: pid, token, name, gold: PLAYER.startGold, bag: {}, fame: 0, nation: null, x: sp.x, y: sp.y, created: now };
+      this.players.set(pid, p);
+      this.tokens.set(token, pid);
+      this.mark('p:' + pid);
+    } else {
+      p = this.players.get(pid);
+      const nm = cleanName(m.name, PLAYER.nameMax);
+      if (nm && nm !== p.name) { p.name = nm; this.mark('p:' + pid); }
+    }
+    const old = this.online.get(pid);
+    if (old && old !== conn) { old.att = {}; old.close(4002, 'replaced'); }
+    conn.att = { pid, mv: { fx: p.x, fy: p.y, tx: p.x, ty: p.y, t0: now, sp: PLAYER.speed }, g: null };
+    conn.saveAtt();
+    this.online.set(pid, conn);
+    conn.send(this.snapshot(p, now));
+    this.broadcast({ t: 'pl', p: this.pubPlayer(pid) }, pid);
+  }
+
+  close(conn, now) {
+    this.now = now;
+    const pid = conn.att && conn.att.pid;
+    if (!pid || this.online.get(pid) !== conn) return;
+    const p = this.players.get(pid);
+    this.settleGather(p, conn, now);
+    const pos = posAt(conn.att.mv, now);
+    p.x = pos.x; p.y = pos.y;
+    this.mark('p:' + pid);
+    this.online.delete(pid);
+    this.broadcast({ t: 'bye', id: pid });
+    this.flush();
+  }
+
+  broadcast(obj, except) {
+    for (const [pid, c] of this.online) if (pid !== except) c.send(obj);
+  }
+  sendTo(pid, obj) { const c = this.online.get(pid); if (c) c.send(obj); }
+  toast(pid, text) { this.sendTo(pid, { t: 'msg', m: text }); }
+
+  // ---------- 보이는 정보 ----------
+  pubPlayer(pid) {
+    const p = this.players.get(pid);
+    const c = this.online.get(pid);
+    return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null };
+  }
+  me(p) {
+    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation };
+  }
+  pubNation(n) {
+    return {
+      id: n.id, name: n.name, color: n.color, emp: n.emperor, cap: n.capital, open: n.open,
+      created: n.created, wars: n.wars, peace: n.peace || {},
+      mem: n.members.map((id) => { const p = this.players.get(id); return { id, name: p ? p.name : '?', fame: p ? p.fame : 0 }; }),
+      power: armySize(n.garrison),
+    };
+  }
+  privNation(n, now) {
+    this.settleNation(n, now);
+    return {
+      t: 'nx', id: n.id, stock: n.stock, gold: n.gold, gar: n.garrison, train: n.train,
+      cap: this.storageCap(n), maxMem: this.memberCap(n), req: Object.keys(n.req || {}),
+    };
+  }
+  sendNation(n, now) {
+    this.broadcast({ t: 'nat', n: this.pubNation(n) });
+    const priv = this.privNation(n, now);
+    for (const id of n.members) this.sendTo(id, priv);
+  }
+  sendParcel(i) {
+    this.broadcast({ t: 'pc', i, v: this.parcels.get(i) || null });
+  }
+  pubMarch(m) {
+    return { id: m.id, from: m.from, to: m.to, tp: m.tp, x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1, dep: m.dep, arr: m.arr, ph: m.ph, size: armySize(m.army) };
+  }
+
+  snapshot(p, now) {
+    const parcels = [];
+    for (const [i, v] of this.parcels) parcels.push([i, v]);
+    const nodes = [];
+    for (const [id, v] of this.nodes) nodes.push([id, v.a, v.t]);
+    const players = [];
+    for (const pid of this.online.keys()) players.push(this.pubPlayer(pid));
+    const nations = [...this.nations.values()].map((n) => this.pubNation(n));
+    const forts = fortDefs().map((f) => ({ ...f, down: this.forts.get(f.id).down }));
+    const snap = {
+      t: 'welcome', now, you: p.id, players, nations, parcels, nodes, forts,
+      marches: [...this.marches.values()].map((m) => this.pubMarch(m)),
+      me: this.me(p), slow: this.usageLevel() >= 1,
+    };
+    if (p.nation) snap.nx = this.privNation(this.nations.get(p.nation), now);
+    return snap;
+  }
+
+  // ---------- 위치 ----------
+  posOf(p, conn, now) {
+    conn = conn || this.online.get(p.id);
+    return conn ? posAt(conn.att.mv, now) : { x: p.x, y: p.y };
+  }
+  near(p, pt, r, now) {
+    const pos = this.posOf(p, null, now);
+    return Math.hypot(pos.x - pt.x, pos.y - pt.y) <= r;
+  }
+
+  c_move(p, m, now, conn) {
+    const last = conn.lastMove || 0;
+    const minMs = this.usageLevel() >= 1 ? USAGE.moveMinMsSlow : USAGE.moveMinMs;
+    if (now - last < minMs) return;
+    conn.lastMove = now;
+    if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
+    this.settleGather(p, conn, now);
+    const pos = posAt(conn.att.mv, now);
+    const to = clipMove(pos.x, pos.y, m.x, m.y);
+    conn.att.mv = { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: now, sp: PLAYER.speed };
+    conn.saveAtt();
+    this.broadcast({ t: 'mv', id: p.id, mv: conn.att.mv });
+  }
+
+  // ---------- 채집 ----------
+  nodeState(id, now) {
+    const nd = nodeById(id);
+    const def = NODES[nd.kind];
+    const st = this.nodes.get(id);
+    if (!st) return { a: def.max, nd, def };
+    const a = Math.min(def.max, st.a + def.regen * (now - st.t) / 1000);
+    return { a, nd, def };
+  }
+
+  c_gather(p, m, now, conn) {
+    const id = m.node;
+    const nd = nodeById(id);
+    if (!nd) return '채집할 수 없는 곳이에요.';
+    const pos = posAt(conn.att.mv, now);
+    if (Math.hypot(pos.x - nd.x, pos.y - nd.y) > PLAYER.gatherRange + 0.3) return '더 가까이 가야 해요.';
+    this.settleGather(p, conn, now);
+    if (bagCount(p.bag) >= PLAYER.bagCap) return '가방이 가득 찼어요.';
+    if (this.nodeState(id, now).a < 1) return '다 캐서 다시 자라는 중이에요.';
+    conn.att.mv = { fx: pos.x, fy: pos.y, tx: pos.x, ty: pos.y, t0: now, sp: PLAYER.speed };
+    conn.att.g = { node: id, t0: now };
+    conn.saveAtt();
+    this.broadcast({ t: 'g', id: p.id, node: id, mv: conn.att.mv });
+  }
+
+  c_stop(p, m, now, conn) {
+    if (this.settleGather(p, conn, now)) this.broadcast({ t: 'g', id: p.id, node: null });
+  }
+
+  settleGather(p, conn, now) {
+    if (!conn || !conn.att.g) return false;
+    const g = conn.att.g;
+    conn.att.g = null;
+    conn.saveAtt();
+    const { a, nd, def } = this.nodeState(g.node, now);
+    const secs = (now - g.t0) / 1000;
+    const space = PLAYER.bagCap - bagCount(p.bag);
+    const got = Math.max(0, Math.min(Math.floor(secs * def.rate), Math.floor(a), space));
+    if (got > 0) {
+      p.bag[def.res] = (p.bag[def.res] || 0) + got;
+      this.nodes.set(nd.id, { a: +(a - got).toFixed(2), t: now });
+      this.mark('nd:' + nd.id);
+      this.mark('p:' + p.id);
+      this.broadcast({ t: 'nd', id: nd.id, a: a - got, at: now });
+      p.fame += 0; // 채집 명성 없음(기부로만)
+    }
+    conn.send(this.me(p));
+    if (got > 0) conn.send({ t: 'got', res: def.res, n: got });
+    // 다 자란 노드는 저장에서 정리 (다음 기회에)
+    return true;
+  }
+
+  // ---------- 시장 ----------
+  atMarket(p, now) { return this.near(p, CENTER, TOWN_R + PLAYER.interactRange, now); }
+
+  c_sell(p, m, now) {
+    if (!this.atMarket(p, now)) return '중앙 마을 시장에서만 팔 수 있어요.';
+    const res = m.res;
+    if (!RES[res]) return;
+    const n = clampInt(m.n, 1, p.bag[res] || 0);
+    if (!p.bag[res]) return '팔 물건이 없어요.';
+    p.bag[res] -= n;
+    if (!p.bag[res]) delete p.bag[res];
+    p.gold += n * RES[res].sell;
+    this.mark('p:' + p.id);
+    this.sendTo(p.id, this.me(p));
+  }
+
+  c_buy(p, m, now) {
+    if (!this.atMarket(p, now)) return '중앙 마을 시장에서만 살 수 있어요.';
+    const res = m.res;
+    if (!RES[res]) return;
+    const room = PLAYER.bagCap - bagCount(p.bag);
+    const n = clampInt(m.n, 1, Math.min(room, Math.floor(p.gold / RES[res].buy)));
+    if (n < 1 || room < 1 || p.gold < RES[res].buy) return '돈이나 가방 공간이 부족해요.';
+    p.gold -= n * RES[res].buy;
+    p.bag[res] = (p.bag[res] || 0) + n;
+    this.mark('p:' + p.id);
+    this.sendTo(p.id, this.me(p));
+  }
+
+  // ---------- 땅 ----------
+  ownedBy(owner) {
+    const out = [];
+    for (const [i, v] of this.parcels) if (v.o === owner) out.push(i);
+    return out;
+  }
+
+  c_land(p, m, now) {
+    const i = m.i;
+    if (!Number.isInteger(i) || i < 0 || i >= PARCELS_PER_ROW * PARCELS_PER_ROW) return;
+    const info = parcelInfo(i);
+    if (!info.buyable) return info.kind === 'forest' ? '공용 숲은 살 수 없어요.' : info.kind === 'mine' ? '공용 광산은 살 수 없어요.' : '살 수 없는 땅이에요.';
+    if (this.parcels.has(i)) return '이미 주인이 있는 땅이에요.';
+    if (!this.near(p, parcelCenter(i), WORLD.parcel, now)) return '그 땅 가까이 가야 살 수 있어요.';
+    const owner = p.nation ? 'n:' + p.nation : 'p:' + p.id;
+    const owned = this.ownedBy(owner);
+    if (p.nation) {
+      const n = this.nations.get(p.nation);
+      if (rankOf(p.fame) < NATION.buildRankMin && n.emperor !== p.id) return '나라 땅은 기사 이상만 살 수 있어요.';
+      const max = LAND.maxPerNationBase + LAND.maxPerNationPerMember * n.members.length;
+      if (owned.length >= max) return `나라 땅은 최대 ${max}필지예요.`;
+      if (!owned.some((j) => Math.abs(j % PARCELS_PER_ROW - i % PARCELS_PER_ROW) + Math.abs(Math.floor(j / PARCELS_PER_ROW) - Math.floor(i / PARCELS_PER_ROW)) <= 2))
+        return '나라 땅 근처(2칸 이내)만 넓힐 수 있어요.';
+    } else if (owned.length >= LAND.maxPerPlayer) return `개인은 최대 ${LAND.maxPerPlayer}필지까지예요.`;
+    if (p.gold < info.price) return `돈이 부족해요 (${info.price}골드).`;
+    p.gold -= info.price;
+    this.parcels.set(i, { o: owner, b: [null, null, null, null] });
+    this.mark('pc:' + i); this.mark('p:' + p.id);
+    this.sendParcel(i);
+    this.sendTo(p.id, this.me(p));
+  }
+
+  // ---------- 나라 ----------
+  c_found(p, m, now) {
+    if (p.nation) return '이미 나라에 속해 있어요.';
+    const name = cleanName(m.name, NATION.nameMax);
+    if (name.length < 2) return '나라 이름은 2글자 이상이에요.';
+    for (const n of this.nations.values()) if (n.name === name) return '같은 이름의 나라가 있어요.';
+    const i = m.i;
+    const pc = this.parcels.get(i);
+    if (!pc || pc.o !== 'p:' + p.id) return '내 땅을 골라야 해요.';
+    if (!this.near(p, parcelCenter(i), WORLD.parcel, now)) return '그 땅 위에서 건국해야 해요.';
+    const cost = NATION.foundCost;
+    if (p.gold < (cost.gold || 0)) return '돈이 부족해요.';
+    for (const [k, v] of Object.entries(cost)) if (k !== 'gold' && (p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개 필요).`;
+    const slot = pc.b.findIndex((b) => !b);
+    if (slot < 0) return '궁전을 지을 빈칸이 없어요.';
+    for (const [k, v] of Object.entries(cost)) {
+      if (k === 'gold') p.gold -= v;
+      else { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
+    }
+    const id = this.newId('n');
+    const used = new Set([...this.nations.values()].map((n) => n.color));
+    const color = NATION.colors.find((c) => !used.has(c)) || NATION.colors[this.nations.size % NATION.colors.length];
+    const n = {
+      id, name, color, emperor: p.id, members: [p.id], capital: i, created: now, open: true,
+      stock: {}, gold: 0, garrison: { inf: 0, cav: 0, art: 0 }, train: [], fp: {}, last: now,
+      wars: {}, peace: {}, req: {},
+    };
+    pc.b[slot] = { k: 'capital', lv: 1, done: now };
+    this.nations.set(id, n);
+    this.joinParcels(p, n);
+    p.nation = id; p.fame = 0;
+    this.mark('n:' + id); this.mark('p:' + p.id);
+    this.sendNation(n, now);
+    this.sendTo(p.id, this.me(p));
+    this.broadcast({ t: 'news', m: `새 나라 「${name}」이(가) 세워졌어요!` });
+  }
+
+  joinParcels(p, n) {
+    for (const i of this.ownedBy('p:' + p.id)) {
+      this.parcels.get(i).o = 'n:' + n.id;
+      this.mark('pc:' + i);
+      this.sendParcel(i);
+    }
+  }
+
+  memberCap(n) {
+    let cap = NATION.baseMembers;
+    this.eachBuilding(n, (b, now) => { if (b.k === 'house' && b.done <= now) cap += BUILDINGS.house.members * b.lv; });
+    return cap;
+  }
+  storageCap(n) {
+    let cap = NATION.storageBase;
+    this.eachBuilding(n, (b, now) => {
+      if (b.k === 'warehouse' && b.done <= now) cap += BUILDINGS.warehouse.storage * lvMult(b.lv);
+      if (b.k === 'capital') cap += 200 * (b.lv - 1);
+    });
+    return Math.floor(cap);
+  }
+  eachBuilding(n, fn) {
+    const now = this.now || Date.now();
+    for (const [i, v] of this.parcels) if (v.o === 'n:' + n.id) v.b.forEach((b, s) => { if (b) fn(b, now, i, s); });
+  }
+
+  addMember(n, p, now) {
+    p.nation = n.id; p.fame = 0;
+    if (!n.members.includes(p.id)) n.members.push(p.id);
+    this.joinParcels(p, n);
+    this.mark('p:' + p.id); this.mark('n:' + n.id);
+    this.sendTo(p.id, this.me(p));
+  }
+
+  c_join(p, m, now) {
+    if (p.nation) return '이미 나라에 속해 있어요.';
+    const n = this.nations.get(m.n);
+    if (!n) return;
+    if (n.members.length >= this.memberCap(n)) return '그 나라는 인원이 가득 찼어요 (집이 더 필요해요).';
+    if (n.open) {
+      this.addMember(n, p, now);
+      this.sendNation(n, now);
+      this.toast(n.emperor, `${p.name}님이 나라에 합류했어요.`);
+    } else {
+      n.req = n.req || {};
+      n.req[p.id] = now;
+      this.mark('n:' + n.id);
+      this.sendNation(n, now);
+      this.toast(n.emperor, `${p.name}님이 합류를 신청했어요.`);
+      return '합류 신청을 보냈어요. 황제가 승인하면 들어가요.';
+    }
+  }
+
+  c_approve(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || n.emperor !== p.id) return;
+    const q = this.players.get(m.p);
+    if (!n.req || !n.req[m.p]) return;
+    delete n.req[m.p];
+    this.mark('n:' + n.id);
+    if (m.ok && q && !q.nation && n.members.length < this.memberCap(n)) {
+      this.addMember(n, q, now);
+      this.toast(q.id, `「${n.name}」에 합류했어요!`);
+    }
+    this.sendNation(n, now);
+  }
+
+  c_open(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || n.emperor !== p.id) return;
+    n.open = !!m.v;
+    this.mark('n:' + n.id);
+    this.sendNation(n, now);
+  }
+
+  c_leave(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n) return;
+    n.members = n.members.filter((id) => id !== p.id);
+    p.nation = null; p.fame = 0;
+    this.mark('p:' + p.id); this.mark('n:' + n.id);
+    if (!n.members.length) this.dissolve(n, p, now);
+    else {
+      if (n.emperor === p.id) {
+        n.emperor = n.members.slice().sort((a, b) => (this.players.get(b).fame - this.players.get(a).fame))[0];
+        this.toast(n.emperor, '당신이 새 황제가 되었어요.');
+      }
+      this.sendNation(n, now);
+    }
+    this.sendTo(p.id, this.me(p));
+  }
+
+  dissolve(n, heir, now) {
+    for (const [i, v] of this.parcels) {
+      if (v.o !== 'n:' + n.id) continue;
+      if (heir) {
+        v.o = 'p:' + heir.id;
+        v.b = v.b.map((b) => (b && b.k === 'house' ? b : null));
+      } else this.parcels.delete(i);
+      this.mark('pc:' + i);
+      this.sendParcel(i);
+    }
+    for (const o of this.nations.values()) {
+      if (o.wars[n.id] !== undefined) { delete o.wars[n.id]; this.mark('n:' + o.id); }
+      if (o.peace && o.peace[n.id]) { delete o.peace[n.id]; this.mark('n:' + o.id); }
+    }
+    for (const mr of this.marches.values()) if (mr.from === n.id) { this.marches.delete(mr.id); this.mark('m:' + mr.id); }
+    this.nations.delete(n.id);
+    this.mark('n:' + n.id);
+    this.broadcast({ t: 'natdel', id: n.id });
+  }
+
+  // 국고에 기부 → 명성
+  c_donate(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n) return '나라에 속해야 기부할 수 있어요.';
+    if (!this.nearNationDepot(p, n, now)) return '궁전이나 창고 근처에서 기부할 수 있어요.';
+    this.settleNation(n, now);
+    const cap = this.storageCap(n);
+    let fame = 0, any = false;
+    for (const k of RES_KEYS) {
+      const want = clampInt(m.res && m.res[k], 0, p.bag[k] || 0);
+      const n2 = Math.min(want, Math.max(0, cap - (n.stock[k] || 0)));
+      if (n2 <= 0) continue;
+      p.bag[k] -= n2; if (!p.bag[k]) delete p.bag[k];
+      n.stock[k] = (n.stock[k] || 0) + n2;
+      fame += n2 * NATION.donateFame[k];
+      any = true;
+    }
+    const g = clampInt(m.gold, 0, p.gold);
+    if (g > 0) { p.gold -= g; n.gold += g; fame += g * NATION.donateFame.gold; any = true; }
+    if (!any) return '기부할 것이 없거나 국고가 가득 찼어요.';
+    const before = rankOf(p.fame);
+    p.fame = Math.round((p.fame + fame) * 10) / 10;
+    this.mark('p:' + p.id); this.mark('n:' + n.id);
+    this.sendTo(p.id, this.me(p));
+    this.sendNation(n, now);
+    if (rankOf(p.fame) > before) this.broadcast({ t: 'news', m: `${p.name}님이 「${n.name}」의 ${NATION.ranks[rankOf(p.fame)].name}이(가) 되었어요.` });
+  }
+
+  nearNationDepot(p, n, now) {
+    let ok = false;
+    this.eachBuilding(n, (b, t, i, s) => {
+      if (ok || (b.k !== 'capital' && b.k !== 'warehouse') || b.done > now) return;
+      if (this.near(p, slotCenter(i, s), PLAYER.interactRange, now)) ok = true;
+    });
+    return ok;
+  }
+
+  // ---------- 건설 ----------
+  c_build(p, m, now) {
+    const i = m.i, slot = m.s, kind = m.k;
+    const def = BUILDINGS[kind];
+    if (!def || def.buildable === false) return;
+    if (!Number.isInteger(slot) || slot < 0 || slot >= WORLD.slotsPerParcel) return;
+    const pc = this.parcels.get(i);
+    if (!pc) return '먼저 땅을 사야 해요.';
+    const n = p.nation && this.nations.get(p.nation);
+    const mine = pc.o === 'p:' + p.id || (n && pc.o === 'n:' + n.id);
+    if (!mine) return '내 땅(또는 우리 나라 땅)에만 지을 수 있어요.';
+    if (pc.b[slot]) return '이미 건물이 있어요.';
+    if (!this.near(p, slotCenter(i, slot), PLAYER.interactRange + 2, now)) return '지을 곳 가까이 가야 해요.';
+    if (def.personal) {
+      for (const [k, v] of Object.entries(def.cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
+      for (const [k, v] of Object.entries(def.cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
+      pc.b[slot] = { k: kind, lv: 1, done: now + def.time * 1000, own: p.id };
+      this.mark('p:' + p.id);
+      this.sendTo(p.id, this.me(p));
+    } else {
+      if (!n) return '나라 건물은 건국 후에 지을 수 있어요.';
+      if (n.emperor !== p.id && rankOf(p.fame) < NATION.buildRankMin) return '나라 건물은 황제나 기사 이상만 지을 수 있어요.';
+      this.settleNation(n, now);
+      for (const [k, v] of Object.entries(def.cost)) if ((n.stock[k] || 0) < v) return `국고에 ${RES[k].name}이(가) 부족해요 (${v}개).`;
+      for (const [k, v] of Object.entries(def.cost)) n.stock[k] -= v;
+      pc.b[slot] = { k: kind, lv: 1, done: now + def.time * 1000 };
+      this.mark('n:' + n.id);
+      this.sendNation(n, now);
+    }
+    this.mark('pc:' + i);
+    this.sendParcel(i);
+  }
+
+  c_upgrade(p, m, now) {
+    const pc = this.parcels.get(m.i);
+    const b = pc && pc.b[m.s];
+    if (!b) return;
+    const def = BUILDINGS[b.k];
+    if (b.done > now) return '아직 짓는 중이에요.';
+    if (b.lv >= def.maxLevel) return '최고 단계예요.';
+    const cost = b.k === 'capital' ? { stone: 150 * b.lv, plank: 60 * b.lv, iron: 20 * b.lv } : levelCost(b.k, b.lv);
+    const n = p.nation && this.nations.get(p.nation);
+    const t = (def.time || 60) * 1000 * (b.lv + 1);
+    if (def.personal) {
+      if (b.own !== p.id) return '내 집만 고칠 수 있어요.';
+      for (const [k, v] of Object.entries(cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
+      for (const [k, v] of Object.entries(cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
+      this.mark('p:' + p.id);
+      this.sendTo(p.id, this.me(p));
+    } else {
+      if (!n || pc.o !== 'n:' + n.id) return;
+      if (n.emperor !== p.id && rankOf(p.fame) < NATION.buildRankMin) return '황제나 기사 이상만 올릴 수 있어요.';
+      this.settleNation(n, now);
+      for (const [k, v] of Object.entries(cost)) if ((n.stock[k] || 0) < v) return `국고에 ${RES[k].name}이(가) 부족해요 (${v}개).`;
+      for (const [k, v] of Object.entries(cost)) n.stock[k] -= v;
+      this.mark('n:' + n.id);
+      this.sendNation(n, now);
+    }
+    b.lv++;
+    b.done = now + t;
+    this.mark('pc:' + m.i);
+    this.sendParcel(m.i);
+  }
+
+  c_demolish(p, m, now) {
+    const pc = this.parcels.get(m.i);
+    const b = pc && pc.b[m.s];
+    if (!b || b.k === 'capital') return;
+    const n = p.nation && this.nations.get(p.nation);
+    const ok = b.own === p.id || (n && pc.o === 'n:' + n.id && n.emperor === p.id);
+    if (!ok) return '철거 권한이 없어요.';
+    pc.b[m.s] = null;
+    this.mark('pc:' + m.i);
+    this.sendParcel(m.i);
+  }
+
+  // ---------- 생산 (접속하지 않아도 시간에 따라 계산) ----------
+  settleNation(n, now) {
+    const dt = now - (n.last || now);
+    if (dt <= 0) return;
+    n.last = now;
+    const cap = this.storageCap(n);
+    n.fp = n.fp || {};
+    // 공장: 순서대로 (제재소 → 제련소 → 공방)
+    const facs = [];
+    this.eachBuilding(n, (b, t, i, s) => { if (BUILDINGS[b.k].recipe) facs.push({ b, key: i + '_' + s, ord: ['sawmill', 'smelter', 'workshop'].indexOf(b.k) }); });
+    facs.sort((a, b) => a.ord - b.ord);
+    for (const f of facs) {
+      const r = BUILDINGS[f.b.k].recipe;
+      const cyc = (r.cycle * 1000) / lvMult(f.b.lv);
+      const from = Math.max(now - dt, f.b.done);
+      if (from >= now) continue;
+      let prog = (n.fp[f.key] || 0) + (now - from);
+      let cycles = Math.floor(prog / cyc);
+      for (const [k, v] of Object.entries(r.in)) cycles = Math.min(cycles, Math.floor((n.stock[k] || 0) / v));
+      for (const [k, v] of Object.entries(r.out)) cycles = Math.min(cycles, Math.floor(Math.max(0, cap - (n.stock[k] || 0)) / v));
+      cycles = Math.max(0, cycles);
+      for (const [k, v] of Object.entries(r.in)) n.stock[k] = (n.stock[k] || 0) - v * cycles;
+      for (const [k, v] of Object.entries(r.out)) n.stock[k] = (n.stock[k] || 0) + v * cycles;
+      prog -= cycles * cyc;
+      n.fp[f.key] = Math.min(prog, cyc); // 재료가 없으면 한 주기 이상 쌓이지 않음
+    }
+    // 훈련
+    while (n.train.length) {
+      const q = n.train[0];
+      const per = UNITS[q.u].time * 1000;
+      const done = Math.min(q.n, Math.floor((now - q.st) / per));
+      const add = done - (q.got || 0);
+      if (add > 0) { n.garrison[q.u] += add; q.got = done; }
+      if (q.got >= q.n) {
+        n.train.shift();
+        if (n.train.length) n.train[0].st = Math.max(n.train[0].st, q.st + q.n * per);
+      } else break;
+    }
+    this.mark('n:' + n.id);
+  }
+
+  c_nation(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (n) this.sendTo(p.id, this.privNation(n, now));
+  }
+
+  hasBuilding(n, kind, now) {
+    let lv = 0;
+    this.eachBuilding(n, (b) => { if (b.k === kind && b.done <= now) lv = Math.max(lv, b.lv); });
+    return lv;
+  }
+
+  c_train(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n) return;
+    if (n.emperor !== p.id && rankOf(p.fame) < NATION.buildRankMin) return '황제나 기사 이상만 훈련시킬 수 있어요.';
+    const u = UNITS[m.u];
+    if (!u) return;
+    const bl = this.hasBuilding(n, 'barracks', now);
+    if (!bl) return '병영이 있어야 해요.';
+    if (m.u === 'art' && !this.hasBuilding(n, 'workshop', now)) return '포병은 공방이 있어야 해요.';
+    this.settleNation(n, now);
+    const queued = n.train.reduce((s, q) => s + q.n - (q.got || 0), 0);
+    let cnt = clampInt(m.n, 1, COMBAT.maxQueue - queued);
+    if (cnt < 1) return '훈련 대기열이 가득 찼어요.';
+    for (const [k, v] of Object.entries(u.cost)) {
+      const have = k === 'gold' ? n.gold : (n.stock[k] || 0);
+      cnt = Math.min(cnt, Math.floor(have / v));
+    }
+    if (cnt < 1) return '국고 자원이 부족해요.';
+    for (const [k, v] of Object.entries(u.cost)) {
+      if (k === 'gold') n.gold -= v * cnt; else n.stock[k] -= v * cnt;
+    }
+    const last = n.train[n.train.length - 1];
+    const st = last ? Math.max(now, last.st + last.n * UNITS[last.u].time * 1000) : now;
+    // 병영 레벨이 높을수록 빨리 훈련: 시작 시각을 당기는 대신 시간당 처리량 증가는 v2
+    n.train.push({ u: m.u, n: cnt, st, got: 0 });
+    this.mark('n:' + n.id);
+    this.sendNation(n, now);
+  }
+
+  // ---------- 외교·전쟁 ----------
+  c_war(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    const o = this.nations.get(m.n);
+    if (!n || !o || n.id === o.id) return;
+    if (n.emperor !== p.id) return '황제만 선전포고할 수 있어요.';
+    if (n.wars[o.id] !== undefined) return '이미 전쟁 중이에요.';
+    n.wars[o.id] = now; o.wars[n.id] = now;
+    delete n.peace[o.id]; delete o.peace[n.id];
+    this.mark('n:' + n.id); this.mark('n:' + o.id);
+    this.sendNation(n, now); this.sendNation(o, now);
+    this.broadcast({ t: 'news', m: `「${n.name}」이(가) 「${o.name}」에 선전포고! ${Math.round(NATION.warDelaySec / 60)}분 뒤 공격할 수 있어요.` });
+  }
+
+  c_peace(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    const o = this.nations.get(m.n);
+    if (!n || !o || n.emperor !== p.id || n.wars[o.id] === undefined) return;
+    if (o.peace[n.id]) {
+      delete n.wars[o.id]; delete o.wars[n.id]; delete o.peace[n.id]; delete n.peace[o.id];
+      this.broadcast({ t: 'news', m: `「${n.name}」와(과) 「${o.name}」이(가) 평화 조약을 맺었어요.` });
+    } else {
+      n.peace[o.id] = now;
+      this.toast(o.emperor, `「${n.name}」이(가) 평화를 제안했어요.`);
+    }
+    this.mark('n:' + n.id); this.mark('n:' + o.id);
+    this.sendNation(n, now); this.sendNation(o, now);
+  }
+
+  c_attack(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n) return;
+    if (n.emperor !== p.id) return '황제만 출정을 명령할 수 있어요.';
+    this.settleNation(n, now);
+    const army = {};
+    for (const k of UNIT_KEYS) army[k] = clampInt(m.army && m.army[k], 0, n.garrison[k]);
+    if (!armySize(army)) return '보낼 병력을 골라 주세요.';
+    let target, tp, to;
+    if (m.fort) {
+      const f = fortDefs().find((x) => x.id === m.fort);
+      if (!f) return;
+      if (this.forts.get(f.id).down > now) return '그 요새는 이미 무너졌어요. 다시 세워지길 기다려요.';
+      target = parcelCenter(f.parcel); tp = 'f'; to = f.id;
+    } else {
+      const o = this.nations.get(m.n);
+      if (!o || o.id === n.id) return;
+      if (n.wars[o.id] === undefined) return '먼저 선전포고해야 해요.';
+      if (now < n.wars[o.id] + NATION.warDelaySec * 1000) return '아직 전쟁 준비 시간이에요.';
+      if (now < o.created + NATION.shieldMin * 60000) return '신생 나라 보호 중이에요.';
+      target = parcelCenter(o.capital); tp = 'n'; to = o.id;
+    }
+    const from = parcelCenter(n.capital);
+    const d = Math.hypot(target.x - from.x, target.y - from.y);
+    const dur = Math.max(5000, (d / COMBAT.marchSpeed) * 1000);
+    for (const k of UNIT_KEYS) n.garrison[k] -= army[k];
+    const id = this.newId('m');
+    const mr = { id, from: n.id, to, tp, army, x0: from.x, y0: from.y, x1: target.x, y1: target.y, dep: now, arr: Math.round(now + dur), ph: 'go', loot: {} };
+    this.marches.set(id, mr);
+    this.mark('m:' + id); this.mark('n:' + n.id);
+    this.broadcast({ t: 'mr', m: this.pubMarch(mr) });
+    this.sendNation(n, now);
+    if (tp === 'n') {
+      const o = this.nations.get(to);
+      for (const pid of o.members) this.toast(pid, `⚔ 「${n.name}」 군대 ${armySize(army)}명이 쳐들어와요! ${Math.round(dur / 1000)}초 뒤 도착.`);
+    }
+  }
+
+  // 도착한 행군 처리 (명령·알람 때마다 호출)
+  processDue(now) {
+    let any = false;
+    for (const mr of [...this.marches.values()].sort((a, b) => a.arr - b.arr)) {
+      if (mr.arr > now) continue;
+      any = true;
+      if (mr.ph === 'go') this.arrive(mr, mr.arr);
+      else this.returnHome(mr, mr.arr);
+    }
+    if (any) this.flush();
+  }
+
+  defenseOf(n, now) {
+    let towerDmg = 0, hpMult = 1, structHp = 0;
+    this.eachBuilding(n, (b, t, i) => {
+      if (b.done > now && b.k !== 'capital') return;
+      if (b.k === 'tower') towerDmg += BUILDINGS.tower.defense * lvMult(b.lv);
+      if (b.k === 'wall') hpMult += BUILDINGS.wall.hpBonus * lvMult(b.lv);
+      if (b.k === 'capital' && i === n.capital) structHp = BUILDINGS.capital.hp * b.lv;
+    });
+    return { towerDmg, hpMult, structHp: structHp * hpMult };
+  }
+
+  arrive(mr, now) {
+    const att = this.nations.get(mr.from);
+    if (!att) { this.marches.delete(mr.id); this.mark('m:' + mr.id); return; }
+    let res, report;
+    if (mr.tp === 'f') {
+      const f = fortDefs().find((x) => x.id === mr.to);
+      const st = this.forts.get(f.id);
+      if (st.down > now) {
+        res = { aLeft: mr.army, dLeft: {}, defWiped: false, captured: false, rounds: 0, log: [] };
+        report = '요새가 이미 무너져 있었어요.';
+      } else {
+        const mult = 1 + NPC.growPerLevel * (f.level - 1);
+        const gar = Object.fromEntries(UNIT_KEYS.map((k) => [k, Math.round(NPC.garrison[k] * mult)]));
+        res = resolveBattle(mr.army, gar, { towerDmg: 10 * f.level, hpMult: 1, structHp: 250 * f.level });
+        if (res.captured) {
+          st.down = now + NPC.respawnSec * 1000;
+          this.mark('f:' + f.id);
+          for (const [k, v] of Object.entries(NPC.reward)) mr.loot[k] = Math.round(v * mult);
+          this.broadcast({ t: 'fort', id: f.id, down: st.down });
+          report = '도적 요새를 무너뜨렸어요!';
+        } else report = res.defWiped ? '수비군은 무찔렀지만 요새를 부수지 못했어요.' : '도적 요새 공격에 실패했어요.';
+      }
+    } else {
+      const def = this.nations.get(mr.to);
+      if (!def) {
+        res = { aLeft: mr.army, dLeft: {}, defWiped: false, captured: false, rounds: 0, log: [] };
+        report = '목표 나라가 이미 사라졌어요.';
+      } else {
+        this.settleNation(def, now);
+        res = resolveBattle(mr.army, def.garrison, this.defenseOf(def, now));
+        def.garrison = res.dLeft;
+        this.mark('n:' + def.id);
+        if (res.captured) {
+          report = `「${def.name}」을(를) 점령했어요!`;
+          this.conquer(att, def, mr, now);
+        } else if (res.defWiped) {
+          const protect = Math.min(0.6, this.hasBuilding(def, 'warehouse', now) ? BUILDINGS.warehouse.protect * lvMult(this.hasBuilding(def, 'warehouse', now)) : 0);
+          for (const k of RES_KEYS) {
+            const take = Math.floor((def.stock[k] || 0) * COMBAT.loot * (1 - protect));
+            if (take > 0) { def.stock[k] -= take; mr.loot[k] = take; }
+          }
+          const g = Math.floor(def.gold * COMBAT.loot * (1 - protect));
+          def.gold -= g; mr.loot.gold = g;
+          report = `「${def.name}」을(를) 약탈했어요.`;
+          this.sendNation(def, now);
+        } else {
+          report = `「${def.name}」 공격에 실패했어요.`;
+          this.sendNation(def, now);
+        }
+        for (const pid of (this.nations.get(def.id) || { members: [] }).members) {
+          this.sendTo(pid, { t: 'battle', who: 'def', vs: att.name, res: this.battleSummary(res), report: res.captured ? '나라가 점령당했어요…' : res.defWiped ? '수비군이 무너지고 약탈당했어요.' : '적을 막아냈어요!' });
+        }
+      }
+    }
+    for (const pid of att.members) this.sendTo(pid, { t: 'battle', who: 'att', res: this.battleSummary(res), report, loot: mr.loot });
+    // 생존자 귀환
+    mr.army = res.aLeft;
+    if (armySize(mr.army) > 0) {
+      const dur = mr.arr - mr.dep;
+      mr.ph = 'back'; mr.dep = now; mr.arr = now + dur;
+      [mr.x0, mr.y0, mr.x1, mr.y1] = [mr.x1, mr.y1, mr.x0, mr.y0];
+      this.mark('m:' + mr.id);
+      this.broadcast({ t: 'mr', m: this.pubMarch(mr) });
+    } else {
+      this.marches.delete(mr.id);
+      this.mark('m:' + mr.id);
+      this.broadcast({ t: 'mrdel', id: mr.id });
+    }
+  }
+
+  battleSummary(r) { return { aLeft: r.aLeft, dLeft: r.dLeft, rounds: r.rounds, log: r.log, captured: r.captured, defWiped: r.defWiped }; }
+
+  returnHome(mr, now) {
+    const n = this.nations.get(mr.from);
+    this.marches.delete(mr.id);
+    this.mark('m:' + mr.id);
+    this.broadcast({ t: 'mrdel', id: mr.id });
+    if (!n) return;
+    this.settleNation(n, now);
+    for (const k of UNIT_KEYS) n.garrison[k] += mr.army[k] || 0;
+    const cap = this.storageCap(n);
+    for (const [k, v] of Object.entries(mr.loot || {})) {
+      if (k === 'gold') n.gold += v;
+      else n.stock[k] = Math.min(cap, (n.stock[k] || 0) + v);
+    }
+    this.mark('n:' + n.id);
+    this.sendNation(n, now);
+    for (const pid of n.members) this.toast(pid, '군대가 돌아왔어요.');
+  }
+
+  // 수도 점령 → 패배국 인원·땅·국고가 점령국으로
+  conquer(att, def, mr, now) {
+    for (const [k, v] of Object.entries(def.stock)) if (v > 0) mr.loot[k] = (mr.loot[k] || 0) + v;
+    mr.loot.gold = (mr.loot.gold || 0) + def.gold;
+    for (const [i, v] of this.parcels) {
+      if (v.o !== 'n:' + def.id) continue;
+      v.o = 'n:' + att.id;
+      v.b = v.b.map((b) => (b && b.k === 'capital' ? null : b));
+      this.mark('pc:' + i);
+      this.sendParcel(i);
+    }
+    for (const pid of def.members) {
+      const q = this.players.get(pid);
+      if (!q) continue;
+      q.nation = att.id; q.fame = 0;
+      if (!att.members.includes(pid)) att.members.push(pid);
+      this.mark('p:' + pid);
+      this.sendTo(pid, this.me(q));
+    }
+    for (const mr2 of this.marches.values()) if (mr2.from === def.id && mr2.id !== mr.id) mr2.from = att.id;
+    def.members = [];
+    this.broadcast({ t: 'news', m: `「${att.name}」이(가) 「${def.name}」을(를) 점령했어요! 모든 백성이 합류합니다.` });
+    this.dissolve(def, null, now);
+    this.mark('n:' + att.id);
+    this.sendNation(att, now);
+  }
+
+  // 로컬 테스트용 치트
+  c_dev(p, m, now) {
+    if (!this.dev) return;
+    if (m.gold) p.gold += m.gold;
+    for (const [k, v] of Object.entries(m.bag || {})) if (RES[k]) p.bag[k] = (p.bag[k] || 0) + v;
+    const n = p.nation && this.nations.get(p.nation);
+    if (n && m.stock) { for (const [k, v] of Object.entries(m.stock)) if (RES[k]) n.stock[k] = (n.stock[k] || 0) + v; n.gold += m.ngold || 0; this.sendNation(n, now); }
+    if (n && m.gar) { for (const k of UNIT_KEYS) n.garrison[k] += m.gar[k] || 0; this.sendNation(n, now); }
+    if (m.fastBuild && n) this.eachBuilding(n, (b, t, i) => { if (b.done > now) { b.done = now; this.mark('pc:' + i); this.sendParcel(i); } });
+    if (m.tp) { const c = this.online.get(p.id); c.att.mv = { fx: m.tp.x, fy: m.tp.y, tx: m.tp.x, ty: m.tp.y, t0: now, sp: PLAYER.speed }; this.broadcast({ t: 'mv', id: p.id, mv: c.att.mv }); }
+    this.mark('p:' + p.id); if (n) this.mark('n:' + n.id);
+    this.sendTo(p.id, this.me(p));
+  }
+
+  c_chat(p, m, now, conn) {
+    const text = cleanName(m.m, 80);
+    if (!text) return;
+    if (now - (conn.lastChat || 0) < 1500) return;
+    conn.lastChat = now;
+    this.broadcast({ t: 'chat', id: p.id, name: p.name, m: text });
+  }
+
+  // 다음에 깨어나야 할 시각 (행군 도착)
+  nextWake() {
+    let t = Infinity;
+    for (const mr of this.marches.values()) t = Math.min(t, mr.arr);
+    return t;
+  }
+
+  alarm(now) {
+    this.now = now;
+    this.processDue(now);
+    this.flush();
+  }
+}
+
+export { bagCount };

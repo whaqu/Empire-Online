@@ -1,0 +1,235 @@
+// 결정적 월드 생성: 서버와 클라이언트가 같은 시드로 같은 지형을 만든다.
+// 지도는 네트워크로 보내지 않는다. 청크 단위로 필요할 때만 계산한다.
+import { WORLD, NODES, NPC, LAND } from './data.js';
+
+export const T = { WATER: 0, SAND: 1, GRASS: 2, FOREST: 3, MOUNT: 4, TOWN: 5, ROCKY: 6 };
+export const NODE_KINDS = ['tree', 'rock', 'coal', 'ore'];
+
+const S = WORLD.size;
+const P = WORLD.parcel;
+const C = WORLD.chunk;
+export const PARCELS_PER_ROW = S / P;
+export const CHUNKS_PER_ROW = S / C;
+export const CENTER = { x: S / 2, y: S / 2 };
+export const TOWN_R = 11;
+
+function hash(x, y, s) {
+  let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function smooth(t) { return t * t * (3 - 2 * t); }
+function vnoise(x, y, s) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = smooth(x - xi), yf = smooth(y - yi);
+  const a = hash(xi, yi, s), b = hash(xi + 1, yi, s);
+  const c = hash(xi, yi + 1, s), d = hash(xi + 1, yi + 1, s);
+  return a + (b - a) * xf + (c - a) * yf + (a - b - c + d) * xf * yf;
+}
+function fbm(x, y, s, oct = 4) {
+  let v = 0, amp = 0.5, f = 1, n = 0;
+  for (let i = 0; i < oct; i++) { v += vnoise(x * f, y * f, s + i * 17) * amp; n += amp; amp *= 0.5; f *= 2; }
+  return v / n;
+}
+
+const seed = WORLD.seed;
+
+// 0..1 높이 (물 < 0.36 < 모래 < 0.40 < 땅 < 0.70 < 바위지대 < 0.78 < 산)
+export function heightAt(x, y) {
+  const dx = (x - CENTER.x) / (S / 2), dy = (y - CENTER.y) / (S / 2);
+  const d2 = dx * dx + dy * dy;
+  let h = fbm(x / 110, y / 110, seed) * 0.7 + fbm(x / 28, y / 28, seed + 99, 3) * 0.3;
+  h = h + 0.3 - d2 * 0.5;
+  const dc = Math.hypot(x - CENTER.x, y - CENTER.y);
+  if (dc < TOWN_R + 6) h = Math.max(h, 0.5 - Math.max(0, dc - TOWN_R) * 0.01);
+  return h;
+}
+
+export function mountAt(x, y) {
+  const dc = Math.hypot(x - CENTER.x, y - CENTER.y);
+  const m = fbm(x / 64, y / 64, seed + 300, 4);
+  return m - Math.max(0, 1 - dc / 60) * 0.25;
+}
+
+export function tileAtRaw(x, y) {
+  if (x < 0 || y < 0 || x >= S || y >= S) return T.WATER;
+  const dc = Math.hypot(x + 0.5 - CENTER.x, y + 0.5 - CENTER.y);
+  if (dc < TOWN_R) return T.TOWN;
+  const h = heightAt(x + 0.5, y + 0.5);
+  if (h < 0.36) return T.WATER;
+  if (h < 0.40) return T.SAND;
+  const mt = mountAt(x + 0.5, y + 0.5);
+  if (mt > 0.665) return T.MOUNT;
+  if (mt > 0.615) return T.ROCKY;
+  const m = fbm(x / 45, y / 45, seed + 500, 3);
+  if (m > 0.57) return T.FOREST;
+  return T.GRASS;
+}
+
+// 청크 캐시 (타일 배열 + 채집 노드)
+const chunkCache = new Map();
+export function chunk(cx, cy) {
+  const key = cy * CHUNKS_PER_ROW + cx;
+  let ch = chunkCache.get(key);
+  if (ch) return ch;
+  const tiles = new Uint8Array(C * C);
+  const nodes = [];
+  for (let ly = 0; ly < C; ly++) {
+    for (let lx = 0; lx < C; lx++) {
+      const x = cx * C + lx, y = cy * C + ly;
+      const t = tileAtRaw(x, y);
+      tiles[ly * C + lx] = t;
+      const r = hash(x, y, seed + 7);
+      let kind = -1;
+      if (t === T.FOREST && r < 0.32) kind = 0;
+      else if (t === T.ROCKY && r < 0.2) {
+        const r2 = hash(x, y, seed + 11);
+        kind = r2 < 0.5 ? 1 : r2 < 0.8 ? 2 : 3;
+      } else if (t === T.GRASS && r < 0.006) kind = 0; // 들판의 외딴 나무
+      if (kind >= 0) {
+        const id = key * C * C + ly * C + lx;
+        nodes.push({
+          id, kind: NODE_KINDS[kind],
+          x: x + 0.5 + (hash(x, y, seed + 3) - 0.5) * 0.5,
+          y: y + 0.5 + (hash(x, y, seed + 4) - 0.5) * 0.5,
+          s: 0.8 + hash(x, y, seed + 5) * 0.5,
+        });
+      }
+    }
+  }
+  ch = { cx, cy, tiles, nodes };
+  if (chunkCache.size > 96) chunkCache.delete(chunkCache.keys().next().value);
+  chunkCache.set(key, ch);
+  return ch;
+}
+
+export function tileAt(x, y) {
+  x = Math.floor(x); y = Math.floor(y);
+  if (x < 0 || y < 0 || x >= S || y >= S) return T.WATER;
+  const ch = chunk(Math.floor(x / C), Math.floor(y / C));
+  return ch.tiles[(y % C) * C + (x % C)];
+}
+
+export function walkable(x, y) {
+  const t = tileAt(x, y);
+  return t !== T.WATER && t !== T.MOUNT;
+}
+
+export function nodeById(id) {
+  if (!Number.isInteger(id) || id < 0) return null;
+  const key = Math.floor(id / (C * C));
+  if (key >= CHUNKS_PER_ROW * CHUNKS_PER_ROW) return null;
+  const ch = chunk(key % CHUNKS_PER_ROW, Math.floor(key / CHUNKS_PER_ROW));
+  return ch.nodes.find((n) => n.id === id) || null;
+}
+
+export function nodeDef(kind) { return NODES[kind]; }
+
+// 직선 이동을 막히는 곳 직전에서 자른다
+export function clipMove(fx, fy, tx, ty) {
+  tx = Math.max(0.5, Math.min(S - 0.5, tx));
+  ty = Math.max(0.5, Math.min(S - 0.5, ty));
+  const d = Math.hypot(tx - fx, ty - fy);
+  if (d < 1e-6) return { x: fx, y: fy };
+  const steps = Math.ceil(d / 0.25);
+  let lx = fx, ly = fy;
+  for (let i = 1; i <= steps; i++) {
+    const k = i / steps;
+    const x = fx + (tx - fx) * k, y = fy + (ty - fy) * k;
+    if (!walkable(x, y)) return { x: lx, y: ly };
+    lx = x; ly = y;
+  }
+  return { x: tx, y: ty };
+}
+
+// 이동 상태 {fx,fy,tx,ty,t0,sp} 에서 시각 t의 위치
+export function posAt(mv, t) {
+  const d = Math.hypot(mv.tx - mv.fx, mv.ty - mv.fy);
+  if (d < 1e-6) return { x: mv.tx, y: mv.ty, moving: false };
+  const k = Math.min(1, Math.max(0, ((t - mv.t0) / 1000) * mv.sp / d));
+  return { x: mv.fx + (mv.tx - mv.fx) * k, y: mv.fy + (mv.ty - mv.fy) * k, moving: k < 1 };
+}
+
+// ---------- 필지 ----------
+export function parcelIndex(x, y) {
+  return Math.floor(y / P) * PARCELS_PER_ROW + Math.floor(x / P);
+}
+export function parcelOrigin(i) {
+  return { x: (i % PARCELS_PER_ROW) * P, y: Math.floor(i / PARCELS_PER_ROW) * P };
+}
+export function parcelCenter(i) {
+  const o = parcelOrigin(i);
+  return { x: o.x + P / 2, y: o.y + P / 2 };
+}
+export function slotCenter(i, slot) {
+  const o = parcelOrigin(i);
+  return { x: o.x + (slot % 2) * (P / 2) + P / 4, y: o.y + Math.floor(slot / 2) * (P / 2) + P / 4 };
+}
+
+const parcelInfoCache = new Map();
+// 공용(숲·광산·마을·물) 여부, 구매 가능 여부
+export function parcelInfo(i) {
+  let info = parcelInfoCache.get(i);
+  if (info) return info;
+  const o = parcelOrigin(i);
+  const cnt = [0, 0, 0, 0, 0, 0, 0];
+  for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) cnt[tileAt(o.x + x, o.y + y)]++;
+  const walk = P * P - cnt[T.WATER] - cnt[T.MOUNT];
+  let kind = 'land';
+  if (cnt[T.TOWN] > 0) kind = 'town';
+  else if (cnt[T.FOREST] >= 16) kind = 'forest';
+  else if (cnt[T.ROCKY] + cnt[T.MOUNT] >= 8) kind = 'mine';
+  else if (cnt[T.WATER] >= 24 || walk < 44) kind = 'water';
+  const c = parcelCenter(i);
+  const dc = Math.hypot(c.x - CENTER.x, c.y - CENTER.y) / (S / 2);
+  const price = Math.round(LAND.basePrice + LAND.centerBonus * Math.max(0, 1 - dc));
+  info = { kind, buyable: kind === 'land' && !isFortParcel(i), price };
+  parcelInfoCache.set(i, info);
+  return info;
+}
+
+export function parcelsAdjacent(a, b) {
+  const ax = a % PARCELS_PER_ROW, ay = Math.floor(a / PARCELS_PER_ROW);
+  const bx = b % PARCELS_PER_ROW, by = Math.floor(b / PARCELS_PER_ROW);
+  return Math.abs(ax - bx) + Math.abs(ay - by) === 1;
+}
+
+// ---------- 도적 요새 (연습용 NPC) ----------
+let fortList = null;
+export function forts() {
+  if (fortList) return fortList;
+  fortList = [];
+  for (let k = 0; k < NPC.forts; k++) {
+    const ang = (k / NPC.forts) * Math.PI * 2 + 0.4;
+    const r0 = S * 0.27;
+    let found = -1;
+    for (let r = r0; r > 40 && found < 0; r -= 6) {
+      for (let da = 0; da < 0.6 && found < 0; da += 0.1) {
+        const x = CENTER.x + Math.cos(ang + da) * r, y = CENTER.y + Math.sin(ang + da) * r;
+        const i = parcelIndex(x, y);
+        const o = parcelOrigin(i);
+        let ok = true;
+        for (let yy = 0; yy < P && ok; yy++) for (let xx = 0; xx < P && ok; xx++) {
+          const t = tileAtRaw(o.x + xx, o.y + yy);
+          if (t !== T.GRASS && t !== T.SAND) ok = false;
+        }
+        if (ok) found = i;
+      }
+    }
+    if (found >= 0) fortList.push({ id: 'fort' + k, parcel: found, level: 1 + (k % 3) });
+  }
+  return fortList;
+}
+function isFortParcel(i) {
+  return forts().some((f) => f.parcel === i);
+}
+
+export function spawnPoint(n = 0) {
+  const a = (n * 2.39996) % (Math.PI * 2);
+  return { x: CENTER.x + Math.cos(a) * 4, y: CENTER.y + 6 + Math.sin(a) * 2 };
+}
+
+export function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+export function initWorld() { forts(); }

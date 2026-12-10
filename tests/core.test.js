@@ -1,0 +1,197 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as W from '../public/shared/world.js';
+import { resolveBattle } from '../public/shared/combat.js';
+import { NATION, PLAYER, USAGE } from '../public/shared/data.js';
+import { setup } from './helpers.js';
+
+function findParcel(pred, start = 0) {
+  for (let i = start; i < W.PARCELS_PER_ROW ** 2; i++) if (pred(i)) return i;
+  return -1;
+}
+function findNode(kind) {
+  for (let cy = 3; cy < 8; cy++) for (let cx = 3; cx < 8; cx++) {
+    const n = W.chunk(cx, cy).nodes.find((x) => x.kind === kind);
+    if (n) return n;
+  }
+  return null;
+}
+
+test('월드 생성은 결정적이고 장소가 다양하다', () => {
+  const a = W.tileAtRaw(100, 200), b = W.tileAtRaw(100, 200);
+  assert.equal(a, b);
+  assert.equal(W.tileAt(W.CENTER.x, W.CENTER.y), W.T.TOWN);
+  assert.ok(W.forts().length >= 4);
+  const kinds = new Set();
+  for (let i = 0; i < 4096; i++) kinds.add(W.parcelInfo(i).kind);
+  for (const k of ['land', 'forest', 'mine', 'water', 'town']) assert.ok(kinds.has(k), k);
+  for (const k of ['tree', 'rock', 'coal', 'ore']) assert.ok(findNode(k), k);
+});
+
+test('이동은 물·산에서 멈춘다', () => {
+  const r = W.clipMove(W.CENTER.x, W.CENTER.y, 2, 2);
+  assert.ok(W.walkable(r.x, r.y));
+  assert.ok(r.x > 2);
+});
+
+test('전투: 상성과 건물 점령', () => {
+  const r1 = resolveBattle({ inf: 20 }, { cav: 20 });
+  assert.ok(r1.defWiped, '보병은 기병을 이긴다');
+  const r2 = resolveBattle({ cav: 20 }, { inf: 20 });
+  assert.ok(!r2.defWiped);
+  const r3 = resolveBattle({ inf: 30, art: 5 }, {}, { structHp: 300 });
+  assert.ok(r3.captured);
+  const r4 = resolveBattle({ inf: 3 }, {}, { structHp: 2000, towerDmg: 60 });
+  assert.ok(!r4.captured);
+  // 결정적
+  assert.deepEqual(resolveBattle({ inf: 7, cav: 3 }, { art: 4 }), resolveBattle({ inf: 7, cav: 3 }, { art: 4 }));
+});
+
+test('채집 → 판매 → 땅 구입 → 건국 → 건설 → 생산', () => {
+  const { game, clock, join, teleport } = setup();
+  const a = join('철수');
+  assert.equal(a.p.gold, PLAYER.startGold);
+  assert.ok(a.conn.last('welcome'));
+
+  // 나무 채집
+  const tree = findNode('tree');
+  teleport(a, tree.x, tree.y);
+  a.send({ t: 'gather', node: tree.id });
+  clock.advance(10_000);
+  a.send({ t: 'stop' });
+  assert.ok(a.p.bag.wood >= 10, '나무가 쌓인다');
+  // 같은 나무는 줄어든다
+  assert.ok(game.nodes.get(tree.id).a < 30);
+
+  // 멀리서 채집 불가
+  teleport(a, tree.x + 10, tree.y);
+  a.send({ t: 'gather', node: tree.id });
+  assert.ok(a.conn.errs().some((e) => e.includes('가까이')));
+
+  // 땅 구입
+  const pi = findParcel((i) => W.parcelInfo(i).buyable && Math.hypot(W.parcelCenter(i).x - W.CENTER.x, W.parcelCenter(i).y - W.CENTER.y) < 80);
+  const c = W.parcelCenter(pi);
+  teleport(a, c.x, c.y);
+  const gold0 = a.p.gold;
+  a.send({ t: 'land', i: pi });
+  assert.equal(game.parcels.get(pi).o, 'p:' + a.p.id);
+  assert.equal(a.p.gold, gold0 - W.parcelInfo(pi).price);
+
+  // 자원 부족하면 건국 불가
+  a.send({ t: 'found', name: '고려', i: pi });
+  assert.equal(a.p.nation, null);
+  Object.assign(a.p.bag, { wood: 60, stone: 40, coal: 20 });
+  a.send({ t: 'found', name: '고려', i: pi });
+  assert.ok(a.p.nation);
+  const n = game.nations.get(a.p.nation);
+  assert.equal(n.emperor, a.p.id);
+  assert.equal(game.parcels.get(pi).o, 'n:' + n.id);
+  assert.equal(game.parcels.get(pi).b.find((b) => b).k, 'capital');
+
+  // 국고 기부 (궁전 근처) → 명성
+  a.p.bag = { wood: 100, stone: 20 };
+  a.send({ t: 'donate', res: { wood: 100, stone: 20 } });
+  assert.equal(n.stock.wood, 100);
+  assert.ok(a.p.fame > 0);
+
+  // 제재소 건설 → 시간 흐르면 목재 생산
+  const slot = game.parcels.get(pi).b.findIndex((b) => !b);
+  n.stock.wood = 200; n.stock.stone = 100;
+  a.send({ t: 'build', i: pi, s: slot, k: 'sawmill' });
+  assert.equal(game.parcels.get(pi).b[slot].k, 'sawmill');
+  clock.advance(45_000 + 60_000);
+  a.send({ t: 'nation' });
+  assert.ok(n.stock.plank >= 9, '목재가 생산됐다: ' + n.stock.plank);
+
+  // 자주 조회해도 생산이 끊기지 않는다 (진행도 누적)
+  const p0 = n.stock.plank;
+  for (let i = 0; i < 12; i++) { clock.advance(1000); a.send({ t: 'nation' }); }
+  assert.equal(n.stock.plank, p0 + 2);
+});
+
+test('합류, 전쟁, 약탈, 점령 시 패배국이 점령국에 합류', () => {
+  const { game, clock, join, teleport } = setup();
+  const mk = (name, nation, start) => {
+    const pl = join(name);
+    const pi = findParcel((i) => W.parcelInfo(i).buyable && !game.parcels.has(i), start);
+    const c = W.parcelCenter(pi);
+    teleport(pl, c.x, c.y);
+    pl.p.gold = 1000;
+    pl.send({ t: 'land', i: pi });
+    Object.assign(pl.p.bag, NATION.foundCost);
+    pl.send({ t: 'found', name: nation, i: pi });
+    return { pl, pi, n: game.nations.get(pl.p.nation) };
+  };
+  const A = mk('갑', '가나라', 1500);
+  const B = mk('을', '나나라', 2600);
+  assert.ok(A.n && B.n);
+
+  // 합류
+  const c = join('병');
+  c.send({ t: 'join', n: B.n.id });
+  assert.equal(c.p.nation, B.n.id);
+
+  // 보호막·준비 시간
+  A.n.garrison = { inf: 60, cav: 10, art: 10 };
+  A.pl.send({ t: 'attack', n: B.n.id, army: { inf: 10 } });
+  assert.ok(A.pl.conn.errs().some((e) => e.includes('선전포고')));
+  A.pl.send({ t: 'war', n: B.n.id });
+  A.pl.send({ t: 'attack', n: B.n.id, army: { inf: 10 } });
+  assert.ok(A.pl.conn.errs().some((e) => e.includes('준비')));
+  clock.advance(NATION.shieldMin * 60000 + 1000);
+
+  // 약탈: 방어군 0, 궁전 체력이 높아서(레벨) 못 부숨
+  B.n.stock = { wood: 100 };
+  game.parcels.get(B.pi).b.find((b) => b && b.k === 'capital').lv = 3;
+  A.pl.send({ t: 'attack', n: B.n.id, army: { inf: 4 } });
+  const mr = [...game.marches.values()][0];
+  clock.advance(mr.arr - clock.now + 10);
+  game.alarm(clock.now);
+  assert.equal(B.n.stock.wood, 70, '30% 약탈');
+  assert.ok(game.nations.has(B.n.id));
+  const back = [...game.marches.values()][0];
+  clock.advance(back.arr - clock.now + 10);
+  game.alarm(clock.now);
+  assert.equal(game.marches.size, 0);
+
+  // 점령
+  game.parcels.get(B.pi).b.find((b) => b && b.k === 'capital').lv = 1;
+  A.pl.send({ t: 'attack', n: B.n.id, army: { inf: 50, art: 10 } });
+  const mr2 = [...game.marches.values()][0];
+  clock.advance(mr2.arr - clock.now + 10);
+  game.alarm(clock.now);
+  assert.ok(!game.nations.has(B.n.id), '패배국 소멸');
+  assert.equal(B.pl.p.nation, A.n.id, '패배국 황제 합류');
+  assert.equal(c.p.nation, A.n.id, '패배국 백성 합류');
+  assert.equal(game.parcels.get(B.pi).o, 'n:' + A.n.id);
+});
+
+test('저장 후 다시 불러와도 같은 상태', () => {
+  const { game, store, join } = setup();
+  const a = join('저장');
+  a.p.gold = 777;
+  game.mark('p:' + a.p.id);
+  game.flush();
+  const g2 = new (game.constructor)(store, [...store.rows.entries()]);
+  assert.equal(g2.players.get(a.p.id).gold, 777);
+  assert.equal(g2.tokens.get(a.p.token), a.p.id);
+});
+
+test('사용량 안전장치: 90% 넘으면 새 입장 거절', () => {
+  const { game, join } = setup();
+  game.meta.usage.day = Math.floor(1_800_000_000_000 / 86400000);
+  game.meta.usage.req = USAGE.requestsPerDay * USAGE.share * 0.95;
+  const b = join('늦은손님');
+  assert.equal(b.conn.closed?.code, 4001);
+  assert.ok(b.conn.last('full'));
+});
+
+test('초당 메시지 제한', () => {
+  const { join, game, clock } = setup();
+  const a = join('도배');
+  for (let i = 0; i < 30; i++) a.send({ t: 'chat', m: 'hi' + i });
+  const before = game.meta.usage.msgs;
+  assert.ok(before >= 30);
+  assert.ok(a.conn.out.filter((o) => o.t === 'chat').length <= 1);
+  clock.advance(1);
+});

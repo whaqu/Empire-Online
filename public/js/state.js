@@ -1,0 +1,67 @@
+// 클라이언트 상태: 서버가 보낸 메시지를 반영한다. (판정은 모두 서버)
+import { NODES } from '../shared/data.js';
+import { nodeById } from '../shared/world.js';
+
+export const S = {
+  you: null, offset: 0, me: null, nx: null, slow: false,
+  players: new Map(), nations: new Map(), parcels: new Map(), nodes: new Map(),
+  forts: [], marches: new Map(),
+  ver: 0, nodeVer: 0, parcelVer: 0,
+  listeners: [],
+};
+
+export const now = () => Date.now() + S.offset;
+export function on(fn) { S.listeners.push(fn); }
+function emit(msg) { for (const f of S.listeners) f(msg); }
+
+export function myNation() { return S.me && S.me.n ? S.nations.get(S.me.n) : null; }
+export function nodeAmount(id) {
+  const nd = nodeById(id);
+  if (!nd) return 0;
+  const def = NODES[nd.kind];
+  const st = S.nodes.get(id);
+  if (!st) return def.max;
+  return Math.min(def.max, st.a + def.regen * (now() - st.t) / 1000);
+}
+
+export function apply(m) {
+  switch (m.t) {
+    case 'welcome': {
+      S.you = m.you;
+      S.offset = m.now - Date.now();
+      S.me = m.me;
+      S.nx = m.nx || null;
+      S.slow = m.slow;
+      S.players.clear();
+      for (const p of m.players) S.players.set(p.id, p);
+      S.nations.clear();
+      for (const n of m.nations) S.nations.set(n.id, n);
+      S.parcels.clear();
+      for (const [i, v] of m.parcels) S.parcels.set(i, v);
+      S.nodes.clear();
+      for (const [id, a, t] of m.nodes) S.nodes.set(id, { a, t });
+      S.forts = m.forts;
+      S.marches.clear();
+      for (const mr of m.marches) S.marches.set(mr.id, mr);
+      S.nodeVer++; S.parcelVer++;
+      break;
+    }
+    case 'pl': S.players.set(m.p.id, { ...(S.players.get(m.p.id) || {}), ...m.p }); break;
+    case 'bye': S.players.delete(m.id); break;
+    case 'mv': { const p = S.players.get(m.id); if (p) { p.mv = m.mv; p.g = null; } break; }
+    case 'g': { const p = S.players.get(m.id); if (p) { p.g = m.node; if (m.mv) p.mv = m.mv; } break; }
+    case 'me': S.me = m; { const p = S.players.get(m.id); if (p) p.n = m.n; } if (!m.n) S.nx = null; break;
+    case 'nat': S.nations.set(m.n.id, m.n); for (const mem of m.n.mem) { const p = S.players.get(mem.id); if (p) p.n = m.n.id; } break;
+    case 'natdel': S.nations.delete(m.id); break;
+    case 'nx': S.nx = m; break;
+    case 'pc': if (m.v) S.parcels.set(m.i, m.v); else S.parcels.delete(m.i); S.parcelVer++; break;
+    case 'nd': S.nodes.set(m.id, { a: m.a, t: m.at }); S.nodeVer++; break;
+    case 'mr': S.marches.set(m.m.id, m.m); break;
+    case 'mrdel': S.marches.delete(m.id); break;
+    case 'fort': { const f = S.forts.find((x) => x.id === m.id); if (f) f.down = m.down; S.parcelVer++; break; }
+    case 'full': break;
+    default: break;
+  }
+  S.ver++;
+  emit(m);
+}

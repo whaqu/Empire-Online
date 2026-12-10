@@ -1,0 +1,767 @@
+// 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
+import {
+  WORLD, PLAYER, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC,
+} from '../shared/data.js';
+import {
+  nodeById, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs,
+} from '../shared/world.js';
+import { armySize } from '../shared/combat.js';
+import { S, now, myNation, nodeAmount } from './state.js';
+import { groundH } from './terrain.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const bagCount = (bag) => RES_KEYS.reduce((s, k) => s + (bag[k] || 0), 0);
+const rankOf = (fame) => { let r = 0; NATION.ranks.forEach((x, i) => { if (fame >= x.min) r = i; }); return r; };
+const resChip = (k, n) => `<span class="res"><i class="ri ri-${k}"></i>${k === 'gold' ? '골드' : RES[k].name} ${n}</span>`;
+const lvMult = (lv) => 1 + 0.6 * ((lv || 1) - 1);
+const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${Math.max(0, Math.round(s))}초`);
+function levelCost(kind, lv) {
+  if (kind === 'capital') return { stone: 150 * lv, plank: 60 * lv, iron: 20 * lv };
+  const m = Math.pow(LEVEL_COST_MULT, lv);
+  return Object.fromEntries(Object.entries(BUILDINGS[kind].cost).map(([k, v]) => [k, Math.ceil(v * m)]));
+}
+
+export class UI {
+  constructor(net, scene, cam) {
+    this.net = net; this.scene = scene; this.cam = cam;
+    this.sel = null;          // 선택: {type:'node'|'parcel'|'fort'|'town', ...}
+    this.pending = null;      // 걸어가서 할 일
+    this.panel = null;
+    this.chatLog = [];
+    this.battles = [];
+    this.labels = new Map();
+    this.gStart = 0;
+    this.lastCtx = '';
+    this.miniBase = null;
+    document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => this.open(b.dataset.open)));
+    $('sheet-close').addEventListener('click', () => this.close());
+    $('ctx').addEventListener('click', (e) => this.onCtxClick(e));
+    $('sheet-body').addEventListener('click', (e) => this.onSheetClick(e));
+    $('sheet-body').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'chatin') this.sendChat(); e.stopPropagation(); });
+    $('ctx').addEventListener('keydown', (e) => e.stopPropagation());
+    $('mini').addEventListener('click', () => this.open('map'));
+  }
+
+  send(m) { if (!this.net.send(m)) this.toast('서버와 연결이 끊겼어요. 다시 연결하는 중…', 'err'); }
+
+  // ---------- 내 위치 ----------
+  meP() { return S.players.get(S.you); }
+  myPos() {
+    const p = this.meP();
+    if (!p || !p.mv) return { x: CENTER.x, y: CENTER.y, moving: false };
+    return posAt(p.mv, now());
+  }
+  moveTo(x, y) {
+    this.send({ t: 'move', x: +x.toFixed(2), y: +y.toFixed(2) });
+    this.scene.marker = { x, y, t: performance.now() / 1000 };
+  }
+  // 가까이 가서 fn 실행
+  walkThen(x, y, range, fn) {
+    const p = this.myPos();
+    if (Math.hypot(p.x - x, p.y - y) <= range) { fn(); this.pending = null; return; }
+    const d = Math.hypot(p.x - x, p.y - y);
+    const k = Math.max(0, (d - range * 0.6) / d);
+    this.moveTo(p.x + (x - p.x) * k, p.y + (y - p.y) * k);
+    this.pending = { x, y, range, fn, t: performance.now() };
+  }
+
+  // ---------- 매 프레임 ----------
+  tick() {
+    const p = this.myPos();
+    if (this.pending) {
+      const pd = this.pending;
+      if (Math.hypot(p.x - pd.x, p.y - pd.y) <= pd.range + 0.05) { this.pending = null; pd.fn(); }
+      else if (!p.moving && performance.now() - pd.t > 600) { this.pending = null; this.toast('그곳까지 갈 수 없어요.', 'err'); }
+    }
+    // 채집 자동 멈춤
+    const me = this.meP();
+    if (me && me.g != null && S.me) {
+      const est = this.gatherEstimate(me.g);
+      if (est.full && !this.stopSent) { this.stopSent = true; this.send({ t: 'stop' }); }
+    }
+    $('marketbtn').classList.toggle('hidden', !this.atMarket());
+  }
+
+  gatherEstimate(id) {
+    const nd = nodeById(id);
+    const def = NODES[nd.kind];
+    const secs = (now() - this.gStart) / 1000;
+    const space = PLAYER.bagCap - bagCount(S.me.bag);
+    const amt = Math.floor(nodeAmount(id));
+    const got = Math.max(0, Math.min(Math.floor(secs * def.rate), amt, space));
+    return { got, def, amt, space, full: got >= Math.min(amt, space) && secs > 0.5 };
+  }
+
+  atMarket() {
+    const p = this.myPos();
+    return Math.hypot(p.x - CENTER.x, p.y - CENTER.y) <= TOWN_R + PLAYER.interactRange - 0.3;
+  }
+  nearDepot() {
+    const n = myNation();
+    if (!n) return false;
+    const p = this.myPos();
+    for (const [i, v] of S.parcels) {
+      if (v.o !== 'n:' + n.id) continue;
+      for (let s = 0; s < 4; s++) {
+        const b = v.b[s];
+        if (b && (b.k === 'capital' || b.k === 'warehouse') && b.done <= now()) {
+          const c = slotCenter(i, s);
+          if (Math.hypot(p.x - c.x, p.y - c.y) <= PLAYER.interactRange - 0.3) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // ---------- 탭 선택 ----------
+  tap(wx, wy) {
+    // 1) 채집 노드
+    let best = null, bd = 1.0;
+    for (const n of this.scene.nodeList) {
+      const d = Math.hypot(n.x - wx, n.y - wy);
+      if (d < bd) { bd = d; best = n; }
+    }
+    if (best) {
+      this.select({ type: 'node', id: best.id });
+      this.doGather(best.id);
+      return;
+    }
+    // 2) 마을
+    if (Math.hypot(wx - CENTER.x, wy - CENTER.y) < TOWN_R) {
+      this.select({ type: 'town' });
+      this.moveTo(wx, wy);
+      return;
+    }
+    const i = parcelIndex(wx, wy);
+    // 3) 요새
+    const f = S.forts.find((x) => x.parcel === i);
+    if (f) { this.select({ type: 'fort', id: f.id }); return; }
+    // 4) 필지
+    const o = parcelOrigin(i);
+    const slot = (wx - o.x >= 4 ? 1 : 0) + (wy - o.y >= 4 ? 2 : 0);
+    const owned = S.parcels.get(i);
+    const was = this.sel && this.sel.type === 'parcel' && this.sel.i === i ? this.sel : null;
+    if (owned) {
+      this.select({ type: 'parcel', i, slot });
+      if (!owned.b[slot] && was && was.slot === slot) this.moveTo(wx, wy);
+      else if (!was) this.moveTo(wx, wy);
+    } else {
+      this.select({ type: 'parcel', i, slot: null });
+      this.moveTo(wx, wy);
+    }
+  }
+
+  select(sel) {
+    this.sel = sel;
+    this.scene.selected = sel && sel.type === 'parcel' ? { parcel: sel.i, slot: S.parcels.has(sel.i) ? sel.slot : null } : null;
+    this.lastCtx = '';
+    this.renderCtx();
+  }
+
+  doGather(id) {
+    const nd = nodeById(id);
+    if (!nd) return;
+    if (nodeAmount(id) < 1) { this.toast('다 캐서 다시 자라는 중이에요.', 'err'); return; }
+    const p = this.myPos();
+    const d = Math.hypot(p.x - nd.x, p.y - nd.y) || 1;
+    const stand = { x: nd.x + (p.x - nd.x) / d * 1.1, y: nd.y + (p.y - nd.y) / d * 1.1 };
+    if (d <= PLAYER.gatherRange) { this.send({ t: 'gather', node: id }); return; }
+    this.moveTo(stand.x, stand.y);
+    this.pending = { x: nd.x, y: nd.y, range: PLAYER.gatherRange, fn: () => this.send({ t: 'gather', node: id }), t: performance.now() };
+  }
+
+  // ---------- 하단 카드 ----------
+  renderCtx() {
+    const el = $('ctx');
+    const me = this.meP();
+    let html = '';
+    if (me && me.g != null && S.me) {
+      const nd = nodeById(me.g);
+      const est = this.gatherEstimate(me.g);
+      const cap = Math.max(1, Math.min(est.amt, est.space));
+      html = `<h3>${NODES[nd.kind].name} 채집 중</h3>
+        <div class="desc">${RES[est.def.res].name} +${est.got} · 가방 ${bagCount(S.me.bag) + est.got}/${PLAYER.bagCap}</div>
+        <div class="progress"><i style="width:${Math.min(100, (est.got / cap) * 100)}%"></i></div>
+        <div class="row"><button class="btn primary" data-a="stop">그만 캐기</button></div>`;
+    } else if (this.sel) html = this.ctxFor(this.sel);
+    if (html === this.lastCtx) return;
+    // 입력 중이면 다시 그리지 않음
+    if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    this.lastCtx = html;
+    el.innerHTML = html;
+    el.classList.toggle('hidden', !html);
+  }
+
+  ctxFor(sel) {
+    const me = S.me;
+    if (!me) return '';
+    if (sel.type === 'node') {
+      const nd = nodeById(sel.id);
+      if (!nd) return '';
+      const def = NODES[nd.kind];
+      const a = Math.floor(nodeAmount(sel.id));
+      return `<h3>${def.name}</h3><div class="desc">${RES[def.res].name} ${a}/${def.max} 남음 · 공용 자원 (누구나 캘 수 있어요)</div>
+        <div class="row"><button class="btn primary" data-a="gather" data-id="${sel.id}" ${a < 1 ? 'disabled' : ''}>캐기</button></div>`;
+    }
+    if (sel.type === 'town') {
+      return `<h3>중앙 마을</h3><div class="desc">시장에서 자원을 사고팔 수 있어요.</div>
+        <div class="row"><button class="btn primary" data-a="open" data-p="market">시장 열기</button></div>`;
+    }
+    if (sel.type === 'fort') {
+      const f = S.forts.find((x) => x.id === sel.id);
+      const down = f.down > now();
+      const n = myNation();
+      const emp = n && n.emp === S.you;
+      const mult = 1 + NPC.growPerLevel * (f.level - 1);
+      const g = UNIT_KEYS.map((k) => `${UNITS[k].name} ${Math.round(NPC.garrison[k] * mult)}`).join(' · ');
+      return `<h3>도적 요새 <span class="tag">Lv ${f.level}</span></h3>
+        <div class="desc">${down ? `무너짐 · ${fmtSec((f.down - now()) / 1000)} 뒤 재건` : `수비: ${g}`}</div>
+        <div class="row">${emp && !down ? `<button class="btn danger" data-a="attackform" data-fort="${f.id}">출정</button>` : ''}
+        ${!n ? '<span class="desc">나라를 세우고 병영에서 군대를 키우면 공격할 수 있어요.</span>' : ''}</div>`;
+    }
+    if (sel.type === 'parcel') return this.ctxParcel(sel);
+    return '';
+  }
+
+  ctxParcel(sel) {
+    const me = S.me;
+    const info = parcelInfo(sel.i);
+    const v = S.parcels.get(sel.i);
+    const n = myNation();
+    if (!v) {
+      const kinds = { forest: '공용 숲 — 나무를 캘 수 있어요', mine: '공용 광산 — 돌·석탄·철광석', water: '물가 — 살 수 없어요', town: '중앙 마을' };
+      if (!info.buyable) return `<h3>${kinds[info.kind] ? kinds[info.kind].split(' — ')[0] : '땅'}</h3><div class="desc">${kinds[info.kind] || '살 수 없는 땅이에요.'}</div>`;
+      const can = me.gold >= info.price;
+      return `<h3>빈 땅 <span class="tag">${info.price}골드</span></h3>
+        <div class="desc">${n ? `「${esc(n.name)}」 땅 근처라면 나라 땅으로 넓힐 수 있어요.` : '땅을 사면 집을 짓고, 자원을 모아 나라를 세울 수 있어요.'}</div>
+        <div class="row"><button class="btn primary" data-a="buyland" ${can ? '' : 'disabled'}>땅 사기</button>${can ? '' : '<span class="desc">골드가 부족해요 — 자원을 캐서 시장에 파세요.</span>'}</div>`;
+    }
+    const isMine = v.o === 'p:' + S.you;
+    const isOurs = n && v.o === 'n:' + n.id;
+    const owner = v.o.startsWith('n:') ? S.nations.get(v.o.slice(2)) : null;
+    const ownerName = owner ? `「${esc(owner.name)}」 땅` : isMine ? '내 땅' : '개인 땅';
+    let head = `<h3>${ownerName}</h3>`;
+    const b = sel.slot != null ? v.b[sel.slot] : null;
+    let body = '';
+    if (b) {
+      const def = BUILDINGS[b.k];
+      const building = b.done > now();
+      body += `<div class="desc"><b>${def.name}</b> Lv ${b.lv} ${building ? `· 짓는 중 ${fmtSec((b.done - now()) / 1000)}` : ''} ${this.buildingDesc(b)}</div>`;
+      if ((isOurs || (isMine && def.personal)) && !building && b.lv < def.maxLevel) {
+        const cost = levelCost(b.k, b.lv);
+        const src = def.personal ? me.bag : (S.nx ? S.nx.stock : {});
+        body += `<div class="cost">업그레이드(${def.personal ? '내 가방' : '국고'}): ${this.costHtml(cost, src)}</div>
+          <div class="row"><button class="btn primary" data-a="upgrade">업그레이드</button>
+          ${b.k !== 'capital' && (b.own === S.you || (n && n.emp === S.you)) ? '<button class="btn small danger" data-a="demolish">철거</button>' : ''}</div>`;
+      }
+      if (b.k === 'capital' && owner) body += `<div class="row"><button class="btn" data-a="open" data-p="nation">나라 보기</button></div>`;
+    } else if (isMine || isOurs) {
+      if (sel.slot == null) return head + '<div class="desc">칸을 눌러 건물을 지으세요.</div>';
+      body += `<div class="desc">빈 칸 — 지을 건물을 고르세요.</div><div class="list" style="margin-top:8px">`;
+      const kinds = isOurs ? BUILD_KEYS : ['house'];
+      for (const k of kinds) {
+        const def = BUILDINGS[k];
+        const src = def.personal ? me.bag : (S.nx ? S.nx.stock : {});
+        body += `<div class="item"><div class="grow"><div class="name">${def.name} <small>${def.personal ? '내 가방' : '국고'} · ${def.time}초</small></div>
+          <div class="cost">${this.costHtml(def.cost, src)}</div><small>${this.kindDesc(k)}</small></div>
+          <button class="btn small primary" data-a="build" data-k="${k}">짓기</button></div>`;
+      }
+      body += '</div>';
+      if (isMine && !me.n) body += this.foundHtml(sel.i);
+    } else if (owner) {
+      body += `<div class="desc">황제 ${esc(this.pname(owner.emp))} · 인원 ${owner.mem.length}명 ${owner.open ? '· 자유 합류' : '· 승인 필요'}</div>
+        <div class="row">${!me.n ? `<button class="btn primary" data-a="join" data-n="${owner.id}">합류${owner.open ? '' : ' 신청'}</button>` : ''}
+        <button class="btn" data-a="open" data-p="nation" data-n="${owner.id}">나라 정보</button></div>`;
+    }
+    if (isMine && !me.n && b) body += this.foundHtml(sel.i);
+    return head + body;
+  }
+
+  foundHtml() {
+    const me = S.me;
+    const c = NATION.foundCost;
+    const okAll = me.gold >= c.gold && ['wood', 'stone', 'coal'].every((k) => (me.bag[k] || 0) >= c[k]);
+    return `<h4 style="margin:12px 0 4px">건국하기</h4>
+      <div class="cost">${this.costHtml(c, me.bag, me.gold)}</div>
+      <div class="row"><input id="nname" maxlength="${NATION.nameMax}" placeholder="나라 이름" style="flex:1;min-width:140px">
+      <button class="btn primary" data-a="found" ${okAll ? '' : 'disabled'}>건국</button></div>
+      ${okAll ? '' : '<small>돌·석탄은 바위지대(회색) 광맥에서 캐요.</small>'}`;
+  }
+
+  costHtml(cost, src, gold) {
+    return Object.entries(cost).map(([k, v]) => {
+      const have = k === 'gold' ? (gold !== undefined ? gold : (S.nx ? S.nx.gold : 0)) : (src[k] || 0);
+      return `<span class="res ${have < v ? 'lack' : ''}"><i class="ri ri-${k}"></i>${k === 'gold' ? '골드' : RES[k].name} ${have}/${v}</span>`;
+    }).join('');
+  }
+  kindDesc(k) {
+    const d = BUILDINGS[k];
+    if (d.recipe) return `${Object.entries(d.recipe.in).map(([r, v]) => RES[r].name + v).join('+')} → ${Object.entries(d.recipe.out).map(([r, v]) => RES[r].name + v).join('')} (${d.recipe.cycle}초)`;
+    return {
+      house: `나라 인원 +${d.members}`, warehouse: `국고 +${d.storage}, 약탈 ${Math.round(d.protect * 100)}% 보호`, barracks: '군대 훈련',
+      tower: `방어 공격 ${d.defense}/턴`, wall: `수비군 체력 +${Math.round(d.hpBonus * 100)}%`,
+    }[k] || '';
+  }
+  buildingDesc(b) {
+    const d = BUILDINGS[b.k];
+    if (d.recipe) return `· ${this.kindDesc(b.k).replace(/\(.*\)/, `(${(d.recipe.cycle / lvMult(b.lv)).toFixed(1)}초)`)}`;
+    if (b.k === 'capital') return '· 국고·기부 장소, 점령되면 나라가 넘어가요';
+    return this.kindDesc(b.k) ? '· ' + this.kindDesc(b.k) : '';
+  }
+  pname(id) { const p = S.players.get(id); if (p) return p.name; for (const n of S.nations.values()) { const m = n.mem.find((x) => x.id === id); if (m) return m.name; } return '?'; }
+
+  onCtxClick(e) {
+    const b = e.target.closest('[data-a]');
+    if (!b) return;
+    const a = b.dataset.a, sel = this.sel;
+    if (a === 'stop') { this.send({ t: 'stop' }); return; }
+    if (a === 'gather') { this.doGather(+b.dataset.id); return; }
+    if (a === 'open') { this.open(b.dataset.p, b.dataset.n); return; }
+    if (a === 'attackform') { this.open('army', null, { fort: b.dataset.fort }); return; }
+    if (a === 'join') { this.send({ t: 'join', n: b.dataset.n }); return; }
+    if (!sel || sel.type !== 'parcel') return;
+    if (a === 'buyland') {
+      const c = parcelCenter(sel.i);
+      this.walkThen(c.x, c.y, WORLD.parcel - 1, () => this.send({ t: 'land', i: sel.i }));
+    } else if (a === 'build') {
+      const c = slotCenter(sel.i, sel.slot);
+      const k = b.dataset.k;
+      this.walkThen(c.x, c.y, PLAYER.interactRange + 1, () => this.send({ t: 'build', i: sel.i, s: sel.slot, k }));
+    } else if (a === 'upgrade') this.send({ t: 'upgrade', i: sel.i, s: sel.slot });
+    else if (a === 'demolish') { if (confirm('정말 철거할까요? 되돌릴 수 없어요.')) this.send({ t: 'demolish', i: sel.i, s: sel.slot }); }
+    else if (a === 'found') {
+      const name = $('nname').value.trim();
+      if (name.length < 2) return this.toast('나라 이름을 2글자 이상 적어 주세요.', 'err');
+      const c = parcelCenter(sel.i);
+      this.walkThen(c.x, c.y, WORLD.parcel - 1, () => this.send({ t: 'found', name, i: sel.i }));
+    }
+  }
+
+  // ---------- 패널 ----------
+  open(p, arg, opts) {
+    if (this.panel === p && !arg && !opts) return this.close();
+    this.panel = p; this.panelArg = arg; this.panelOpts = opts || {};
+    if (p === 'nation' && myNation()) this.send({ t: 'nation' });
+    document.querySelectorAll('#dock button').forEach((b) => b.classList.toggle('on', b.dataset.open === p));
+    $('sheet').classList.remove('hidden');
+    this.renderPanel(true);
+  }
+  close() {
+    this.panel = null;
+    $('sheet').classList.add('hidden');
+    document.querySelectorAll('#dock button').forEach((b) => b.classList.remove('on'));
+  }
+
+  renderPanel(force) {
+    if (!this.panel || !S.me) return;
+    const body = $('sheet-body');
+    if (!force && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    const fn = { bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, battle: this.pBattle, map: this.pMap }[this.panel];
+    if (!fn) return;
+    const [title, html] = fn.call(this);
+    $('sheet-title').textContent = title;
+    if (html !== this.lastPanel || force) {
+      const keep = body.scrollTop;
+      body.innerHTML = html;
+      body.scrollTop = keep;
+      this.lastPanel = html;
+      if (this.panel === 'chat') { const log = body.querySelector('.chatlog'); if (log) log.scrollTop = 1e9; if (force) setTimeout(() => $('chatin')?.focus(), 50); }
+    }
+  }
+
+  pBag() {
+    const me = S.me;
+    const depot = this.nearDepot();
+    const market = this.atMarket();
+    let h = `<div class="desc">${bagCount(me.bag)}/${PLAYER.bagCap}칸 · 골드 ${me.gold}</div><div class="list" style="margin-top:8px">`;
+    const keys = RES_KEYS.filter((k) => me.bag[k]);
+    if (!keys.length) h += '<div class="item"><div class="grow desc">비어 있어요. 숲의 나무나 바위지대 광맥을 눌러 캐보세요.</div></div>';
+    for (const k of keys) {
+      h += `<div class="item"><i class="ri ri-${k}"></i><div class="grow"><div class="name">${RES[k].name}</div><small>${me.bag[k]}개 · 시장가 ${RES[k].sell}골드</small></div>
+        ${market ? `<button class="btn small" data-s="sell" data-k="${k}" data-n="${me.bag[k]}">모두 팔기</button>` : ''}
+        ${depot ? `<button class="btn small primary" data-s="donate" data-k="${k}" data-n="${me.bag[k]}">기부</button>` : ''}</div>`;
+    }
+    h += '</div>';
+    if (depot) h += `<h4>국고에 골드 기부</h4><div class="row" style="display:flex;gap:6px"><button class="btn small" data-s="dgold" data-n="10">10</button><button class="btn small" data-s="dgold" data-n="100">100</button><button class="btn small" data-s="dgold" data-n="${me.gold}">전부</button></div>`;
+    if (!market && !depot) h += '<p class="desc">중앙 마을 시장에서 팔 수 있고, 우리 궁전·창고 근처에서 국고에 기부하면 명성이 올라요.</p>';
+    return ['가방', h];
+  }
+
+  pMarket() {
+    const me = S.me;
+    if (!this.atMarket()) return ['시장', '<p class="desc">중앙 마을(지도 가운데)에 가야 시장을 쓸 수 있어요.</p><button class="btn primary" data-s="gotown">마을로 가기</button>'];
+    let h = `<div class="desc">골드 ${me.gold} · 가방 ${bagCount(me.bag)}/${PLAYER.bagCap}</div><h4>팔기</h4><div class="list">`;
+    const keys = RES_KEYS.filter((k) => me.bag[k]);
+    if (!keys.length) h += '<div class="item desc">팔 물건이 없어요.</div>';
+    for (const k of keys) h += `<div class="item"><i class="ri ri-${k}"></i><div class="grow"><div class="name">${RES[k].name} ${me.bag[k]}</div><small>개당 ${RES[k].sell}골드</small></div>
+      <button class="btn small" data-s="sell" data-k="${k}" data-n="1">1</button><button class="btn small" data-s="sell" data-k="${k}" data-n="10">10</button><button class="btn small primary" data-s="sell" data-k="${k}" data-n="${me.bag[k]}">전부</button></div>`;
+    h += '</div><h4>사기</h4><div class="list">';
+    for (const k of RES_KEYS) h += `<div class="item"><i class="ri ri-${k}"></i><div class="grow"><div class="name">${RES[k].name}</div><small>개당 ${RES[k].buy}골드</small></div>
+      <button class="btn small" data-s="buy" data-k="${k}" data-n="1">1</button><button class="btn small" data-s="buy" data-k="${k}" data-n="10">10</button></div>`;
+    return ['시장', h + '</div>'];
+  }
+
+  pNation() {
+    const me = S.me;
+    const view = this.panelArg && S.nations.get(this.panelArg);
+    const n = myNation();
+    if (view && (!n || view.id !== n.id)) return [view.name, this.nationPublic(view, n)];
+    if (!n) {
+      let h = `<p class="desc">아직 나라가 없어요. 기존 나라에 합류하거나 직접 건국하세요.</p>
+        <h4>건국 조건</h4><div class="list"><div class="item"><div class="grow">
+        <div class="cost">${S.parcels && [...S.parcels.values()].some((v) => v.o === 'p:' + S.you) ? '<span class="res">✔ 내 땅</span>' : '<span class="res lack">✘ 내 땅 (빈 땅을 눌러 사세요)</span>'}
+        ${this.costHtml(NATION.foundCost, me.bag, me.gold)}</div><small>내 땅을 누르고 "건국"을 누르세요.</small></div></div></div><h4>나라 목록</h4><div class="list">`;
+      if (!S.nations.size) h += '<div class="item desc">아직 나라가 없어요. 첫 제국을 세워보세요!</div>';
+      for (const o of S.nations.values()) h += this.nationRow(o, true);
+      return ['나라', h + '</div>'];
+    }
+    const nx = S.nx && S.nx.id === n.id ? S.nx : null;
+    const emp = n.emp === S.you;
+    const myRank = emp ? '황제' : NATION.ranks[rankOf(me.fame)].name;
+    let h = `<div class="item"><span class="dot" style="background:${n.color}"></span><div class="grow"><div class="name">${esc(n.name)}</div>
+      <small>나 : ${myRank} · 명성 ${me.fame} · 인원 ${n.mem.length}/${nx ? nx.maxMem : '?'}</small></div>
+      ${emp ? `<button class="btn small" data-s="open" data-v="${n.open ? 0 : 1}">${n.open ? '자유 합류' : '승인제'}</button>` : ''}</div>`;
+    if (nx) {
+      h += `<h4>국고 <small>(자원별 최대 ${nx.cap})</small></h4><div class="cost" style="font-size:14px">${resChip('gold', nx.gold)}`;
+      for (const k of RES_KEYS) if (nx.stock[k]) h += resChip(k, nx.stock[k]);
+      h += '</div>';
+      if (emp && nx.req.length) {
+        h += '<h4>합류 신청</h4><div class="list">';
+        for (const id of nx.req) h += `<div class="item"><div class="grow name">${esc(this.pname(id))}</div><button class="btn small primary" data-s="approve" data-p="${id}" data-ok="1">승인</button><button class="btn small" data-s="approve" data-p="${id}" data-ok="0">거절</button></div>`;
+        h += '</div>';
+      }
+    }
+    h += '<h4>건물</h4><div class="cost">';
+    const counts = {};
+    for (const v of S.parcels.values()) if (v.o === 'n:' + n.id) for (const b of v.b) if (b) counts[b.k] = (counts[b.k] || 0) + 1;
+    h += Object.entries(counts).map(([k, c]) => `<span class="tag">${BUILDINGS[k].name} ${c}</span>`).join('') || '없음';
+    h += '</div><h4>백성</h4><div class="list">';
+    for (const m of n.mem.slice().sort((a, b) => b.fame - a.fame)) {
+      const online = S.players.has(m.id);
+      h += `<div class="item"><div class="grow"><span class="name">${esc(m.name)}</span> <small>${m.id === n.emp ? '황제' : NATION.ranks[rankOf(m.fame)].name} · 명성 ${m.fame}</small></div>${online ? '<span class="tag good">접속</span>' : ''}</div>`;
+    }
+    h += `</div><p class="desc">궁전·창고 근처에서 국고에 기부하면 명성이 올라 계급이 바뀌어요 (시민 ${NATION.ranks[1].min} · 기사 ${NATION.ranks[2].min} · 귀족 ${NATION.ranks[3].min}). 기사 이상은 나라 건물을 지을 수 있어요.</p>
+      <h4>다른 나라</h4><div class="list">`;
+    for (const o of S.nations.values()) if (o.id !== n.id) h += this.nationRow(o, false);
+    h += `</div><div class="row" style="margin-top:14px"><button class="btn danger small" data-s="leave">나라 떠나기</button></div>`;
+    return [n.name, h];
+  }
+
+  nationRow(o, canJoin) {
+    const n = myNation();
+    const war = n && n.wars[o.id] !== undefined;
+    return `<div class="item"><span class="dot" style="background:${o.color}"></span><div class="grow"><div class="name">${esc(o.name)} ${war ? '<span class="tag war">전쟁</span>' : ''}</div>
+      <small>황제 ${esc(this.pname(o.emp))} · ${o.mem.length}명 · 병력 ${o.power}</small></div>
+      ${canJoin ? `<button class="btn small primary" data-s="join" data-n="${o.id}">${o.open ? '합류' : '신청'}</button>` : ''}
+      <button class="btn small" data-s="goto" data-n="${o.id}">위치</button></div>`;
+  }
+  nationPublic(o, n) {
+    let h = this.nationRow(o, !n);
+    h += '<h4>백성</h4><div class="list">';
+    for (const m of o.mem) h += `<div class="item"><div class="grow">${esc(m.name)} <small>${m.id === o.emp ? '황제' : NATION.ranks[rankOf(m.fame)].name}</small></div></div>`;
+    h += '</div>';
+    if (n && n.emp === S.you) h += `<div class="row" style="margin-top:10px"><button class="btn" data-s="open-army">군사·외교로</button></div>`;
+    return h;
+  }
+
+  pArmy() {
+    const n = myNation();
+    if (!n) return ['군사', '<p class="desc">나라를 세우거나 합류하면 군대를 키울 수 있어요. 도적 요새(지도의 검은 깃발)를 무너뜨리면 보상을 받아요.</p>'];
+    const nx = S.nx;
+    const emp = n.emp === S.you;
+    const canTrain = emp || rankOf(S.me.fame) >= NATION.buildRankMin;
+    let h = '';
+    if (nx) {
+      h += `<h4>주둔군</h4><div class="cost" style="font-size:14px">${UNIT_KEYS.map((k) => `<span class="tag">${UNITS[k].name} ${nx.gar[k]}</span>`).join('')}</div>`;
+      if (nx.train.length) {
+        h += '<h4>훈련 중</h4><div class="list">';
+        for (const q of nx.train) {
+          const left = (q.st + q.n * UNITS[q.u].time * 1000 - now()) / 1000;
+          h += `<div class="item"><div class="grow">${UNITS[q.u].name} ${q.got || 0}/${q.n}</div><small>${fmtSec(left)}</small></div>`;
+        }
+        h += '</div>';
+      }
+      h += '<h4>훈련 (국고 사용, 병영 필요)</h4><div class="list">';
+      for (const k of UNIT_KEYS) {
+        const u = UNITS[k];
+        h += `<div class="item"><div class="grow"><div class="name">${u.name} <small>공격 ${u.atk} · 체력 ${u.hp} · ${UNITS[u.beats].name}에 강함</small></div>
+          <div class="cost">${this.costHtml(u.cost, nx.stock)}</div></div>
+          ${canTrain ? `<button class="btn small" data-s="train" data-u="${k}" data-n="1">1</button><button class="btn small primary" data-s="train" data-u="${k}" data-n="10">10</button>` : ''}</div>`;
+      }
+      h += '</div>';
+    }
+    // 출정
+    if (emp && nx) {
+      const tgt = this.panelOpts.fort ? `도적 요새` : this.panelOpts.n ? S.nations.get(this.panelOpts.n)?.name : null;
+      if (tgt) {
+        h += `<h4>출정: ${esc(tgt)}</h4><div class="list">`;
+        for (const k of UNIT_KEYS) h += `<div class="item"><div class="grow">${UNITS[k].name}</div><input type="number" min="0" max="${nx.gar[k]}" value="${nx.gar[k]}" id="send-${k}" style="width:90px"></div>`;
+        h += `</div><div class="row" style="margin-top:8px;display:flex;gap:6px"><button class="btn danger" data-s="attack">진군!</button><button class="btn" data-s="cancelatk">취소</button></div>`;
+      }
+    }
+    h += '<h4>외교</h4><div class="list">';
+    const others = [...S.nations.values()].filter((o) => o.id !== n.id);
+    if (!others.length) h += '<div class="item desc">다른 나라가 아직 없어요.</div>';
+    for (const o of others) {
+      const w = n.wars[o.id];
+      const ready = w !== undefined && now() >= w + NATION.warDelaySec * 1000;
+      const shield = now() < o.created + NATION.shieldMin * 60000;
+      let st = w === undefined ? '평화' : ready ? '전쟁' : `전쟁 준비 ${fmtSec((w + NATION.warDelaySec * 1000 - now()) / 1000)}`;
+      if (shield) st += ` · 보호 ${fmtSec((o.created + NATION.shieldMin * 60000 - now()) / 1000)}`;
+      h += `<div class="item"><span class="dot" style="background:${o.color}"></span><div class="grow"><div class="name">${esc(o.name)}</div><small>${st} · 병력 ${o.power}${o.peace && o.peace[n.id] ? ' · 평화 제안 받음' : ''}</small></div>
+        ${emp ? (w === undefined ? `<button class="btn small danger" data-s="war" data-n="${o.id}">선전포고</button>` :
+          `${ready && !shield ? `<button class="btn small danger" data-s="atkform" data-n="${o.id}">공격</button>` : ''}<button class="btn small" data-s="peace" data-n="${o.id}">${o.peace && o.peace[n.id] ? '평화 수락' : '평화 제안'}</button>`) : ''}</div>`;
+    }
+    h += '</div><h4>도적 요새 (연습 상대)</h4><div class="list">';
+    for (const f of S.forts) {
+      const down = f.down > now();
+      h += `<div class="item"><div class="grow">요새 Lv ${f.level} <small>${down ? `재건까지 ${fmtSec((f.down - now()) / 1000)}` : '건재'}</small></div>
+        <button class="btn small" data-s="gofort" data-f="${f.id}">위치</button>${emp && !down ? `<button class="btn small danger" data-s="atkfort" data-f="${f.id}">공격</button>` : ''}</div>`;
+    }
+    h += '</div>';
+    if (this.battles.length) {
+      h += '<h4>최근 전투</h4><div class="list">';
+      for (const b of this.battles.slice(-5).reverse()) h += `<div class="item"><div class="grow">${esc(b.report)}</div><small>${b.when}</small></div>`;
+      h += '</div>';
+    }
+    return ['군사·외교', h];
+  }
+
+  pBattle() {
+    const b = this.battles[this.battles.length - 1];
+    if (!b) return ['전투', ''];
+    const r = b.res;
+    let h = `<p style="font-size:17px;font-weight:700">${esc(b.report)}</p>`;
+    h += `<div class="battle-row"><span>우리 생존</span><span>${UNIT_KEYS.map((k) => `${UNITS[k].name} ${(b.who === 'att' ? r.aLeft : r.dLeft)[k] || 0}`).join(' · ')}</span></div>`;
+    h += `<div class="battle-row"><span>적 생존</span><span>${UNIT_KEYS.map((k) => `${UNITS[k].name} ${(b.who === 'att' ? r.dLeft : r.aLeft)[k] || 0}`).join(' · ')}</span></div>`;
+    h += `<div class="battle-row"><span>교전</span><span>${r.rounds}턴</span></div>`;
+    if (b.loot && Object.keys(b.loot).length) h += `<h4>전리품 (귀환 시 국고로)</h4><div class="cost">${Object.entries(b.loot).filter(([, v]) => v > 0).map(([k, v]) => resChip(k, v)).join('')}</div>`;
+    return ['전투 결과', h];
+  }
+
+  pChat() {
+    let h = '<div class="chatlog">';
+    for (const c of this.chatLog) h += `<div><b>${esc(c.name)}</b> ${esc(c.m)}</div>`;
+    if (!this.chatLog.length) h += '<div class="desc">아직 대화가 없어요.</div>';
+    h += '</div><div style="display:flex;gap:6px"><input id="chatin" maxlength="80" placeholder="메시지"><button class="btn primary" data-s="chat">보내기</button></div>';
+    return ['대화', h];
+  }
+
+  pMap() {
+    let h = '<canvas id="bigmap" width="512" height="512" style="width:100%;border-radius:12px;image-rendering:pixelated"></canvas><p class="desc">지도를 누르면 그쪽을 둘러봐요.</p>';
+    setTimeout(() => this.drawBigMap(), 0);
+    return ['지도', h];
+  }
+
+  sendChat() {
+    const el = $('chatin');
+    if (!el || !el.value.trim()) return;
+    this.send({ t: 'chat', m: el.value.trim() });
+    el.value = '';
+  }
+
+  onSheetClick(e) {
+    const b = e.target.closest('[data-s]');
+    if (!b) {
+      if (e.target.id === 'bigmap') {
+        const r = e.target.getBoundingClientRect();
+        this.cam.panTo((e.clientX - r.left) / r.width * WORLD.size, (e.clientY - r.top) / r.height * WORLD.size);
+        this.close();
+      }
+      return;
+    }
+    const s = b.dataset.s, d = b.dataset;
+    const me = S.me;
+    switch (s) {
+      case 'sell': this.send({ t: 'sell', res: d.k, n: +d.n }); break;
+      case 'buy': this.send({ t: 'buy', res: d.k, n: +d.n }); break;
+      case 'donate': this.send({ t: 'donate', res: { [d.k]: +d.n } }); break;
+      case 'dgold': this.send({ t: 'donate', res: {}, gold: Math.min(+d.n, me.gold) }); break;
+      case 'gotown': this.moveTo(CENTER.x, CENTER.y + TOWN_R - 2); this.close(); break;
+      case 'join': this.send({ t: 'join', n: d.n }); break;
+      case 'goto': { const o = S.nations.get(d.n); if (o) { const c = parcelCenter(o.cap); this.cam.panTo(c.x, c.y); this.close(); } break; }
+      case 'gofort': { const f = S.forts.find((x) => x.id === d.f); if (f) { const c = parcelCenter(f.parcel); this.cam.panTo(c.x, c.y); this.select({ type: 'fort', id: f.id }); this.close(); } break; }
+      case 'open': this.send({ t: 'open', v: d.v === '1' }); break;
+      case 'approve': this.send({ t: 'approve', p: d.p, ok: d.ok === '1' }); break;
+      case 'leave': if (confirm('정말 나라를 떠날까요? 내 땅은 나라에 남아요.')) this.send({ t: 'leave' }); break;
+      case 'train': this.send({ t: 'train', u: d.u, n: +d.n }); break;
+      case 'war': if (confirm(`선전포고할까요? ${Math.round(NATION.warDelaySec / 60)}분 뒤부터 서로 공격할 수 있어요.`)) this.send({ t: 'war', n: d.n }); break;
+      case 'peace': this.send({ t: 'peace', n: d.n }); break;
+      case 'atkform': this.panelOpts = { n: d.n }; this.renderPanel(true); break;
+      case 'atkfort': this.panelOpts = { fort: d.f }; this.renderPanel(true); break;
+      case 'cancelatk': this.panelOpts = {}; this.renderPanel(true); break;
+      case 'open-army': this.open('army'); break;
+      case 'attack': {
+        const army = {};
+        for (const k of UNIT_KEYS) army[k] = Math.max(0, Math.floor(+$('send-' + k).value || 0));
+        this.send({ t: 'attack', army, n: this.panelOpts.n, fort: this.panelOpts.fort });
+        this.panelOpts = {};
+        this.renderPanel(true);
+        break;
+      }
+      case 'chat': this.sendChat(); break;
+      default: break;
+    }
+  }
+
+  // ---------- 서버 메시지 반응 ----------
+  onMsg(m) {
+    if (m.t === 'g' && m.id === S.you) { this.gStart = now(); this.stopSent = false; }
+    if (m.t === 'err') this.toast(m.m, 'err');
+    else if (m.t === 'msg') this.toast(m.m);
+    else if (m.t === 'news') this.toast(m.m, 'news');
+    else if (m.t === 'got') this.floatText(`+${m.n} ${RES[m.res].name}`);
+    else if (m.t === 'chat') {
+      this.chatLog.push(m); if (this.chatLog.length > 60) this.chatLog.shift();
+      const p = S.players.get(m.id); if (p) { p.say = m.m; p.sayT = performance.now(); }
+    } else if (m.t === 'battle') {
+      this.battles.push({ ...m, when: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) });
+      this.open('battle');
+    } else if (m.t === 'full') { $('conn').textContent = m.m; $('conn').classList.remove('hidden'); }
+    if (this.panel) this.renderPanel(false);
+    this.lastCtx = '';
+  }
+
+  toast(text, kind = '') {
+    const el = document.createElement('div');
+    el.className = 'toast ' + kind;
+    el.textContent = text;
+    $('toasts').appendChild(el);
+    while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
+    setTimeout(() => el.remove(), kind === 'news' ? 6000 : 3500);
+  }
+
+  floatText(text) {
+    const p = this.meP();
+    if (!p || p.sx === undefined) return;
+    const c = this.cam.canvasSize;
+    const s = this.cam.project(p.sx, (p.wy || 0) + 1.6, p.sy, c.w, c.h);
+    const el = document.createElement('div');
+    el.className = 'float';
+    el.textContent = text;
+    el.style.left = s.x + 'px'; el.style.top = s.y + 'px';
+    $('labels').appendChild(el);
+    setTimeout(() => el.remove(), 1400);
+  }
+
+  // ---------- 이름표 (매 프레임) ----------
+  updateLabels() {
+    const c = this.cam.canvasSize;
+    const seen = new Set();
+    const put = (key, x, y, z, html, cls) => {
+      const s = this.cam.project(x, y, z, c.w, c.h);
+      if (s.x < -80 || s.y < -40 || s.x > c.w + 80 || s.y > c.h + 40) return;
+      seen.add(key);
+      let el = this.labels.get(key);
+      if (!el) { el = document.createElement('div'); this.labels.set(key, el); $('labels').appendChild(el); }
+      if (el._h !== html) { el.innerHTML = html; el._h = html; }
+      if (el.className !== cls) el.className = cls;
+      el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -100%)`;
+    };
+    for (const p of S.players.values()) {
+      if (p.sx === undefined) continue;
+      const me = p.id === S.you;
+      let h = esc(p.name);
+      if (p.say && performance.now() - p.sayT < 5000) h = `${esc(p.name)}: ${esc(p.say)}`;
+      put('p' + p.id, p.sx, (p.wy || 0) + 1.55, p.sy, h, me ? 'lbl me' : 'lbl');
+    }
+    for (const n of S.nations.values()) {
+      const cc = parcelCenter(n.cap);
+      put('n' + n.id, cc.x, groundH(cc.x, cc.y) + 4.2, cc.y, `<span style="color:${n.color}">■</span> ${esc(n.name)}`, 'blbl');
+    }
+    for (const f of S.forts) {
+      const cc = parcelCenter(f.parcel);
+      put('f' + f.id, cc.x, groundH(cc.x, cc.y) + 3.4, cc.y, `도적 요새 Lv${f.level}`, 'blbl');
+    }
+    put('town', CENTER.x, 5.5, CENTER.y - 9, '중앙 마을 · 시장', 'blbl');
+    for (const [k, el] of this.labels) if (!seen.has(k)) { el.remove(); this.labels.delete(k); }
+  }
+
+  // ---------- 상단 표시 ----------
+  updateHud() {
+    const me = S.me;
+    if (!me) return;
+    const n = myNation();
+    $('pname').textContent = me.name;
+    $('prank').textContent = n ? `${n.name} · ${n.emp === S.you ? '황제' : NATION.ranks[rankOf(me.fame)].name}` : '무소속';
+    $('mycolor').style.background = n ? n.color : '#a1977f';
+    $('gold').textContent = me.gold;
+    $('bagn').textContent = bagCount(me.bag);
+    $('slowpill').classList.toggle('hidden', !S.slow);
+    this.updateTip();
+  }
+
+  updateTip() {
+    const me = S.me;
+    const ownsLand = [...S.parcels.values()].some((v) => v.o === 'p:' + S.you);
+    const n = myNation();
+    let tip = '';
+    if (!n && !ownsLand) {
+      if (bagCount(me.bag) < 15 && me.gold < 120) tip = '진한 초록 숲의 나무를 눌러 나무를 캐보세요.';
+      else if (me.gold < 120) tip = '중앙 마을 시장에서 자원을 팔아 골드를 모으세요.';
+      else tip = '빈 땅(밝은 초록 들판)을 눌러 땅을 사세요.';
+    } else if (!n) tip = '나무 60 · 돌 40 · 석탄 20 · 100골드로 내 땅에 나라를 세우세요. 돌·석탄은 회색 바위지대에서!';
+    else {
+      let has = 0, emp = n.emp === S.you;
+      for (const v of S.parcels.values()) if (v.o === 'n:' + n.id) for (const b of v.b) if (b && b.k !== 'capital') has++;
+      if (!has) tip = emp ? '궁전 근처에서 국고에 기부하고, 빈 칸에 제재소를 지어보세요.' : '궁전 근처에서 국고에 기부해 명성을 올리세요.';
+      else if (S.nx && !armySize(S.nx.gar) && !S.nx.train.length && emp) tip = '병영을 짓고 군대를 훈련해 도적 요새를 쳐보세요.';
+    }
+    if (this.tipDone && this.tipDone[tip]) tip = '';
+    $('tip').textContent = tip;
+    $('tip').classList.toggle('hidden', !tip || !!this.panel);
+  }
+
+  // ---------- 미니맵 ----------
+  buildMiniBase(colorAt) {
+    const cv = document.createElement('canvas');
+    cv.width = 128; cv.height = 128;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(128, 128);
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+      const c = colorAt(x * 4 + 2, y * 4 + 2);
+      const o = (y * 128 + x) * 4;
+      img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    this.miniBase = cv;
+  }
+  drawMini() {
+    if (!this.miniBase) return;
+    const ctx = $('mini').getContext('2d');
+    ctx.drawImage(this.miniBase, 0, 0);
+    this.drawOwners(ctx, 128 / WORLD.size);
+    const p = this.myPos();
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000';
+    ctx.beginPath(); ctx.arc(p.x / 4, p.y / 4, 3, 0, 7); ctx.fill(); ctx.stroke();
+  }
+  drawOwners(ctx, k) {
+    for (const [i, v] of S.parcels) {
+      const o = parcelOrigin(i);
+      const n = v.o.startsWith('n:') ? S.nations.get(v.o.slice(2)) : null;
+      ctx.fillStyle = n ? n.color : '#f4f1ea';
+      ctx.fillRect(o.x * k, o.y * k, Math.max(1, 8 * k), Math.max(1, 8 * k));
+    }
+    for (const f of S.forts) {
+      const c = parcelCenter(f.parcel);
+      ctx.fillStyle = f.down > now() ? '#665' : '#111';
+      ctx.fillRect(c.x * k - 2, c.y * k - 2, 4, 4);
+    }
+  }
+  drawBigMap() {
+    const cv = $('bigmap');
+    if (!cv || !this.miniBase) return;
+    const ctx = cv.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.miniBase, 0, 0, 512, 512);
+    this.drawOwners(ctx, 1);
+    const p = this.myPos();
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif';
+    for (const n of S.nations.values()) { const c = parcelCenter(n.cap); ctx.fillText(n.name, c.x + 6, c.y - 6); }
+  }
+}
+
+export { tileAt, T };
