@@ -4,6 +4,7 @@
   "name": "empire-online",
   "main": "server/worker.js",
   "compatibility_date": "2026-06-01",
+  "workers_dev": true,
   "assets": {
     "directory": "./public",
     "binding": "ASSETS"
