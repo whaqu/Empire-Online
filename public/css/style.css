@@ -174,3 +174,32 @@ body.touch #conn { bottom: calc(160px + var(--safe-b)); }
 .pill.me { position: relative; }
 #tip { display: none !important; }
 body.touch #quest { top: calc(48px + var(--safe-t)); }
+#ctx { padding-right: 34px; }
+.ctxx { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 8px; color: var(--muted); font-size: 15px; }
+.ctxx:active { background: rgba(255,255,255,.1); }
+/* 휴대폰: 화면을 덜 가리게 */
+body.touch #ctx { bottom: calc(156px + var(--safe-b)); left: 8px; right: 66px; padding: 8px 34px 8px 11px; max-height: 26vh; }
+body.touch #ctx h3 { font-size: 14px; margin: 0; }
+body.touch #ctx .desc { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.touch #ctx .row { margin-top: 6px; gap: 6px; }
+body.touch #ctx .btn { padding: 6px 12px; font-size: 13px; }
+body.touch #ctx .cost { font-size: 11px; gap: 5px; }
+body.touch #ctx .progress { margin-top: 5px; height: 5px; }
+body.touch #quest { width: 58vw; padding: 6px 9px; border-radius: 12px; }
+body.touch #quest .qh { font-size: 11px; }
+body.touch #quest .qt { font-size: 13px; }
+body.touch #quest .qr { font-size: 11px; }
+body.touch #quest .progress { margin-top: 4px; height: 5px; }
+body.touch #quest .arrow { width: 18px; height: 18px; }
+body.touch #dock { padding: 4px; gap: 2px; border-radius: 16px; }
+body.touch #dock button { min-width: 46px; padding: 5px 3px; font-size: 10px; gap: 1px; }
+body.touch #dock .ic { width: 19px; height: 19px; }
+body.touch #hud .pill { padding: 4px 8px; font-size: 13px; }
+body.touch #mini { width: 64px; height: 64px; }
+body.touch #ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 7px 36px 7px 11px; }
+body.touch #ctx h3 { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.touch #ctx .desc { display: none; }
+body.touch #ctx .row { margin: 0; flex: none; }
+body.touch #ctx .progress { flex-basis: 100%; order: 5; margin: 2px 0 0; }
+body.touch #ctx .list, body.touch #ctx .cost { flex-basis: 100%; }
+body.touch .ctxx { top: 50%; transform: translateY(-50%); }

@@ -105,6 +105,14 @@ export class UI {
       if (est.full && !this.stopSent) { this.stopSent = true; this.send({ t: 'stop' }); }
     }
     $('marketbtn').classList.toggle('hidden', !this.atMarket());
+    if (this.sel && !this.pending) {
+      let sx = null, sy = null;
+      if (this.sel.type === 'parcel') ({ x: sx, y: sy } = parcelCenter(this.sel.i));
+      else if (this.sel.type === 'town') { sx = CENTER.x; sy = CENTER.y; }
+      else if (this.sel.type === 'node') { const nd = nodeById(this.sel.id); if (nd) { sx = nd.x; sy = nd.y; } }
+      else if (this.sel.type === 'fort') { const f = S.forts.find((x) => x.id === this.sel.id); if (f) ({ x: sx, y: sy } = parcelCenter(f.parcel)); }
+      if (sx !== null && Math.hypot(p.x - sx, p.y - sy) > 18 && !(me && me.g != null)) this.select(null);
+    }
     // 깜짝 보상: 미리 받은 시각표대로 터뜨리기 (지급은 서버가 멈출 때)
     if (me && me.g != null && this.gEv.length) {
       const el = now() - this.gStart;
@@ -288,11 +296,11 @@ export class UI {
       const nd = nodeById(me.g);
       const est = this.gatherEstimate(me.g);
       const cap = Math.max(1, Math.min(est.amt, est.space));
-      html = `<h3>${NODES[nd.kind].name} 채집 중</h3>
+      html = `<h3>${NODES[nd.kind].name} 채집 중 <span class="tag">+${est.got}</span></h3>
         <div class="desc">${RES[est.def.res].name} +${est.got} · 가방 ${bagCount(S.me.bag) + est.got}/${PLAYER.bagCap}</div>
         <div class="progress"><i style="width:${Math.min(100, (est.got / cap) * 100)}%"></i></div>
         <div class="row"><button class="btn primary" data-a="stop">그만 캐기</button></div>`;
-    } else if (this.sel) html = this.ctxFor(this.sel);
+    } else if (this.sel) { html = this.ctxFor(this.sel); if (html) html = '<button class="ctxx" data-a="close" aria-label="닫기">✕</button>' + html; }
     if (html === this.lastCtx) return;
     // 입력 중이면 다시 그리지 않음
     if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
@@ -365,24 +373,15 @@ export class UI {
       }
       if (b.k === 'capital' && owner) body += `<div class="row"><button class="btn" data-a="open" data-p="nation">나라 보기</button></div>`;
     } else if (isMine || isOurs) {
-      if (sel.slot == null) return head + '<div class="desc">칸을 눌러 건물을 지으세요.</div>';
-      body += `<div class="desc">빈 칸 — 지을 건물을 고르세요.</div><div class="list" style="margin-top:8px">`;
-      const kinds = isOurs ? BUILD_KEYS : ['house'];
-      for (const k of kinds) {
-        const def = BUILDINGS[k];
-        const src = def.personal ? me.bag : (S.nx ? S.nx.stock : {});
-        body += `<div class="item"><div class="grow"><div class="name">${def.name} <small>${def.personal ? '내 가방' : '국고'} · ${def.time}초</small></div>
-          <div class="cost">${this.costHtml(def.cost, src)}</div><small>${this.kindDesc(k)}</small></div>
-          <button class="btn small primary" data-a="build" data-k="${k}">짓기</button></div>`;
-      }
-      body += '</div>';
-      if (isMine && !me.n) body += this.foundHtml(sel.i);
+      if (sel.slot == null) return head + `<div class="desc">칸을 눌러 건물을 지으세요.</div>${isMine && !me.n ? '<div class="row"><button class="btn primary" data-a="open" data-p="found">건국하기</button></div>' : ''}`;
+      body += `<div class="desc">빈 칸이에요.</div><div class="row"><button class="btn primary" data-a="open" data-p="build">건물 짓기</button>
+        ${isMine && !me.n ? '<button class="btn primary" data-a="open" data-p="found">건국하기</button>' : ''}</div>`;
     } else if (owner) {
       body += `<div class="desc">황제 ${esc(this.pname(owner.emp))} · 인원 ${owner.mem.length}명 ${owner.open ? '· 자유 합류' : '· 승인 필요'}</div>
         <div class="row">${!me.n ? `<button class="btn primary" data-a="join" data-n="${owner.id}">합류${owner.open ? '' : ' 신청'}</button>` : ''}
         <button class="btn" data-a="open" data-p="nation" data-n="${owner.id}">나라 정보</button></div>`;
     }
-    if (isMine && !me.n && b) body += this.foundHtml(sel.i);
+    if (isMine && !me.n && b) body += `<div class="row"><button class="btn primary" data-a="open" data-p="found">건국하기</button></div>`;
     return head + body;
   }
 
@@ -424,6 +423,7 @@ export class UI {
     if (!b) return;
     const a = b.dataset.a, sel = this.sel;
     if (a === 'stop') { this.send({ t: 'stop' }); return; }
+    if (a === 'close') { this.select(null); return; }
     if (a === 'gather') { this.doGather(+b.dataset.id); return; }
     if (a === 'open') { this.open(b.dataset.p, b.dataset.n); return; }
     if (a === 'attackform') { this.open('army', null, { fort: b.dataset.fort }); return; }
@@ -465,7 +465,7 @@ export class UI {
     if (!this.panel || !S.me) return;
     const body = $('sheet-body');
     if (!force && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    const fn = { me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, battle: this.pBattle, map: this.pMap }[this.panel];
+    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, battle: this.pBattle, map: this.pMap }[this.panel];
     if (!fn) return;
     const [title, html] = fn.call(this);
     $('sheet-title').textContent = title;
@@ -476,6 +476,33 @@ export class UI {
       this.lastPanel = html;
       if (this.panel === 'chat') { const log = body.querySelector('.chatlog'); if (log) log.scrollTop = 1e9; if (force) setTimeout(() => $('chatin')?.focus(), 50); }
     }
+  }
+
+  pBuild() {
+    const sel = this.sel, me = S.me, n = myNation();
+    if (!sel || sel.type !== 'parcel' || sel.slot == null) return ['건물 짓기', '<p class="desc">내 땅의 빈 칸을 먼저 눌러 주세요.</p>'];
+    const v = S.parcels.get(sel.i);
+    const isOurs = n && v && v.o === 'n:' + n.id;
+    let h = '<div class="list">';
+    for (const k of isOurs ? BUILD_KEYS : ['house']) {
+      const def = BUILDINGS[k];
+      const src = def.personal ? me.bag : (S.nx ? S.nx.stock : {});
+      h += `<div class="item"><div class="grow"><div class="name">${def.name} <small>${def.personal ? '내 가방' : '국고'} · ${def.time}초</small></div>
+        <div class="cost">${this.costHtml(def.cost, src)}</div><small>${this.kindDesc(k)}</small></div>
+        <button class="btn small primary" data-s="build" data-k="${k}">짓기</button></div>`;
+    }
+    if (!isOurs) h += '<div class="item desc">나라를 세우면 공장·병영 같은 나라 건물도 지을 수 있어요.</div>';
+    return ['건물 짓기', h + '</div>'];
+  }
+
+  pFound() {
+    const me = S.me, c = NATION.foundCost;
+    const okAll = me.gold >= c.gold && ['wood', 'stone', 'coal'].every((k) => (me.bag[k] || 0) >= c[k]);
+    return ['건국하기', `<p class="desc">내 땅 위에서 나라를 세워요. 이름은 바꿀 수 없어요.</p>
+      <div class="cost" style="font-size:14px">${this.costHtml(c, me.bag, me.gold)}</div>
+      <div style="display:flex;gap:6px;margin-top:10px"><input id="nname" maxlength="${NATION.nameMax}" placeholder="나라 이름">
+      <button class="btn primary" data-s="found" ${okAll ? '' : 'disabled'}>건국</button></div>
+      ${okAll ? '' : '<p class="desc">돌·석탄은 회색 바위지대 광맥에서 캐요.</p>'}`];
   }
 
   pMe() {
@@ -723,6 +750,24 @@ export class UI {
         break;
       }
       case 'chat': this.sendChat(); break;
+      case 'build': {
+        const sel = this.sel; if (!sel || sel.type !== 'parcel') break;
+        const c = slotCenter(sel.i, sel.slot), k = d.k;
+        this.close();
+        this.walkThen(c.x, c.y, PLAYER.interactRange + 1, () => this.send({ t: 'build', i: sel.i, s: sel.slot, k }));
+        break;
+      }
+      case 'found': {
+        const sel = this.sel; const name = $('nname').value.trim();
+        if (name.length < 2) { this.toast('나라 이름을 2글자 이상 적어 주세요.', 'err'); break; }
+        let i = sel && sel.type === 'parcel' ? sel.i : null;
+        if (i == null || S.parcels.get(i)?.o !== 'p:' + S.you) i = [...S.parcels.entries()].find(([, v]) => v.o === 'p:' + S.you)?.[0];
+        if (i == null) { this.toast('먼저 땅을 사야 해요.', 'err'); break; }
+        const c = parcelCenter(i);
+        this.close();
+        this.walkThen(c.x, c.y, WORLD.parcel - 1, () => this.send({ t: 'found', name, i }));
+        break;
+      }
       case 'mute': setMuted(!isMuted()); this.renderPanel(true); break;
       case 'balance': this.scene.balance = !this.scene.balance; localStorage.setItem('eo_balance', this.scene.balance ? '1' : '0'); this.scene.visKey = ''; this.renderPanel(true); break;
       case 'passwd': this.send({ t: 'passwd', old: $('oldpw').value, pw: $('newpw').value }); $('oldpw').value = ''; $('newpw').value = ''; break;
