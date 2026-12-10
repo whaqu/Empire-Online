@@ -122,12 +122,12 @@ test('합류, 전쟁, 약탈, 점령 시 패배국이 점령국에 합류', () =
     pl.send({ t: 'found', name: nation, i: pi });
     return { pl, pi, n: game.nations.get(pl.p.nation) };
   };
-  const A = mk('갑', '가나라', 1500);
-  const B = mk('을', '나나라', 2600);
+  const A = mk('갑돌', '가나라', 1500);
+  const B = mk('을순', '나나라', 2600);
   assert.ok(A.n && B.n);
 
   // 합류
-  const c = join('병');
+  const c = join('병철');
   c.send({ t: 'join', n: B.n.id });
   assert.equal(c.p.nation, B.n.id);
 
@@ -174,7 +174,8 @@ test('저장 후 다시 불러와도 같은 상태', () => {
   game.flush();
   const g2 = new (game.constructor)(store, [...store.rows.entries()]);
   assert.equal(g2.players.get(a.p.id).gold, 777);
-  assert.equal(g2.tokens.get(a.p.token), a.p.id);
+  assert.equal(g2.tokens.get(a.p.tokens[0]), a.p.id);
+  assert.ok(g2.players.get(a.p.id).pw && !JSON.stringify(g2.players.get(a.p.id)).includes('pass1234'), '비밀번호 원문은 저장 안 함');
 });
 
 test('사용량 안전장치: 90% 넘으면 새 입장 거절', () => {
@@ -194,4 +195,69 @@ test('초당 메시지 제한', () => {
   assert.ok(before >= 30);
   assert.ok(a.conn.out.filter((o) => o.t === 'chat').length <= 1);
   clock.advance(1);
+});
+
+test('계정: 가입, 비밀번호 로그인, 자동 로그인, 잠금', async () => {
+  const { game, clock, join, fakeConn } = setup();
+  const a = join('계정왕', 'abcd1');
+  const pid = a.p.id;
+  const tok = a.conn.last('session').token;
+  a.conn.close(); game.close(a.conn, clock.now);
+  // 틀린 비밀번호
+  const b = fakeConn();
+  game.message(b, JSON.stringify({ t: 'login', name: '계정왕', pw: 'wrong' }), clock.now);
+  assert.ok(b.last('auth').err.includes('비밀번호'));
+  assert.ok(!b.att.pid);
+  // 대소문자 다른 같은 이름도 같은 계정
+  game.message(b, JSON.stringify({ t: 'login', name: '계정왕', pw: 'abcd1' }), clock.now);
+  assert.equal(b.att.pid, pid);
+  // 토큰 자동 로그인
+  const c = fakeConn();
+  game.message(c, JSON.stringify({ t: 'hello', token: tok }), clock.now);
+  assert.equal(c.att.pid, pid);
+  // 모르는 토큰 → 로그인 요청
+  const d = fakeConn();
+  game.message(d, JSON.stringify({ t: 'hello', token: 'f'.repeat(32) }), clock.now);
+  assert.ok(d.last('auth'));
+  // 잠금: 여러 연결로 8번 틀리면 맞는 비밀번호도 잠김
+  for (let i = 0; i < 8; i++) { const e = fakeConn(); clock.advance(1000); game.message(e, JSON.stringify({ t: 'login', name: '계정왕', pw: 'nope' + i }), clock.now); }
+  const f = fakeConn();
+  game.message(f, JSON.stringify({ t: 'login', name: '계정왕', pw: 'abcd1' }), clock.now);
+  assert.ok(f.last('auth').err.includes('잠겼'));
+  clock.advance(11 * 60000);
+  game.message(f, JSON.stringify({ t: 'login', name: '계정왕', pw: 'abcd1' }), clock.now);
+  assert.equal(f.att.pid, pid);
+  // 로그아웃하면 그 토큰은 더 못 씀
+  game.message(f, JSON.stringify({ t: 'logout', token: tok }), clock.now);
+  const g = fakeConn();
+  game.message(g, JSON.stringify({ t: 'hello', token: tok }), clock.now);
+  assert.ok(g.last('auth'));
+  // 비밀번호 너무 짧으면 가입 안 됨
+  const h = fakeConn();
+  game.message(h, JSON.stringify({ t: 'login', name: '새사람', pw: '12' }), clock.now);
+  assert.ok(!h.att.pid);
+});
+
+test('시작 퀘스트·레벨·채집 깜짝 보상은 서버가 판정', () => {
+  const { game, clock, join, teleport } = setup();
+  const a = join('퀘스트');
+  const tree = findNode('tree');
+  teleport(a, tree.x, tree.y);
+  a.send({ t: 'gather', node: tree.id });
+  const ev = a.conn.last('g').ev;
+  assert.ok(Array.isArray(ev));
+  // 보너스 하나를 강제로 넣어 시간 안에 터지면 지급되는지
+  game.online.get(a.p.id).att.g.ev = [{ at: 3000, kind: 'nugget', gold: 30 }, { at: 999999, kind: 'chest', gold: 500 }];
+  const g0 = a.p.gold;
+  clock.advance(8000);
+  a.send({ t: 'stop' });
+  assert.ok(a.p.bag.wood >= 10);
+  assert.equal(a.p.q, 1, '첫 퀘스트 완료');
+  assert.ok(a.conn.last('qdone'));
+  assert.equal(a.p.gold, g0 + 30 + 40, '금 조각 30 + 퀘스트 40 (먼 보물상자는 없음)');
+  assert.ok(a.p.xp > 0 || a.p.lv > 1);
+  // 판매 → 2번 퀘스트
+  teleport(a, W.CENTER.x, W.CENTER.y + 3);
+  a.send({ t: 'sell', res: 'wood', n: 1 });
+  assert.equal(a.p.q, 2);
 });

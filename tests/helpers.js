@@ -34,9 +34,9 @@ export function setup() {
     get now() { return now; },
     advance(ms) { now += ms; },
   };
-  function join(name) {
+  function join(name, pw = 'pass1234') {
     const conn = fakeConn();
-    game.message(conn, JSON.stringify({ t: 'hello', token: newToken(), name }), now);
+    game.message(conn, JSON.stringify({ t: 'login', name, pw }), now);
     const send = (m) => game.message(conn, JSON.stringify(m), now);
     return { conn, send, get p() { return game.players.get(conn.att.pid); } };
   }
@@ -44,5 +44,5 @@ export function setup() {
   function teleport(pl, x, y) {
     pl.conn.att.mv = { fx: x, fy: y, tx: x, ty: y, t0: now, sp: 4 };
   }
-  return { game, store, clock, join, teleport };
+  return { game, store, clock, join, teleport, fakeConn };
 }

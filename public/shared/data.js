@@ -124,3 +124,41 @@ export const NPC = {
   respawnSec: 600,
   reward: { gold: 120, iron: 10, coal: 20 },
 };
+
+// 계정
+export const AUTH = {
+  nameMin: 2,
+  pwMin: 4,
+  pwMax: 32,
+  iterations: 3000,      // 비밀번호 해시 반복 (서버 CPU 수 ms)
+  maxTokens: 5,          // 자동 로그인 기기 수
+  failLock: 8,           // 이 횟수 틀리면
+  lockMin: 10,           // 이만큼(분) 그 계정 로그인 잠금
+  connFailMax: 5,        // 한 연결에서 틀릴 수 있는 횟수
+};
+
+// 시작 퀘스트 (서버 판정). type: 진행을 올리는 행동
+export const QUESTS = [
+  { type: 'gather_wood', n: 10, text: '숲에서 나무 10개 캐기', reward: { gold: 40, xp: 30 } },
+  { type: 'sell', n: 1, text: '중앙 마을 시장에서 자원 팔기', reward: { gold: 60, xp: 30 } },
+  { type: 'land', n: 1, text: '빈 땅 사기', reward: { bag: { stone: 10 }, xp: 40 } },
+  { type: 'gather_stone', n: 20, text: '바위지대에서 돌 20개 캐기', reward: { bag: { coal: 6 }, xp: 40 } },
+  { type: 'gather_coal', n: 10, text: '석탄 광맥에서 석탄 10개 캐기', reward: { gold: 60, xp: 50 } },
+  { type: 'nation', n: 1, text: '내 땅에 나라 세우기 (또는 나라에 합류)', reward: { gold: 200, bag: { wood: 40 }, xp: 120 } },
+  { type: 'donate', n: 1, text: '궁전 근처에서 국고에 기부하기', reward: { bag: { stone: 30 }, xp: 50 } },
+  { type: 'build', n: 1, text: '건물 하나 짓기', reward: { gold: 100, xp: 80 } },
+  { type: 'train', n: 5, text: '병영에서 병사 5명 훈련하기', reward: { gar: { inf: 10 }, xp: 100 } },
+  { type: 'fort', n: 1, text: '도적 요새 무너뜨리기', reward: { gold: 300, xp: 250 } },
+];
+
+// 레벨: 다음 레벨까지 필요한 경험치 = base + step × 레벨
+export const LEVEL = { base: 40, step: 30, goldPerLevel: 25, max: 99 };
+
+// 채집 중 깜짝 보상 (채집 시작 때 서버가 미리 정해서 보냄)
+export const BONUS = {
+  perSec: { nugget: 0.035, chest: 0.012 },
+  maxPerSession: 3,
+  horizonSec: 90,
+  nugget: { gold: [12, 45], name: '금 조각' },
+  chest: { gold: [60, 160], res: 6, name: '보물 상자' },
+};

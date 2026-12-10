@@ -448,24 +448,50 @@ function birch(seed) {
 }
 
 // ---------- 바위·광맥 ----------
+// 바위: 땅에 반쯤 묻힌 각진 돌덩이 여러 개 + 윗면 이끼 + 밑동 풀·자갈 (주변과 어울리게 따뜻한 회갈색)
+function rockCol(dark, light, moss, y0, y1, seed) {
+  return (p) => {
+    const k = Math.max(0, Math.min(1, (p[1] - y0) / (y1 - y0)));
+    let c = mix(dark, light, Math.pow(k, 0.8));
+    const n = Math.sin(p[0] * 17.3 + seed) * Math.sin(p[2] * 13.7 - seed) * Math.sin(p[1] * 19.1);
+    c = shade(c, 0.94 + n * 0.08);
+    if (moss && k > 0.62) c = mix(c, moss, Math.min(1, (k - 0.62) * 2.2) * (0.6 + 0.4 * (n * 0.5 + 0.5)));
+    return c;
+  };
+}
 function rock(seed, extra) {
   const b = new B();
-  const g = grad(STONED, STONEL, 0, 0.6);
-  b.sphere(0, 0.15, 0, 0.44, g, { sub: 1, jit: 0.2, smooth: false, seed, sy: 0.75 });
-  b.sphere(0.34, 0.08, -0.2, 0.25, g, { sub: 1, jit: 0.22, smooth: false, seed: seed + 3 });
-  b.sphere(-0.3, 0.06, 0.24, 0.18, g, { sub: 0, jit: 0.25, smooth: false, seed: seed + 7 });
-  if (extra === 'moss') b.sphere(0.02, 0.42, 0.05, 0.26, hex('#6f9a48'), { sub: 1, sy: 0.3, jit: 0.2, smooth: false, seed });
+  SEED = seed * 31 + 5;
+  const dark = hex('#6d6558'), light = hex('#c8bea9');
+  const moss = extra === 'moss' ? hex('#7d9a4a') : null;
+  const tone = extra === 'coal' ? [hex('#4a4640'), hex('#8a8378')] : extra === 'ore' ? [hex('#6e5a4a'), hex('#b89d84')] : [dark, light];
+  // 흙자리 (돌 밑이 땅에 박힌 느낌)
+  b.cyl(0, -0.02, 0, 0.62, 0.04, hex('#6f6450'), 10, 0.5);
+  const parts = [[0, 0.02, 0, 0.42, 0.78], [0.33, -0.02, -0.18, 0.27, 0.7], [-0.28, -0.03, 0.22, 0.22, 0.65], [0.12, -0.02, 0.34, 0.15, 0.6]];
+  for (const [x, y, z, r, sy] of parts) {
+    b.sphere(x, y + r * sy * 0.45, z, r, rockCol(tone[0], tone[1], extra === 'coal' || extra === 'ore' ? null : moss, y - 0.05, y + r * sy * 1.5, seed + x * 10), { sub: 1, jit: 0.26, smooth: false, seed: seed + x * 13 + z * 7, sy });
+  }
   if (extra === 'coal') {
-    for (const [x, y, z, s] of [[0.12, 0.36, 0.2, 0.14], [-0.22, 0.28, 0.14, 0.12], [0.05, 0.47, -0.1, 0.11], [0.32, 0.18, 0.15, 0.09], [-0.05, 0.2, 0.34, 0.08]])
-      b.sphere(x, y, z, s, COAL, { sub: 0, smooth: false, jit: 0.3, seed: seed + x * 100 + 7 });
+    // 검은 석탄 결정이 비집고 나옴
+    for (const [x, y, z, sz, rot] of [[0.1, 0.38, 0.16, 0.16, 0.4], [-0.2, 0.3, 0.12, 0.13, 1.2], [0.05, 0.5, -0.1, 0.12, 2.1], [0.33, 0.22, -0.05, 0.1, 0.8], [-0.1, 0.24, 0.3, 0.1, 2.6]])
+      b.box(x, y - sz / 2, z, sz, sz * 1.3, sz * 0.8, [hex('#2b2b2b'), hex('#141414')], rot, 0.4);
+    for (const [x, z] of [[0.38, 0.32], [-0.42, -0.2]]) b.sphere(x, 0.02, z, 0.07, hex('#1c1c1c'), { sub: 0, smooth: false, jit: 0.3 });
   }
   if (extra === 'ore') {
-    for (const [x, y, z, s] of [[0.15, 0.34, 0.2, 0.11], [-0.22, 0.27, 0.12, 0.09], [0.0, 0.45, -0.12, 0.09], [0.3, 0.15, 0.12, 0.07]])
-      b.sphere(x, y, z, s, hex('#c4632c'), { sub: 0, smooth: false, jit: 0.3, seed: seed + y * 100 });
+    for (const [x, y, z, r] of [[0.15, 0.34, 0.2, 0.1], [-0.22, 0.28, 0.12, 0.09], [0.02, 0.48, -0.12, 0.08], [0.3, 0.18, 0.1, 0.07]])
+      b.sphere(x, y, z, r, hex('#b8582a'), { sub: 0, smooth: false, jit: 0.3, seed: seed + y * 100 });
     b.P(8);
-    for (const [x, y, z] of [[0.24, 0.3, 0.08], [-0.08, 0.42, 0.16], [-0.25, 0.32, -0.05]]) b.box(x, y, z, 0.06, 0.06, 0.06, GOLD, 0.6);
+    for (const [x, y, z] of [[0.22, 0.36, 0.12], [-0.06, 0.47, 0.12], [-0.26, 0.34, -0.02], [0.08, 0.27, 0.33]]) b.box(x, y, z, 0.055, 0.055, 0.055, hex('#ffd24a'), 0.6, 0.5);
     b.P(0);
   }
+  // 밑동 풀과 자갈
+  b.upN = 0.65; b.P(6);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * 6.28 + rnd() * 0.4, r = 0.5 + rnd() * 0.12, h = 0.16 + rnd() * 0.16;
+    blade(b, Math.cos(a) * r, Math.sin(a) * r, h, 0.03, rnd() * 3, (rnd() - 0.5) * 0.1, hex('#3f6f2a'), hex('#9cc35a'));
+  }
+  b.upN = 0; b.P(0);
+  for (let i = 0; i < 5; i++) { const a = rnd() * 6.28, r = 0.5 + rnd() * 0.2; b.sphere(Math.cos(a) * r, 0.01, Math.sin(a) * r, 0.05 + rnd() * 0.04, rockCol(tone[0], tone[1], null, -0.05, 0.08, i), { sub: 0, smooth: false, jit: 0.3, sy: 0.6, seed: i + seed }); }
   return b.done();
 }
 
@@ -1104,6 +1130,10 @@ export function buildModels() {
   })();
   M.slot = new B().ring(3.6, 0.08, 0.05, TEAM).done();
   M.marker = new B().cone(0, 0, 0, 0.25, -0.5, TEAM, 4).done();
+  M.arrow = (() => { const b = new B(); b.cone(0, 0, 0, 0.42, -0.7, TEAM, 8); b.cyl(0, 0, 0, 0.16, 0.6, TEAM, 8); return b.done(); })();
+  M.chip = new B().box(0, -0.05, 0, 0.1, 0.1, 0.1, TEAM).done();
+  M.leaf = new B().box(0, -0.01, 0, 0.16, 0.025, 0.1, TEAM).done();
+  M.post = (() => { const b = new B(); b.box(0, 0, 0, 0.16, 0.5, 0.16, STONE).box(0, 0.5, 0, 0.21, 0.09, 0.21, TEAM); return b.done(); })();
   for (const [k, fn] of Object.entries({ capital, house, warehouse, sawmill, smelter, workshop, barracks, tower, wall })) for (let lv = 1; lv <= 3; lv++) M[`${k}${lv}`] = fn(lv);
   M.site = site();
   M.fort = fort(); M.ruin = ruin(); M.town = town();

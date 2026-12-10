@@ -130,3 +130,47 @@ input[type=range] { padding: 0; }
 }
 .lbl, .blbl { left: 0; top: 0; will-change: transform; }
 #vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(20, 14, 8, 0.32) 100%); }
+
+#joy { position: fixed; left: calc(18px + env(safe-area-inset-left, 0px)); bottom: calc(18px + var(--safe-b)); width: 128px; height: 128px; border-radius: 50%;
+  background: rgba(36, 31, 27, 0.42); border: 2px solid rgba(255, 240, 210, 0.25); touch-action: none; z-index: 3; }
+#joyknob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%;
+  background: rgba(246, 238, 223, 0.85); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+#loginform label { margin-bottom: 10px; }
+body.touch #dock { left: auto; right: calc(8px + env(safe-area-inset-right, 0px)); transform: none; flex-direction: column; bottom: calc(12px + var(--safe-b)); }
+body.touch #dock button { min-width: 54px; padding: 7px 6px; }
+body.touch #ctx { bottom: calc(160px + var(--safe-b)); left: 8px; right: 76px; width: auto; transform: none; max-height: 42vh; overflow-y: auto; }
+body.touch #conn { bottom: calc(160px + var(--safe-b)); }
+/* ---- 손맛 연출 ---- */
+.confetti { position: fixed; top: 32vh; width: 9px; height: 14px; border-radius: 2px; z-index: 20; pointer-events: none;
+  animation: conf 1.8s cubic-bezier(.2,.6,.4,1) forwards; }
+@keyframes conf { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 20% { transform: translate(calc(var(--dx) * .5), -18vh) rotate(calc(var(--r) * .3)); } 100% { transform: translate(var(--dx), var(--dy)) rotate(var(--r)); opacity: 0; } }
+.banner { position: fixed; left: 50%; top: 30vh; transform: translate(-50%, -50%) scale(.6); z-index: 21; text-align: center; pointer-events: none;
+  background: linear-gradient(180deg, #f6d36b, #e0a526); color: #2b1d05; padding: 14px 28px; border-radius: 18px; box-shadow: 0 10px 40px rgba(0,0,0,.45), inset 0 2px 0 rgba(255,255,255,.5);
+  animation: banIn .45s cubic-bezier(.2,1.6,.4,1) forwards; min-width: 240px; }
+.banner b { display: block; font-size: 26px; font-weight: 900; letter-spacing: .5px; }
+.banner span { display: block; font-size: 15px; font-weight: 700; margin-top: 3px; opacity: .85; }
+.banner.lv { background: linear-gradient(180deg, #8fd0ff, #3e7cc9); color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.25); }
+.banner.out { animation: banOut .5s ease-in forwards; }
+@keyframes banIn { to { transform: translate(-50%, -50%) scale(1); } }
+@keyframes banOut { from { transform: translate(-50%, -50%) scale(1); opacity: 1; } to { transform: translate(-50%, -80%) scale(.9); opacity: 0; } }
+.flycoin { position: fixed; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; z-index: 22; pointer-events: none;
+  background: radial-gradient(circle at 35% 35%, #fff1a8, #e3b341 45%, #b07a10); box-shadow: 0 0 8px rgba(255, 210, 80, .8); }
+.pill.bump { animation: bump .35s ease-out; }
+@keyframes bump { 40% { transform: scale(1.25); box-shadow: 0 0 18px rgba(255, 210, 80, .9); } }
+.float.big { font-size: 22px; color: #ffe066; font-weight: 900; text-shadow: 0 2px 0 #7a4a00, 0 0 14px rgba(255,200,40,.9); animation-duration: 1.6s; }
+.float.small { font-size: 13px; opacity: .95; }
+#quest { position: fixed; top: calc(52px + var(--safe-t)); left: 8px; width: min(300px, 62vw); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 14px; padding: 9px 11px; backdrop-filter: blur(6px); pointer-events: auto; cursor: pointer; }
+#quest .qh { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--gold); font-weight: 800; }
+#quest .qt { font-weight: 700; font-size: 14px; margin-top: 2px; }
+#quest .qr { font-size: 12px; color: var(--muted); margin-top: 2px; }
+#quest .progress i { background: linear-gradient(90deg, #e0a526, #ffd76a); }
+#quest .arrow { width: 22px; height: 22px; margin-left: auto; transition: transform .2s; color: #ffd76a; }
+#quest.pulse { animation: qpulse .8s ease-out; }
+@keyframes qpulse { 30% { transform: scale(1.06); box-shadow: 0 0 26px rgba(255, 210, 80, .8); } }
+.lvbadge { background: linear-gradient(180deg, #8fd0ff, #3e7cc9); color: #fff; font-weight: 900; font-size: 12px; padding: 1px 7px; border-radius: 8px; }
+.xpbar { position: absolute; left: 10px; right: 10px; bottom: 2px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+.xpbar i { display: block; height: 100%; background: #8fd0ff; transition: width .4s; }
+.pill.me { position: relative; }
+#tip { display: none !important; }
+body.touch #quest { top: calc(48px + var(--safe-t)); }

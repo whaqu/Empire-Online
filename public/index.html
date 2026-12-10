@@ -14,7 +14,7 @@
 <div id="labels"></div>
 
 <header id="hud">
-  <div class="pill me"><span class="dot" id="mycolor"></span><b id="pname">-</b><small id="prank"></small></div>
+  <button class="pill me" data-open="me"><span class="lvbadge" id="mylv">1</span><span class="dot" id="mycolor"></span><b id="pname">-</b><small id="prank"></small><span class="xpbar"><i id="xpbar"></i></span></button>
   <div class="pill"><span class="coin"></span><b id="gold">0</b></div>
   <button class="pill" id="bagpill" data-open="bag"><span class="sack"></span><b id="bagn">0</b><small>/120</small></button>
   <div class="spacer"></div>
@@ -23,6 +23,7 @@
 </header>
 
 <div id="tip" class="hidden"></div>
+<div id="quest" class="hidden"></div>
 <div id="toasts"></div>
 <div id="ctx" class="hidden"></div>
 
@@ -43,13 +44,18 @@
   <div class="intro-card">
     <h1>Empire Online</h1>
     <p class="sub">숲에서 나무를 베고, 땅을 사고, 나라를 세워 제국을 키우세요.</p>
-    <label>이름<input id="nameinput" maxlength="12" placeholder="닉네임" autocomplete="off"></label>
-    <button id="startbtn" class="primary big">시작하기</button>
-    <p class="keys">이동: 땅 누르기 · WASD / 화면 끌기: 둘러보기 · 휠/두 손가락: 확대</p>
+    <form id="loginform" autocomplete="on" onsubmit="return false">
+      <label>이름<input id="nameinput" name="username" maxlength="12" placeholder="닉네임" autocomplete="username"></label>
+      <label>비밀번호<input id="pwinput" name="password" type="password" maxlength="32" placeholder="4글자 이상" autocomplete="current-password"></label>
+      <button id="startbtn" class="primary big" type="submit">입장</button>
+    </form>
+    <p class="keys">처음 쓰는 이름이면 그 비밀번호로 새 계정이 만들어져요.</p>
+    <p class="keys" id="keyhelp">이동: WASD·방향키 · 화면 끌기: 둘러보기 · 휠: 확대</p>
     <p id="introerr" class="err"></p>
   </div>
 </div>
 <div id="conn" class="hidden"></div>
+<div id="joy" class="hidden"><div id="joyknob"></div></div>
 
 <script type="module" src="js/main.js"></script>
 </body>

@@ -111,9 +111,9 @@ export function tileAt(x, y) {
   return ch.tiles[(y % C) * C + (x % C)];
 }
 
+// 물만 못 지나간다 (산은 오를 수 있음)
 export function walkable(x, y) {
-  const t = tileAt(x, y);
-  return t !== T.WATER && t !== T.MOUNT;
+  return tileAt(x, y) !== T.WATER;
 }
 
 export function nodeById(id) {

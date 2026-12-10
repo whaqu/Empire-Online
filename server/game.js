@@ -6,8 +6,9 @@
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
-  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC,
+  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS,
 } from '../public/shared/data.js';
+import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
   nodeById, clipMove, posAt, parcelInfo, parcelCenter, slotCenter, parcelIndex,
   forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld,
@@ -43,7 +44,9 @@ export class Game {
     this.marches = new Map();
     this.forts = new Map();     // id -> { down }
     this.meta = { seq: 1, usage: { day: 0, req: 0, msgs: 0, rows: 0 } };
-    this.tokens = new Map();
+    this.tokens = new Map();    // 자동 로그인 토큰 -> pid
+    this.names = new Map();     // 소문자 이름 -> pid
+    this.fails = new Map();     // pid -> { n, until } 로그인 실패 (메모리)
     this.online = new Map();    // pid -> conn
     this.dirty = new Set();
     for (const [key, v] of rows) this.loadRow(key, v);
@@ -52,7 +55,12 @@ export class Game {
 
   loadRow(key, v) {
     const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
-    if (kind === 'p') { this.players.set(id, v); this.tokens.set(v.token, id); }
+    if (kind === 'p') {
+      if (v.token && !v.tokens) { v.tokens = [v.token]; delete v.token; }
+      this.players.set(id, v);
+      for (const t of v.tokens || []) this.tokens.set(t, id);
+      this.names.set(nameKey(v.name), id);
+    }
     else if (kind === 'n') this.nations.set(id, v);
     else if (kind === 'pc') this.parcels.set(Number(id), v);
     else if (kind === 'nd') this.nodes.set(Number(id), v);
@@ -115,6 +123,7 @@ export class Game {
     if (!m || typeof m.t !== 'string' || (typeof raw === 'string' && raw.length > 2000)) return;
     this.processDue(now);
     if (m.t === 'hello') this.hello(conn, m, now);
+    else if (m.t === 'login') this.login(conn, m, now);
     else {
       const pid = conn.att && conn.att.pid;
       const p = pid && this.players.get(pid);
@@ -128,30 +137,85 @@ export class Game {
     this.flush();
   }
 
+  // 자동 로그인 (저장된 토큰)
   hello(conn, m, now) {
     if (conn.att && conn.att.pid) return;
     const token = typeof m.token === 'string' && /^[a-f0-9]{32}$/.test(m.token) ? m.token : null;
-    if (!token) return conn.close(4000, 'bad token');
-    let pid = this.tokens.get(token);
-    if (!pid && this.usageLevel() >= 2) {
-      conn.send({ t: 'full', m: '오늘 서버 사용량이 한도에 가까워 새 입장을 잠시 막았어요. 한국 시간 오전 9시에 풀려요.' });
-      return conn.close(4001, 'usage');
-    }
-    this.usageTick(now, 'conn');
+    const pid = token && this.tokens.get(token);
+    if (!pid) { conn.send({ t: 'auth' }); return; }
+    this.enter(conn, this.players.get(pid), now);
+  }
+
+  // 이름 + 비밀번호. 없는 이름이면 새 계정
+  login(conn, m, now) {
+    if (conn.att && conn.att.pid) return;
+    conn.fails = conn.fails || 0;
+    if (conn.fails >= AUTH.connFailMax) return conn.close(4003, 'too many');
+    const name = cleanName(m.name, PLAYER.nameMax);
+    const pw = typeof m.pw === 'string' ? m.pw : '';
+    const bad = (msg) => conn.send({ t: 'auth', err: msg });
+    if (name.length < AUTH.nameMin) return bad(`이름은 ${AUTH.nameMin}글자 이상이에요.`);
+    if (pw.length < AUTH.pwMin || pw.length > AUTH.pwMax) return bad(`비밀번호는 ${AUTH.pwMin}~${AUTH.pwMax}글자예요.`);
+    let pid = this.names.get(nameKey(name));
     let p;
-    if (!pid) {
-      const name = cleanName(m.name, PLAYER.nameMax) || '방랑자';
+    if (pid) {
+      p = this.players.get(pid);
+      const f = this.fails.get(pid);
+      if (f && f.until > now) return bad(`비밀번호를 여러 번 틀려서 ${Math.ceil((f.until - now) / 60000)}분 동안 잠겼어요.`);
+      if (!p.pw || !safeEqual(hashPassword(pw, p.salt), p.pw)) {
+        conn.fails++;
+        const g = f && f.until <= now && f.n >= AUTH.failLock ? { n: 0, until: 0 } : (f || { n: 0, until: 0 });
+        g.n++;
+        if (g.n >= AUTH.failLock) { g.until = now + AUTH.lockMin * 60000; g.n = 0; }
+        this.fails.set(pid, g);
+        return bad('이미 있는 이름이에요. 비밀번호가 맞지 않아요.');
+      }
+      this.fails.delete(pid);
+    } else {
+      if (this.usageLevel() >= 2) {
+        conn.send({ t: 'full', m: '오늘 서버 사용량이 한도에 가까워 새 계정을 잠시 막았어요. 한국 시간 오전 9시에 풀려요.' });
+        return conn.close(4001, 'usage');
+      }
       pid = this.newId('u');
       const sp = spawnPoint(this.players.size);
-      p = { id: pid, token, name, gold: PLAYER.startGold, bag: {}, fame: 0, nation: null, x: sp.x, y: sp.y, created: now };
+      const salt = randomHex(16);
+      p = { id: pid, name, salt, pw: hashPassword(pw, salt), tokens: [], gold: PLAYER.startGold, bag: {}, fame: 0, nation: null, x: sp.x, y: sp.y, created: now };
       this.players.set(pid, p);
-      this.tokens.set(token, pid);
-      this.mark('p:' + pid);
-    } else {
-      p = this.players.get(pid);
-      const nm = cleanName(m.name, PLAYER.nameMax);
-      if (nm && nm !== p.name) { p.name = nm; this.mark('p:' + pid); }
+      this.names.set(nameKey(name), pid);
+      conn.send({ t: 'msg', m: `새 계정 「${name}」을(를) 만들었어요. 다음에도 같은 이름·비밀번호로 들어오세요.` });
     }
+    // 이 기기용 자동 로그인 토큰
+    const tok = randomHex(16);
+    p.tokens = (p.tokens || []).concat(tok).slice(-AUTH.maxTokens);
+    this.tokens.clear();
+    for (const q of this.players.values()) for (const t of q.tokens || []) this.tokens.set(t, q.id);
+    this.mark('p:' + pid);
+    conn.send({ t: 'session', token: tok, name: p.name });
+    this.enter(conn, p, now);
+  }
+
+  c_logout(p, m, now, conn) {
+    const tok = typeof m.token === 'string' ? m.token : '';
+    p.tokens = (p.tokens || []).filter((t) => t !== tok);
+    this.tokens.delete(tok);
+    this.mark('p:' + p.id);
+    conn.close(4004, 'logout');
+  }
+
+  c_passwd(p, m) {
+    const pw = typeof m.pw === 'string' ? m.pw : '';
+    const old = typeof m.old === 'string' ? m.old : '';
+    if (!safeEqual(hashPassword(old, p.salt), p.pw)) return '지금 비밀번호가 맞지 않아요.';
+    if (pw.length < AUTH.pwMin || pw.length > AUTH.pwMax) return `비밀번호는 ${AUTH.pwMin}~${AUTH.pwMax}글자예요.`;
+    p.salt = randomHex(16);
+    p.pw = hashPassword(pw, p.salt);
+    this.mark('p:' + p.id);
+    this.toast(p.id, '비밀번호를 바꿨어요.');
+  }
+
+  enter(conn, p, now) {
+    const pid = p.id;
+    this.usageTick(now, 'conn');
     const old = this.online.get(pid);
     if (old && old !== conn) { old.att = {}; old.close(4002, 'replaced'); }
     conn.att = { pid, mv: { fx: p.x, fy: p.y, tx: p.x, ty: p.y, t0: now, sp: PLAYER.speed }, g: null };
@@ -188,7 +252,43 @@ export class Game {
     return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null };
   }
   me(p) {
-    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation };
+    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, q: p.q || 0, qn: p.qn || 0 };
+  }
+
+  // ---------- 성장: 경험치·레벨·퀘스트 ----------
+  static xpNeed(lv) { return LEVEL.base + LEVEL.step * lv; }
+  addXp(p, n) {
+    if (!n) return;
+    p.xp = (p.xp || 0) + n;
+    p.lv = p.lv || 1;
+    while (p.lv < LEVEL.max && p.xp >= Game.xpNeed(p.lv)) {
+      p.xp -= Game.xpNeed(p.lv);
+      p.lv++;
+      const g = LEVEL.goldPerLevel * p.lv;
+      p.gold += g;
+      this.sendTo(p.id, { t: 'lvup', lv: p.lv, gold: g });
+    }
+    this.mark('p:' + p.id);
+  }
+  quest(p, type, n = 1) {
+    const i = p.q || 0;
+    const q = QUESTS[i];
+    if (!q || q.type !== type) return;
+    p.qn = Math.min(q.n, (p.qn || 0) + n);
+    this.mark('p:' + p.id);
+    if (p.qn < q.n) { this.sendTo(p.id, this.me(p)); return; }
+    p.q = i + 1; p.qn = 0;
+    const r = q.reward;
+    if (r.gold) p.gold += r.gold;
+    for (const [k, v] of Object.entries(r.bag || {})) p.bag[k] = (p.bag[k] || 0) + v;
+    const n2 = p.nation && this.nations.get(p.nation);
+    if (r.gar && n2) { for (const [k, v] of Object.entries(r.gar)) n2.garrison[k] += v; this.mark('n:' + n2.id); this.sendTo(p.id, this.privNation(n2, this.now || Date.now())); }
+    this.sendTo(p.id, { t: 'qdone', i, reward: r });
+    this.addXp(p, r.xp || 0);
+    this.sendTo(p.id, this.me(p));
+    // 다음 퀘스트가 이미 이룬 상태면 바로 반영
+    const nq = QUESTS[p.q];
+    if (nq && nq.type === 'nation' && p.nation) this.quest(p, 'nation', 1);
   }
   pubNation(n) {
     return {
@@ -279,9 +379,21 @@ export class Game {
     if (bagCount(p.bag) >= PLAYER.bagCap) return '가방이 가득 찼어요.';
     if (this.nodeState(id, now).a < 1) return '다 캐서 다시 자라는 중이에요.';
     conn.att.mv = { fx: pos.x, fy: pos.y, tx: pos.x, ty: pos.y, t0: now, sp: PLAYER.speed };
-    conn.att.g = { node: id, t0: now };
+    const ev = [];
+    for (let sec = 1; sec <= BONUS.horizonSec && ev.length < BONUS.maxPerSession; sec++) {
+      const r = Math.random();
+      const kind = r < BONUS.perSec.chest ? 'chest' : r < BONUS.perSec.chest + BONUS.perSec.nugget ? 'nugget' : null;
+      if (!kind) continue;
+      const b = BONUS[kind];
+      const gold = b.gold[0] + Math.floor(Math.random() * (b.gold[1] - b.gold[0] + 1));
+      const e = { at: sec * 1000 - Math.floor(Math.random() * 600), kind, gold };
+      if (kind === 'chest') { const rk = ['wood', 'stone', 'coal', 'ore', 'plank', 'iron'][Math.floor(Math.random() * 6)]; e.res = rk; e.n = b.res; }
+      ev.push(e);
+    }
+    conn.att.g = { node: id, t0: now, ev };
     conn.saveAtt();
-    this.broadcast({ t: 'g', id: p.id, node: id, mv: conn.att.mv });
+    this.broadcast({ t: 'g', id: p.id, node: id, mv: conn.att.mv }, p.id);
+    conn.send({ t: 'g', id: p.id, node: id, mv: conn.att.mv, ev });
   }
 
   c_stop(p, m, now, conn) {
@@ -297,6 +409,14 @@ export class Game {
     const secs = (now - g.t0) / 1000;
     const space = PLAYER.bagCap - bagCount(p.bag);
     const got = Math.max(0, Math.min(Math.floor(secs * def.rate), Math.floor(a), space));
+    // 깜짝 보상: 실제로 캐고 있던 시간 안에 터진 것만
+    const activeMs = Math.min(now - g.t0, (Math.min(Math.floor(a), space) / def.rate) * 1000 + 500);
+    const bonus = (g.ev || []).filter((e) => e.at <= activeMs);
+    for (const e of bonus) {
+      p.gold += e.gold;
+      if (e.res) p.bag[e.res] = (p.bag[e.res] || 0) + e.n;
+    }
+    if (bonus.length) this.mark('p:' + p.id);
     if (got > 0) {
       p.bag[def.res] = (p.bag[def.res] || 0) + got;
       this.nodes.set(nd.id, { a: +(a - got).toFixed(2), t: now });
@@ -305,8 +425,9 @@ export class Game {
       this.broadcast({ t: 'nd', id: nd.id, a: a - got, at: now });
       p.fame += 0; // 채집 명성 없음(기부로만)
     }
+    if (got > 0) { this.addXp(p, got); this.quest(p, 'gather_' + def.res, got); }
     conn.send(this.me(p));
-    if (got > 0) conn.send({ t: 'got', res: def.res, n: got });
+    if (got > 0 || bonus.length) conn.send({ t: 'got', res: def.res, n: got, bonus: bonus.length });
     // 다 자란 노드는 저장에서 정리 (다음 기회에)
     return true;
   }
@@ -324,6 +445,7 @@ export class Game {
     if (!p.bag[res]) delete p.bag[res];
     p.gold += n * RES[res].sell;
     this.mark('p:' + p.id);
+    this.quest(p, 'sell', 1);
     this.sendTo(p.id, this.me(p));
   }
 
@@ -369,6 +491,8 @@ export class Game {
     this.parcels.set(i, { o: owner, b: [null, null, null, null] });
     this.mark('pc:' + i); this.mark('p:' + p.id);
     this.sendParcel(i);
+    this.addXp(p, 15);
+    this.quest(p, 'land', 1);
     this.sendTo(p.id, this.me(p));
   }
 
@@ -405,7 +529,9 @@ export class Game {
     p.nation = id; p.fame = 0;
     this.mark('n:' + id); this.mark('p:' + p.id);
     this.sendNation(n, now);
+    this.quest(p, 'nation', 1);
     this.sendTo(p.id, this.me(p));
+    this.sendTo(p.id, { t: 'founded', name });
     this.broadcast({ t: 'news', m: `새 나라 「${name}」이(가) 세워졌어요!` });
   }
 
@@ -440,6 +566,7 @@ export class Game {
     if (!n.members.includes(p.id)) n.members.push(p.id);
     this.joinParcels(p, n);
     this.mark('p:' + p.id); this.mark('n:' + n.id);
+    this.quest(p, 'nation', 1);
     this.sendTo(p.id, this.me(p));
   }
 
@@ -541,6 +668,7 @@ export class Game {
     const g = clampInt(m.gold, 0, p.gold);
     if (g > 0) { p.gold -= g; n.gold += g; fame += g * NATION.donateFame.gold; any = true; }
     if (!any) return '기부할 것이 없거나 국고가 가득 찼어요.';
+    this.quest(p, 'donate', 1);
     const before = rankOf(p.fame);
     p.fame = Math.round((p.fame + fame) * 10) / 10;
     this.mark('p:' + p.id); this.mark('n:' + n.id);
@@ -589,6 +717,8 @@ export class Game {
     }
     this.mark('pc:' + i);
     this.sendParcel(i);
+    this.addXp(p, 20);
+    this.quest(p, 'build', 1);
   }
 
   c_upgrade(p, m, now) {
@@ -712,6 +842,7 @@ export class Game {
     // 병영 레벨이 높을수록 빨리 훈련: 시작 시각을 당기는 대신 시간당 처리량 증가는 v2
     n.train.push({ u: m.u, n: cnt, st, got: 0 });
     this.mark('n:' + n.id);
+    this.quest(p, 'train', cnt);
     this.sendNation(n, now);
   }
 
@@ -771,7 +902,7 @@ export class Game {
     const dur = Math.max(5000, (d / COMBAT.marchSpeed) * 1000);
     for (const k of UNIT_KEYS) n.garrison[k] -= army[k];
     const id = this.newId('m');
-    const mr = { id, from: n.id, to, tp, army, x0: from.x, y0: from.y, x1: target.x, y1: target.y, dep: now, arr: Math.round(now + dur), ph: 'go', loot: {} };
+    const mr = { id, by: p.id, from: n.id, to, tp, army, x0: from.x, y0: from.y, x1: target.x, y1: target.y, dep: now, arr: Math.round(now + dur), ph: 'go', loot: {} };
     this.marches.set(id, mr);
     this.mark('m:' + id); this.mark('n:' + n.id);
     this.broadcast({ t: 'mr', m: this.pubMarch(mr) });
@@ -825,6 +956,8 @@ export class Game {
           for (const [k, v] of Object.entries(NPC.reward)) mr.loot[k] = Math.round(v * mult);
           this.broadcast({ t: 'fort', id: f.id, down: st.down });
           report = '도적 요새를 무너뜨렸어요!';
+          const who = this.players.get(mr.by);
+          if (who) { this.quest(who, 'fort', 1); this.addXp(who, 60); }
         } else report = res.defWiped ? '수비군은 무찔렀지만 요새를 부수지 못했어요.' : '도적 요새 공격에 실패했어요.';
       }
     } else {

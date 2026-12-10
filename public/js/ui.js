@@ -1,9 +1,10 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
 import {
-  WORLD, PLAYER, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC,
+  WORLD, PLAYER, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
+import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
 import {
-  nodeById, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs,
+  nodeById, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs, chunk, CHUNKS_PER_ROW, PARCELS_PER_ROW,
 } from '../shared/world.js';
 import { armySize } from '../shared/combat.js';
 import { S, now, myNation, nodeAmount } from './state.js';
@@ -41,6 +42,29 @@ export class UI {
     $('sheet-body').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'chatin') this.sendChat(); e.stopPropagation(); });
     $('ctx').addEventListener('keydown', (e) => e.stopPropagation());
     $('mini').addEventListener('click', () => this.open('map'));
+    $('quest').addEventListener('click', () => { const q = this.scene.questTarget; if (q) this.cam.panTo(q.x, q.y); sfx.click(); });
+    this.shownGot = 0;
+    this.gEv = [];
+    this.goldShown = null;
+    this.qTargetAt = 0;
+    scene.onHit = (p, nd) => this.onHit(p, nd);
+    scene.onFall = (nd) => { const me = this.myPos(); if (Math.hypot(me.x - nd.x, me.y - nd.y) < 12) { sfx.fall(); const sc = this.screenOf(nd.x, 2, nd.y); floatAt(sc.x, sc.y, '쿵!', 'big'); } };
+  }
+
+  screenOf(x, y, z) { const c = this.cam.canvasSize; return this.cam.project(x, y, z, c.w, c.h); }
+
+  // 한 번 내려찍을 때마다: 소리 + 늘어난 만큼 숫자
+  onHit(p, nd) {
+    if (p.id !== S.you) return;
+    if (nd.kind === 'tree') sfx.chop(); else sfx.pick();
+    const est = this.gatherEstimate(nd.id);
+    const d = est.got - this.shownGot;
+    if (d > 0) {
+      this.shownGot = est.got;
+      const sc = this.screenOf(nd.x, 1.8, nd.y);
+      floatAt(sc.x + (Math.random() - 0.5) * 30, sc.y, `+${d} ${RES[est.def.res].name}`);
+      setTimeout(() => sfx.pop(), 80);
+    }
   }
 
   send(m) { if (!this.net.send(m)) this.toast('서버와 연결이 끊겼어요. 다시 연결하는 중…', 'err'); }
@@ -81,6 +105,101 @@ export class UI {
       if (est.full && !this.stopSent) { this.stopSent = true; this.send({ t: 'stop' }); }
     }
     $('marketbtn').classList.toggle('hidden', !this.atMarket());
+    // 깜짝 보상: 미리 받은 시각표대로 터뜨리기 (지급은 서버가 멈출 때)
+    if (me && me.g != null && this.gEv.length) {
+      const el = now() - this.gStart;
+      const est = this.gatherEstimate(me.g);
+      const activeMs = (Math.min(est.amt, est.space) / est.def.rate) * 1000 + 500;
+      for (const e of this.gEv) {
+        if (e.shown || e.at > el || e.at > activeMs) continue;
+        e.shown = true;
+        const nd = nodeById(me.g);
+        const sc = this.screenOf(nd.x, 2.2, nd.y);
+        this.scene.burst(nd.x, 1.6, nd.y, 'gold', e.kind === 'chest' ? 30 : 14, 2);
+        if (e.kind === 'chest') { sfx.jackpot(); shake(7); floatAt(sc.x, sc.y - 20, `보물 상자! +${e.gold}골드${e.res ? ` +${e.n} ${RES[e.res].name}` : ''}`, 'big'); coinsFly(sc.x, sc.y, 14); }
+        else { sfx.coin(); floatAt(sc.x, sc.y - 10, `금 조각! +${e.gold}골드`, 'big'); coinsFly(sc.x, sc.y, 6); }
+      }
+    }
+    if (performance.now() - this.qTargetAt > 1500) { this.qTargetAt = performance.now(); this.updateQuestTarget(); }
+  }
+
+  // 지금 퀘스트의 목표 위치 (화살표)
+  updateQuestTarget() {
+    const me = S.me;
+    if (!me) return;
+    const q = QUESTS[me.q || 0];
+    const p = this.myPos();
+    let tgt = null;
+    const nearestNode = (kind) => {
+      let best = null, bd = 1e9;
+      const cx0 = Math.floor(p.x / 64), cy0 = Math.floor(p.y / 64);
+      for (let cy = cy0 - 1; cy <= cy0 + 1; cy++) for (let cx = cx0 - 1; cx <= cx0 + 1; cx++) {
+        if (cx < 0 || cy < 0 || cx >= CHUNKS_PER_ROW || cy >= CHUNKS_PER_ROW) continue;
+        for (const n of chunk(cx, cy).nodes) {
+          if (n.kind !== kind || nodeAmount(n.id) < 3) continue;
+          const d = Math.hypot(n.x - p.x, n.y - p.y);
+          if (d < bd) { bd = d; best = n; }
+        }
+      }
+      return best;
+    };
+    const n = myNation();
+    const mine = [...S.parcels.entries()].filter(([, v]) => v.o === 'p:' + S.you || (n && v.o === 'n:' + n.id));
+    if (q) {
+      if (q.type === 'gather_wood') tgt = nearestNode('tree');
+      else if (q.type === 'gather_stone') tgt = nearestNode('rock');
+      else if (q.type === 'gather_coal') tgt = nearestNode('coal');
+      else if (q.type === 'sell') tgt = { x: CENTER.x, y: CENTER.y };
+      else if (q.type === 'land') {
+        let bd = 1e9;
+        const pi = parcelIndex(p.x, p.y), px = pi % PARCELS_PER_ROW, py = Math.floor(pi / PARCELS_PER_ROW);
+        for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+          const i = (py + dy) * PARCELS_PER_ROW + px + dx;
+          if (px + dx < 0 || py + dy < 0 || px + dx >= PARCELS_PER_ROW || py + dy >= PARCELS_PER_ROW) continue;
+          if (S.parcels.has(i) || !parcelInfo(i).buyable) continue;
+          const c = parcelCenter(i), d = Math.hypot(c.x - p.x, c.y - p.y);
+          if (d < bd) { bd = d; tgt = c; }
+        }
+      } else if (q.type === 'nation') { if (mine.length) tgt = parcelCenter(mine[0][0]); }
+      else if (['donate', 'build', 'train'].includes(q.type) && n) tgt = parcelCenter(n.cap);
+      else if (q.type === 'fort') {
+        let bd = 1e9;
+        for (const f of S.forts) { if (f.down > now()) continue; const c = parcelCenter(f.parcel), d = Math.hypot(c.x - p.x, c.y - p.y); if (d < bd) { bd = d; tgt = c; } }
+      }
+    }
+    if (tgt && Math.hypot(tgt.x - p.x, tgt.y - p.y) < 2.5 && q && !q.type.startsWith('gather')) tgt = null;
+    const mp = this.meP();
+    if (mp && mp.g != null && q && q.type.startsWith('gather')) tgt = null;
+    this.scene.questTarget = tgt ? { x: tgt.x, y: tgt.y } : null;
+  }
+
+  renderQuest() {
+    const me = S.me;
+    const el = $('quest');
+    if (!me) return;
+    const q = QUESTS[me.q || 0];
+    if (!q) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const r = q.reward;
+    const rw = [r.gold ? `${r.gold}골드` : '', ...Object.entries(r.bag || {}).map(([k, v]) => `${RES[k].name} ${v}`), r.gar ? `보병 ${r.gar.inf}` : '', r.xp ? `경험치 ${r.xp}` : ''].filter(Boolean).join(' · ');
+    // 채집 퀘스트는 캐는 중인 양까지 실시간으로
+    let qn = me.qn || 0;
+    const mp = this.meP();
+    if (mp && mp.g != null && q.type.startsWith('gather')) { const est = this.gatherEstimate(mp.g); if ('gather_' + est.def.res === q.type) qn = Math.min(q.n, qn + est.got); }
+    // 목표 방향 화살표 (화면 기준)
+    let rot = null;
+    const t = this.scene.questTarget;
+    if (t) {
+      const p = this.myPos();
+      const a = this.screenOf(p.x, 0, p.y), b = this.screenOf(t.x, 0, t.y);
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 30) rot = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI + 90;
+    }
+    const html = `<div class="qh">퀘스트 ${(me.q || 0) + 1}/${QUESTS.length}
+      ${rot !== null ? `<svg class="arrow" style="transform:rotate(${rot.toFixed(0)}deg)" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l7 10h-4v10H9V12H5z"/></svg>` : ''}</div>
+      <div class="qt">${q.text}</div>
+      <div class="progress"><i style="width:${Math.min(100, (qn / q.n) * 100)}%"></i></div>
+      <div class="qr">${qn}/${q.n} · 보상 ${rw}</div>`;
+    if (el._h !== html) { el.innerHTML = html; el._h = html; }
   }
 
   gatherEstimate(id) {
@@ -128,33 +247,22 @@ export class UI {
       return;
     }
     // 2) 마을
-    if (Math.hypot(wx - CENTER.x, wy - CENTER.y) < TOWN_R) {
-      this.select({ type: 'town' });
-      this.moveTo(wx, wy);
-      return;
-    }
+    if (Math.hypot(wx - CENTER.x, wy - CENTER.y) < TOWN_R) { this.select({ type: 'town' }); return; }
     const i = parcelIndex(wx, wy);
     // 3) 요새
     const f = S.forts.find((x) => x.parcel === i);
     if (f) { this.select({ type: 'fort', id: f.id }); return; }
-    // 4) 필지
+    // 4) 필지 (공용 숲·광산·산도 선택해서 정보 보기)
     const o = parcelOrigin(i);
     const slot = (wx - o.x >= 4 ? 1 : 0) + (wy - o.y >= 4 ? 2 : 0);
-    const owned = S.parcels.get(i);
-    const was = this.sel && this.sel.type === 'parcel' && this.sel.i === i ? this.sel : null;
-    if (owned) {
-      this.select({ type: 'parcel', i, slot });
-      if (!owned.b[slot] && was && was.slot === slot) this.moveTo(wx, wy);
-      else if (!was) this.moveTo(wx, wy);
-    } else {
-      this.select({ type: 'parcel', i, slot: null });
-      this.moveTo(wx, wy);
-    }
+    this.select({ type: 'parcel', i, slot: S.parcels.has(i) ? slot : null });
+    sfx.click();
   }
 
   select(sel) {
     this.sel = sel;
     this.scene.selected = sel && sel.type === 'parcel' ? { parcel: sel.i, slot: S.parcels.has(sel.i) ? sel.slot : null } : null;
+    if (sel && sel.type === 'parcel') this.scene.selKey = '';
     this.lastCtx = '';
     this.renderCtx();
   }
@@ -357,7 +465,7 @@ export class UI {
     if (!this.panel || !S.me) return;
     const body = $('sheet-body');
     if (!force && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    const fn = { bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, battle: this.pBattle, map: this.pMap }[this.panel];
+    const fn = { me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, battle: this.pBattle, map: this.pMap }[this.panel];
     if (!fn) return;
     const [title, html] = fn.call(this);
     $('sheet-title').textContent = title;
@@ -368,6 +476,20 @@ export class UI {
       this.lastPanel = html;
       if (this.panel === 'chat') { const log = body.querySelector('.chatlog'); if (log) log.scrollTop = 1e9; if (force) setTimeout(() => $('chatin')?.focus(), 50); }
     }
+  }
+
+  pMe() {
+    const bal = this.scene.balance;
+    let h = `<div class="item"><div class="grow"><div class="name">${esc(S.me.name)}</div><small>골드 ${S.me.gold} · 명성 ${S.me.fame}</small></div></div>
+      <h4>그래픽</h4>
+      <div class="item"><div class="grow"><div class="name">밸런스 모드</div><small>해상도·모델은 그대로 두고, 화면 밖 물체와 그림자 갱신만 줄여요. 느린 PC(N100 등)에 추천.</small></div>
+      <button class="btn small ${bal ? 'primary' : ''}" data-s="balance">${bal ? '켜짐' : '꺼짐'}</button></div>
+      <div class="item"><div class="grow"><div class="name">효과음</div></div><button class="btn small ${isMuted() ? '' : 'primary'}" data-s="mute">${isMuted() ? '꺼짐' : '켜짐'}</button></div>
+      <h4>비밀번호 바꾸기</h4>
+      <div style="display:flex;flex-direction:column;gap:6px"><input id="oldpw" type="password" placeholder="지금 비밀번호" autocomplete="current-password"><input id="newpw" type="password" placeholder="새 비밀번호 (4글자 이상)" autocomplete="new-password">
+      <button class="btn" data-s="passwd">바꾸기</button></div>
+      <div class="row" style="margin-top:16px"><button class="btn danger" data-s="logout">로그아웃</button></div>`;
+    return ['내 정보', h];
   }
 
   pBag() {
@@ -601,17 +723,34 @@ export class UI {
         break;
       }
       case 'chat': this.sendChat(); break;
+      case 'mute': setMuted(!isMuted()); this.renderPanel(true); break;
+      case 'balance': this.scene.balance = !this.scene.balance; localStorage.setItem('eo_balance', this.scene.balance ? '1' : '0'); this.scene.visKey = ''; this.renderPanel(true); break;
+      case 'passwd': this.send({ t: 'passwd', old: $('oldpw').value, pw: $('newpw').value }); $('oldpw').value = ''; $('newpw').value = ''; break;
+      case 'logout': if (this.logout) this.logout(); break;
       default: break;
     }
   }
 
   // ---------- 서버 메시지 반응 ----------
   onMsg(m) {
-    if (m.t === 'g' && m.id === S.you) { this.gStart = now(); this.stopSent = false; }
-    if (m.t === 'err') this.toast(m.m, 'err');
+    if (m.t === 'g' && m.id === S.you) { this.gStart = now(); this.stopSent = false; this.shownGot = 0; this.gEv = (m.ev || []).map((e) => ({ ...e })); }
+    if (m.t === 'welcome') this.intro = performance.now();
+    if (m.t === 'qdone') {
+      const r = m.reward, q = QUESTS[m.i];
+      sfx.quest(); confetti(60);
+      banner('퀘스트 완료!', [r.gold ? `+${r.gold}골드` : '', ...Object.entries(r.bag || {}).map(([k, v]) => `+${v} ${RES[k].name}`), r.gar ? `보병 ${r.gar.inf}명 합류` : ''].filter(Boolean).join('  '));
+      if (r.gold) { const g = $('quest').getBoundingClientRect(); coinsFly(g.left + g.width / 2, g.top + g.height / 2, 10); }
+      $('quest').classList.remove('pulse'); void $('quest').offsetWidth; $('quest').classList.add('pulse');
+      this.qTargetAt = 0;
+    }
+    if (m.t === 'lvup') { setTimeout(() => { sfx.level(); confetti(90); banner(`레벨 ${m.lv}!`, `+${m.gold}골드`, 'lv'); }, 900); }
+    if (m.t === 'founded') { setTimeout(() => { sfx.fanfare(); confetti(160); banner(`「${m.name}」 건국!`, '이제 건물을 짓고 군대를 키우세요'); }, 400); }
+    if (m.t === 'battle' && m.who === 'att' && (m.res.captured || m.res.defWiped)) { sfx.fanfare(); confetti(120); }
+    if (m.t === 'pc' && m.v && this.sel && this.sel.type === 'parcel' && this.sel.i === m.i) sfx.build();
+    if (m.t === 'err') { this.toast(m.m, 'err'); sfx.error(); }
     else if (m.t === 'msg') this.toast(m.m);
     else if (m.t === 'news') this.toast(m.m, 'news');
-    else if (m.t === 'got') this.floatText(`+${m.n} ${RES[m.res].name}`);
+    else if (m.t === 'got') { const left = m.n - this.shownGot; if (left > 0) this.floatText(`+${left} ${RES[m.res].name}`); this.shownGot = 0; }
     else if (m.t === 'chat') {
       this.chatLog.push(m); if (this.chatLog.length > 60) this.chatLog.shift();
       const p = S.players.get(m.id); if (p) { p.say = m.m; p.sayT = performance.now(); }
@@ -686,7 +825,15 @@ export class UI {
     $('pname').textContent = me.name;
     $('prank').textContent = n ? `${n.name} · ${n.emp === S.you ? '황제' : NATION.ranks[rankOf(me.fame)].name}` : '무소속';
     $('mycolor').style.background = n ? n.color : '#a1977f';
-    $('gold').textContent = me.gold;
+    if (this.goldShown === null) this.goldShown = me.gold;
+    if (this.goldShown !== me.gold) {
+      const d = me.gold - this.goldShown;
+      this.goldShown += Math.sign(d) * Math.max(1, Math.ceil(Math.abs(d) * 0.25));
+    }
+    $('gold').textContent = this.goldShown;
+    $('mylv').textContent = me.lv || 1;
+    $('xpbar').style.width = Math.min(100, ((me.xp || 0) / (LEVEL.base + LEVEL.step * (me.lv || 1))) * 100) + '%';
+    this.renderQuest();
     $('bagn').textContent = bagCount(me.bag);
     $('slowpill').classList.toggle('hidden', !S.slow);
     this.updateTip();

@@ -28,12 +28,20 @@ export class Net {
     const ws = new WebSocket(this.url());
     this.ws = ws;
     ws.onopen = () => { this.retry = 0; ws.send(JSON.stringify(this.hello)); this.onState('open'); };
-    ws.onmessage = (e) => { try { this.onMsg(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+    ws.onmessage = (e) => {
+      try {
+        const m = JSON.parse(e.data);
+        if (m.t === 'auth') return this.onAuth && this.onAuth(m);
+        if (m.t === 'session') this.onSession && this.onSession(m);
+        this.onMsg(m);
+      } catch (err) { console.error(err); }
+    };
     ws.onclose = (e) => {
       if (this.ws !== ws) return;
       this.ws = null;
       if (this.paused) return this.onState('paused');
       if (e.code === 4001 || e.code === 4002) return this.onState(e.code === 4001 ? 'full' : 'replaced');
+      if (e.code === 4003 || e.code === 4004) return this.onState('login');
       this.onState('closed');
       const wait = Math.min(15000, 1000 * Math.pow(1.7, this.retry++));
       setTimeout(() => this.connect(), wait);

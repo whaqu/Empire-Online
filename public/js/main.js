@@ -6,6 +6,7 @@ import { Scene } from './scene.js';
 import { Net } from './net.js';
 import { S, apply, now } from './state.js';
 import { UI } from './ui.js';
+import { banner } from './fx.js';
 import { groundH } from './terrain.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,9 +19,10 @@ try { r = new Renderer(canvas); } catch (e) {
 }
 const cam = new Camera();
 const q = new URLSearchParams(location.search);
-if (q.get('low') === '1') { r.shadows = false; r.maxDpr = 1; }
+
 cam.tx = CENTER.x; cam.tz = CENTER.y + 6;
 const scene = new Scene(r);
+scene.balance = localStorage.getItem('eo_balance') === '1';
 cam.canvasSize = { w: 1, h: 1 };
 cam.pan = { x: 0, y: 0 };
 cam.panTo = (x, y) => {
@@ -41,27 +43,53 @@ const ui = new UI(net, scene, cam);
 const MINI = { [T.WATER]: [52, 104, 150], [T.SAND]: [222, 205, 150], [T.GRASS]: [120, 176, 86], [T.FOREST]: [62, 118, 52], [T.TOWN]: [230, 220, 190], [T.ROCKY]: [160, 152, 130], [T.MOUNT]: [120, 112, 104] };
 setTimeout(() => ui.buildMiniBase((x, y) => MINI[tileAt(x, y)]), 50);
 
-// ---------- 시작 ----------
-function token() {
-  let t = localStorage.getItem('eo_token');
-  if (!t || !/^[a-f0-9]{32}$/.test(t)) {
-    const b = new Uint8Array(16); crypto.getRandomValues(b);
-    t = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem('eo_token', t);
-  }
-  return t;
+// ---------- 로그인 ----------
+// 저장된 토큰이 있으면 자동 로그인, 없거나 만료면 이름·비밀번호 입력
+const savedToken = () => { const t = localStorage.getItem('eo_session'); return t && /^[a-f0-9]{32}$/.test(t) ? t : null; };
+function showLogin(err) {
+  $('intro').classList.remove('hidden');
+  $('introerr').textContent = err || '';
+  $('startbtn').disabled = false;
+  setTimeout(() => ($('nameinput').value ? $('pwinput') : $('nameinput')).focus(), 50);
 }
 $('nameinput').value = localStorage.getItem('eo_name') || '';
-function start() {
+function login() {
   const name = $('nameinput').value.trim().slice(0, PLAYER.nameMax);
-  if (!name) { $('introerr').textContent = '이름을 적어 주세요.'; return; }
+  const pw = $('pwinput').value;
+  if (name.length < 2) return showLogin('이름은 2글자 이상이에요.');
+  if (pw.length < 4) return showLogin('비밀번호는 4글자 이상이에요.');
   localStorage.setItem('eo_name', name);
-  $('intro').classList.add('hidden');
-  net.connect({ t: 'hello', token: token(), name });
+  $('startbtn').disabled = true;
+  $('introerr').textContent = '';
+  net.pendingLogin = { t: 'login', name, pw };
+  if (net.ws && net.ws.readyState === 1) net.send(net.pendingLogin);
+  else net.connect({ t: 'hello', token: savedToken() || '0'.repeat(32) });
 }
-$('startbtn').addEventListener('click', start);
-$('nameinput').addEventListener('keydown', (e) => { if (e.key === 'Enter') start(); e.stopPropagation(); });
-if (new URLSearchParams(location.search).has('auto') && $('nameinput').value) start();
+$('loginform').addEventListener('submit', (e) => { e.preventDefault(); login(); });
+for (const id of ['nameinput', 'pwinput']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
+net.onAuth = (m) => {
+  // 서버가 로그인 요청: 입력 대기 중이면 보내고, 아니면 화면 띄움
+  if (net.pendingLogin && !m.err) { net.send(net.pendingLogin); return; }
+  net.pendingLogin = null;
+  showLogin(m.err);
+};
+net.onSession = (m) => {
+  localStorage.setItem('eo_session', m.token);
+  net.hello = { t: 'hello', token: m.token };
+  net.pendingLogin = null;
+  $('pwinput').value = '';
+  $('intro').classList.add('hidden');
+};
+ui.logout = () => {
+  net.send({ t: 'logout', token: savedToken() });
+  localStorage.removeItem('eo_session');
+  net.hello = { t: 'hello', token: '0'.repeat(32) };
+  setTimeout(() => location.reload(), 300);
+};
+if (savedToken()) { $('intro').classList.add('hidden'); net.connect({ t: 'hello', token: savedToken() }); }
+else showLogin();
+const TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (TOUCH) { document.body.classList.add('touch'); $('keyhelp').textContent = '이동: 왼쪽 아래 조이스틱 · 화면 끌기: 둘러보기 · 두 손가락: 확대'; }
 
 // ---------- 입력 ----------
 const pointers = new Map();
@@ -125,31 +153,63 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => keys.clear());
-let lastKeyMove = 0, keyMoving = false;
-function keyMove(t) {
+// ---------- 방향 이동 (WASD / 조이스틱) ----------
+// 방향이 바뀔 때만 멀리 있는 목표를 보낸다 → 메시지가 아주 적다 (서버 한도 절약)
+const joy = { x: 0, y: 0, on: false };
+let sentDir = null, lastSteer = 0;
+function wantedDir() {
   let fx = 0, fy = 0;
   if (keys.has('w') || keys.has('arrowup')) fy -= 1;
   if (keys.has('s') || keys.has('arrowdown')) fy += 1;
   if (keys.has('a') || keys.has('arrowleft')) fx -= 1;
   if (keys.has('d') || keys.has('arrowright')) fx += 1;
+  if (joy.on && Math.hypot(joy.x, joy.y) > 0.28) { fx = joy.x; fy = joy.y; }
+  if (!fx && !fy) return null;
+  const sa = Math.atan2(fy, fx);
+  return Math.round(sa / (Math.PI / 8)) & 15;   // 16방향
+}
+function steer(t) {
   const me = S.players.get(S.you);
   if (!me || !me.mv) return;
-  const minMs = S.slow ? USAGE.moveMinMsSlow : 320;
-  if (!fx && !fy) {
-    if (keyMoving) { keyMoving = false; const p = posAt(me.mv, now()); net.send({ t: 'move', x: p.x, y: p.y }); }
-    return;
+  const d = wantedDir();
+  const minMs = S.slow ? USAGE.moveMinMsSlow : USAGE.moveMinMs + 50;
+  if (d === sentDir) {
+    // 같은 방향인데 멈춰 있으면(목표 도착) 다시 보냄
+    if (d === null || posAt(me.mv, now()).moving || t - lastSteer < 1000) return;
   }
-  if (t - lastKeyMove < minMs) return;
-  lastKeyMove = t;
-  keyMoving = true;
+  if (t - lastSteer < minMs) return;
+  lastSteer = t;
+  sentDir = d;
+  const p = posAt(me.mv, now());
+  if (d === null) { net.send({ t: 'move', x: p.x, y: p.y }); return; }
+  ui.pending = null;
+  const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);
   // 화면 위쪽 = 카메라 앞쪽
   const fwd = [-Math.cos(cam.yaw), -Math.sin(cam.yaw)], right = [Math.sin(cam.yaw), -Math.cos(cam.yaw)];
-  let dx = fwd[0] * -fy + right[0] * fx, dz = fwd[1] * -fy + right[1] * fx;
-  const l = Math.hypot(dx, dz); dx /= l; dz /= l;
-  const p = posAt(me.mv, now());
-  const ahead = PLAYER.speed * (minMs / 1000) * 2.2 + 1;
+  const dx = fwd[0] * -sy + right[0] * sx, dz = fwd[1] * -sy + right[1] * sx;
+  const ahead = 40;
   net.send({ t: 'move', x: p.x + dx * ahead, y: p.y + dz * ahead });
-  cam.pan.x *= 0.5; cam.pan.y *= 0.5;
+  cam.pan.x *= 0.3; cam.pan.y *= 0.3;
+}
+// 조이스틱 (터치 기기)
+if (TOUCH) {
+  const el = $('joy'), knob = $('joyknob');
+  el.classList.remove('hidden');
+  let id = null;
+  const upd = (e) => {
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2, R = r.width / 2;
+    let x = (e.clientX - cx) / R, y = (e.clientY - cy) / R;
+    const l = Math.hypot(x, y);
+    if (l > 1) { x /= l; y /= l; }
+    joy.x = x; joy.y = y;
+    knob.style.transform = `translate(${x * R * 0.6}px, ${y * R * 0.6}px)`;
+  };
+  el.addEventListener('pointerdown', (e) => { id = e.pointerId; el.setPointerCapture(id); joy.on = true; upd(e); e.preventDefault(); });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === id) upd(e); });
+  const end = (e) => { if (e.pointerId !== id) return; id = null; joy.on = false; joy.x = joy.y = 0; knob.style.transform = ''; };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
 }
 
 // ---------- 낮과 밤 (20분 주기) ----------
@@ -173,7 +233,6 @@ function lighting(t) {
 
 // ---------- 성능: 느리면 해상도 낮춤 ----------
 let frames = 0, slowFrames = 0, perfChecked = false;
-r.maxDpr = Math.min(2, window.devicePixelRatio || 1);
 
 // ---------- 루프 ----------
 let last = performance.now();
@@ -185,12 +244,12 @@ function loop(ts) {
   if (!perfChecked && S.you) {
     frames++;
     if (dt > 0.024) slowFrames++;
-    if (frames === 120) { perfChecked = true; if (slowFrames > 50) { r.maxDpr = 1; r.setShadowSize(1024); } if (slowFrames > 90) { r.shadows = false; } }
+    if (frames === 120) { perfChecked = true; if (slowFrames > 40 && localStorage.getItem('eo_balance') === null) { scene.balance = true; ui.toast('밸런스 모드를 켰어요 (화질은 그대로, 보이지 않는 것만 덜 그려요).'); } }
   }
   r.resize();
   const w = canvas.width, h = canvas.height;
   cam.canvasSize = { w: canvas.clientWidth, h: canvas.clientHeight };
-  keyMove(ts);
+  steer(ts);
   const me = S.players.get(S.you);
   if (me && me.sx !== undefined) {
     const pos = posAt(me.mv, now());
@@ -198,10 +257,20 @@ function loop(ts) {
     const tx = me.sx + cam.pan.x, tz = me.sy + cam.pan.y;
     const k = Math.min(1, dt * 6);
     cam.tx += (tx - cam.tx) * k; cam.tz += (tz - cam.tz) * k;
+    cam.ty += ((me.wy || 0) - cam.ty) * Math.min(1, dt * 3);
   } else if (!S.you) {
     cam.tx = CENTER.x + Math.sin(ts / 9000) * 30; cam.tz = CENTER.y + Math.cos(ts / 9000) * 30;
   }
   cam.tx = Math.max(0, Math.min(WORLD.size, cam.tx)); cam.tz = Math.max(0, Math.min(WORLD.size, cam.tz));
+  // 입장 연출: 하늘에서 내려오기
+  if (ui.intro) {
+    const k = Math.min(1, (performance.now() - ui.intro) / 2400);
+    const e = 1 - Math.pow(1 - k, 3);
+    cam.zoom = 30 + (9 - 30) * e;
+    cam.pitch = 1.25 + (0.74 - 1.25) * e;
+    if (k === 0 || !ui.introShown) { ui.introShown = true; banner('Empire Online', `${S.me ? S.me.name : ''}님, 환영해요!`); }
+    if (k >= 1) ui.intro = null;
+  }
   cam.update(w, h);
   lighting(ts);
   scene.render(cam, ts / 1000, dt);
@@ -209,7 +278,7 @@ function loop(ts) {
     ui.tick();
     ui.updateLabels();
     uiTimer += dt; miniTimer += dt;
-    if (uiTimer > 0.25) { uiTimer = 0; ui.updateHud(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
+    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
     if (miniTimer > 1) { miniTimer = 0; ui.drawMini(); }
   }
 }

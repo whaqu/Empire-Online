@@ -13,12 +13,55 @@ const ROCKS = ['rock', 'rockMoss', 'coal', 'ore'];
 
 function hid(id, k) { let h = Math.imul(id ^ Math.imul(k, 0x9e3779b1), 2654435761); h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13; return (h >>> 0) / 4294967296; }
 
+// 화면에 보이는 땅 영역(볼록 사각형)을 margin 만큼 넓힌 것. 밖에 있는 물체는 그리지 않는다.
+export function viewPoly(cam, margin) {
+  const pts = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => cam.pick(x, y, 1, 1, cam.ty || 0));
+  const cx = pts.reduce((a, p) => a + p.x, 0) / 4, cz = pts.reduce((a, p) => a + p.z, 0) / 4;
+  return pts.map((p) => {
+    const dx = p.x - cx, dz = p.z - cz, l = Math.hypot(dx, dz) || 1;
+    return [p.x + dx / l * margin * 1.42, p.z + dz / l * margin * 1.42];
+  });
+}
+export function inPoly(poly, x, z) {
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const [ax, az] = poly[i], [bx, bz] = poly[(i + 1) % 4];
+    const c = (bx - ax) * (z - az) - (bz - az) * (x - ax);
+    if (c !== 0) { const sg = c > 0 ? 1 : -1; if (!sign) sign = sg; else if (sg !== sign) return false; }
+  }
+  return true;
+}
+
+// 지형을 따라 붙는 띠 (선택 표시·땅 경계). segs: [x0,z0,x1,z1,color]
+function stripGeo(segs, w, lift) {
+  const v = [];
+  const P = (x, z) => [x, groundH(x, z) + lift, z];
+  for (const [x0, z0, x1, z1, c] of segs) {
+    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(L / 0.5));
+    const nx = -(z1 - z0) / L * w / 2, nz = (x1 - x0) / L * w / 2;
+    for (let i = 0; i < n; i++) {
+      const a = i / n, b = (i + 1) / n;
+      const ax = x0 + (x1 - x0) * a, az = z0 + (z1 - z0) * a, bx = x0 + (x1 - x0) * b, bz = z0 + (z1 - z0) * b;
+      const A = P(ax - nx, az - nz), B2 = P(ax + nx, az + nz), C2 = P(bx + nx, bz + nz), D = P(bx - nx, bz - nz);
+      for (const q of [A, B2, C2, A, C2, D]) v.push(q[0], q[1], q[2], 0, 1, 0, c[0], c[1], c[2], 0);
+    }
+  }
+  return new Float32Array(v);
+}
+const square = (x, z, size, col, inset = 0) => {
+  const a = x + inset, b = z + inset, e = x + size - inset, f = z + size - inset;
+  return [[a, b, e, b, col], [e, b, e, f, col], [e, f, a, f, col], [a, f, a, b, col]];
+};
+
 export class Scene {
   constructor(r) {
     this.r = r;
     const M = buildModels();
     this.m = {};
     for (const [k, geo] of Object.entries(M)) this.m[k] = r.mesh(geo, 16);
+    // 흔들리는(캐는 중) 노드용 별도 메시
+    this.dm = {};
+    for (const k of [...TREES, ...ROCKS]) this.dm[k] = r.mesh(M[k], 4);
     this.chunks = new Map();
     this.visKey = '';
     this.nodeVer = -1;
@@ -26,11 +69,23 @@ export class Scene {
     this.lastBuild = 0;
     this.nodeList = [];
     this.decorDensity = 1;
+    this.balance = false;   // 밸런스 모드: 해상도·모델은 그대로, 그리기만 아낌
+    this.frame = 0;
+    this.stats = { inst: 0 };
+    this.particles = [];
+    this.hits = new Map();       // 노드 id -> 흔들림 세기
+    this.active = new Set();     // 지금 누가 캐고 있는 노드
+    this.prevStump = new Map();
+    this.selKey = '';
+    this.selMesh = null;
+    this.borderMesh = null;
+    this.questTarget = null;
+    this.onHit = null; this.onFall = null;
     this.selected = null;
     this.marker = null;
     r.begin(this.m.town); r.add(this.m.town, CENTER.x, 0.0, CENTER.y, 0, 1, 1, 1, 1); r.upload(this.m.town);
     this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|tower|wall)\d$/.test(k));
-    this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'flag', 'bush', 'bush2'];
+    this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'flag', 'bush', 'bush2', 'post'];
   }
 
   colorOf(nid) { const n = S.nations.get(nid); return n ? hex(n.color) : GRAY; }
@@ -55,9 +110,12 @@ export class Scene {
         this.chunks.delete(k);
       }
     }
-    const cell = Math.floor(cam.tx / 10) + '_' + Math.floor(cam.tz / 10) + '_' + Math.round(cam.fogR / 4);
+    const step = this.balance ? 2 : 4;
+    const cell = Math.floor(cam.tx / step) + '_' + Math.floor(cam.tz / step) + '_' + Math.round(cam.zoom * 2);
     const key = [...keep].filter((k) => this.chunks.has(k)).join(',') + '|' + cell;
-    const R2 = (cam.fogR + 14) ** 2, ctx = cam.tx, ctz = cam.tz;
+    // 키 큰 나무·건물이 화면 가장자리에서 잘리지 않게 여유를 둔다
+    const vp = viewPoly(cam, (this.balance ? 3 : 6) + step);
+    this.view = vp;
     if (key !== this.visKey) {
       this.visKey = key;
       this.nodeList = [];
@@ -66,49 +124,82 @@ export class Scene {
       for (const k of keep) {
         const ch = this.chunks.get(k);
         if (!ch) continue;
-        for (const n of chunk(ch.cx, ch.cy).nodes) if ((n.x - ctx) ** 2 + (n.y - ctz) ** 2 < R2) this.nodeList.push(n);
-        for (const [kind, x, y, rot, s] of ch.decor) if ((x - ctx) ** 2 + (y - ctz) ** 2 < R2 * 0.8) r.add(m[kind], x, groundH(x, y) - 0.02, y, rot, 1, 1, 1, s);
+        for (const n of chunk(ch.cx, ch.cy).nodes) if (inPoly(vp, n.x, n.y)) this.nodeList.push(n);
+        for (const [kind, x, y, rot, s] of ch.decor) if (inPoly(vp, x, y)) r.add(m[kind], x, groundH(x, y) - 0.02, y, rot, 1, 1, 1, s);
       }
       for (const d of DECOR) r.upload(m[d]);
       this.nodeVer = -1;
     }
   }
 
+  nodeLook(n) {
+    const y = groundH(n.x, n.y);
+    const rot = hid(n.id, 1) * 6.28;
+    const amt = S.nodes.has(n.id) ? nodeAmount(n.id) : NODES[n.kind].max;
+    const frac = amt / NODES[n.kind].max;
+    if (n.kind === 'tree') {
+      if (amt < 3) return ['stump', y, rot, n.s, true];
+      const h = hid(n.id, 2);
+      const key = h < 0.5 ? 'pine' + Math.floor(hid(n.id, 3) * 3) : h < 0.85 ? 'oak' + Math.floor(hid(n.id, 4) * 4) : 'birch';
+      return [key, y - 0.03, rot, n.s * (0.6 + 0.4 * Math.min(1, frac + 0.2)), false];
+    }
+    const key = n.kind === 'rock' ? (hid(n.id, 5) < 0.3 ? 'rockMoss' : 'rock') : n.kind;
+    return [key, y - 0.04, rot, n.s * (0.6 + 0.45 * Math.max(0.3, frac)), false];
+  }
+
   buildNodes(t) {
-    if (this.nodeVer === S.nodeVer && t - (this.lastNodes || 0) < 2000) return;
-    this.nodeVer = S.nodeVer; this.lastNodes = t;
+    const actKey = [...this.active].join(',');
+    if (this.nodeVer === S.nodeVer && this.actKey === actKey && t - (this.lastNodes || 0) < 2000) return;
+    this.nodeVer = S.nodeVer; this.lastNodes = t; this.actKey = actKey;
     const r = this.r, m = this.m;
     for (const k of [...TREES, ...ROCKS]) r.begin(m[k]);
     for (const n of this.nodeList) {
-      const y = groundH(n.x, n.y);
-      const rot = hid(n.id, 1) * 6.28;
-      const amt = S.nodes.has(n.id) ? nodeAmount(n.id) : NODES[n.kind].max;
-      const frac = amt / NODES[n.kind].max;
+      const [key, y, rot, sc, stump] = this.nodeLook(n);
+      // 방금 나무가 다 베였으면 쓰러지는 연출
       if (n.kind === 'tree') {
-        if (amt < 3) { r.add(m.stump, n.x, y, n.y, rot, 1, 1, 1, n.s); continue; }
-        const h = hid(n.id, 2);
-        const key = h < 0.5 ? 'pine' + Math.floor(hid(n.id, 3) * 3) : h < 0.85 ? 'oak' + Math.floor(hid(n.id, 4) * 4) : 'birch';
-        r.add(m[key], n.x, y - 0.03, n.y, rot, 1, 1, 1, n.s * (0.6 + 0.4 * Math.min(1, frac + 0.2)));
-      } else {
-        const key = n.kind === 'rock' ? (hid(n.id, 5) < 0.3 ? 'rockMoss' : 'rock') : n.kind;
-        r.add(m[key], n.x, y - 0.05, n.y, rot, 1, 1, 1, n.s * (0.55 + 0.5 * Math.max(0.3, frac)));
+        const was = this.prevStump.get(n.id);
+        if (stump && was === false) { this.burst(n.x, y + 1.3, n.y, 'leaf', 26, 2.4); if (this.onFall) this.onFall(n); }
+        this.prevStump.set(n.id, stump);
       }
+      if (this.active.has(n.id)) continue;
+      r.add(m[key], n.x, y, n.y, rot, 1, 1, 1, sc);
     }
     for (const k of [...TREES, ...ROCKS]) r.upload(m[k]);
   }
 
+  // 파편 튀기기
+  burst(x, y, z, kind, n = 8, sp = 1.6) {
+    const pal = {
+      wood: [[0.79, 0.6, 0.39], [0.55, 0.37, 0.22], [0.9, 0.75, 0.5]],
+      leaf: [[0.36, 0.6, 0.24], [0.5, 0.72, 0.3], [0.62, 0.78, 0.35]],
+      stone: [[0.62, 0.6, 0.56], [0.78, 0.75, 0.7], [0.5, 0.48, 0.45]],
+      coal: [[0.15, 0.15, 0.15], [0.3, 0.3, 0.3], [0.08, 0.08, 0.08]],
+      ore: [[0.77, 0.39, 0.17], [0.9, 0.7, 0.26], [0.6, 0.35, 0.2]],
+      gold: [[1, 0.85, 0.3], [1, 0.95, 0.6], [0.95, 0.7, 0.15]],
+    }[kind] || [[1, 1, 1]];
+    for (let i = 0; i < n; i++) {
+      if (this.particles.length > 400) this.particles.shift();
+      const a = Math.random() * 6.28, v = sp * (0.4 + Math.random() * 0.8);
+      this.particles.push({ x, y, z, vx: Math.cos(a) * v, vy: 1.5 + Math.random() * 2.2 * (sp / 1.6), vz: Math.sin(a) * v, life: 1, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 12, c: pal[i % pal.length], leaf: kind === 'leaf', s: 0.7 + Math.random() * 0.7 });
+    }
+  }
+
   buildParcels(t) {
-    if (this.parcelVer === S.parcelVer && t - this.lastBuild < 1000) return;
-    this.parcelVer = S.parcelVer; this.lastBuild = t;
+    if (this.parcelVer === S.parcelVer && this.parcelView === this.visKey && t - this.lastBuild < 1000) return;
+    this.parcelVer = S.parcelVer; this.lastBuild = t; this.parcelView = this.visKey;
+    const vp = this.view;
     const r = this.r, m = this.m;
     for (const k of this.buildingKeys) r.begin(m[k]);
-    for (const k of ['border', 'site', 'fort', 'ruin']) r.begin(m[k]);
+    for (const k of ['post', 'site', 'fort', 'ruin']) r.begin(m[k]);
+    const borders = [];
     this.emitters = [];
     const tn = now();
     for (const [i, v] of S.parcels) {
       const o = parcelOrigin(i);
+      if (vp && !inPoly(vp, o.x + 4, o.y + 4)) continue;
       const col = v.o.startsWith('n:') ? this.colorOf(v.o.slice(2)) : hex('#f4f1ea');
-      r.add(m.border, o.x + 4, groundH(o.x + 4, o.y + 4), o.y + 4, 0, col[0], col[1], col[2], 1);
+      borders.push(...square(o.x, o.y, 8, col, 0.12));
+      for (const [px, pz] of [[o.x + 0.15, o.y + 0.15], [o.x + 7.85, o.y + 0.15], [o.x + 7.85, o.y + 7.85], [o.x + 0.15, o.y + 7.85]]) r.add(m.post, px, groundH(px, pz) - 0.05, pz, 0, col[0], col[1], col[2], 1);
       v.b.forEach((b, s) => {
         if (!b) return;
         const c = slotCenter(i, s);
@@ -124,18 +215,23 @@ export class Scene {
     }
     for (const f of S.forts) {
       const c = parcelCenter(f.parcel);
+      if (vp && !inPoly(vp, c.x, c.y)) continue;
       const y = groundH(c.x, c.y);
       if (f.down > tn) r.add(m.ruin, c.x, y, c.y, 0, 1, 1, 1, 1);
       else { r.add(m.fort, c.x, y, c.y, 0.3, 1, 1, 1, 1); this.emitters.push([c.x - 0.2, y + 0.7, c.y - 0.2, 0.4, 0.5]); }
     }
     for (const k of this.buildingKeys) r.upload(m[k]);
-    for (const k of ['border', 'site', 'fort', 'ruin']) r.upload(m[k]);
+    for (const k of ['post', 'site', 'fort', 'ruin']) r.upload(m[k]);
+    if (this.borderMesh) { r.free(this.borderMesh); this.borderMesh = null; }
+    if (borders.length) { this.borderMesh = r.mesh(stripGeo(borders, 0.14, 0.05), 1); r.single(this.borderMesh); }
   }
 
   dynamic(t, dt) {
     const r = this.r, m = this.m;
     const tn = now();
-    for (const k of ['person', 'personTool', 'soldier', 'flag', 'shadow', 'smoke', 'slot', 'marker']) r.begin(m[k]);
+    for (const k of ['person', 'personTool', 'soldier', 'flag', 'shadow', 'smoke', 'slot', 'marker', 'chip', 'leaf', 'arrow']) r.begin(m[k]);
+    const nowActive = new Set();
+    for (const k in this.dm) r.begin(this.dm[k]);
     for (const p of S.players.values()) {
       if (!p.mv) continue;
       const pos = posAt(p.mv, tn);
@@ -156,16 +252,38 @@ export class Scene {
       while (dr > Math.PI) dr -= Math.PI * 2;
       while (dr < -Math.PI) dr += Math.PI * 2;
       p.rot = (p.rot || 0) + dr * Math.min(1, dt * 12);
-      const y = groundH(p.sx, p.sy);
+      p.wy = groundH(p.sx, p.sy);
+      if (this.view && !inPoly(this.view, p.sx, p.sy)) continue;
+      const y = p.wy;
       const col = p.n ? this.colorOf(p.n) : hex('#8f7f62');
-      if (p.g != null) r.add(m.personTool, p.sx, y, p.sy, p.rot, col[0], col[1], col[2], 0.95, t * 7, 1, 1);
-      else r.add(m.person, p.sx, y + Math.abs(Math.sin(p.walk)) * 0.04 * p.amp, p.sy, p.rot, col[0], col[1], col[2], 0.95, p.walk, p.amp, 0);
+      if (p.g != null) {
+        nowActive.add(p.g);
+        r.add(m.personTool, p.sx, y, p.sy, p.rot, col[0], col[1], col[2], 0.95, t * 7, 1, 1);
+        // 도끼가 내려찍는 순간 = 한 번 캐기
+        const hi = Math.floor((t * 7 - Math.PI - 0.3) / (Math.PI * 2));
+        if (p.hitIdx !== undefined && hi > p.hitIdx) {
+          const nd = this.nodeList.find((n) => n.id === p.g);
+          if (nd) {
+            this.hits.set(nd.id, 1);
+            const kind = nd.kind === 'tree' ? 'wood' : nd.kind === 'rock' ? 'stone' : nd.kind;
+            const hx = (p.sx + nd.x) / 2, hz = (p.sy + nd.y) / 2;
+            this.burst(hx, groundH(hx, hz) + 0.6, hz, kind, 7, 1.4);
+            if (nd.kind === 'tree') this.burst(nd.x, groundH(nd.x, nd.y) + 1.6, nd.y, 'leaf', 3, 0.8);
+            if (this.onHit) this.onHit(p, nd);
+          }
+        }
+        p.hitIdx = hi;
+      } else {
+        p.hitIdx = undefined;
+        r.add(m.person, p.sx, y + Math.abs(Math.sin(p.walk)) * 0.04 * p.amp, p.sy, p.rot, col[0], col[1], col[2], 0.95, p.walk, p.amp, 0);
+      }
       r.add(m.shadow, p.sx, y, p.sy, 0, 0, 0, 0, 0.32);
       p.wy = y;
     }
     for (const mr of S.marches.values()) {
       const k = Math.max(0, Math.min(1, (tn - mr.dep) / (mr.arr - mr.dep)));
       const x = mr.x0 + (mr.x1 - mr.x0) * k, z = mr.y0 + (mr.y1 - mr.y0) * k;
+      if (this.view && !inPoly(this.view, x, z)) continue;
       const rot = Math.atan2(mr.x1 - mr.x0, mr.y1 - mr.y0);
       const col = this.colorOf(mr.from);
       const n = Math.min(12, Math.max(3, Math.ceil(mr.size / 5)));
@@ -185,17 +303,51 @@ export class Scene {
         r.add(m.smoke, x + Math.sin(ph * 4 + i) * 0.15 + ph * 0.7, y + ph * 2.6, z - ph * 0.35, ph * 3, 1, 1, 1, s * (0.35 + ph * 1.3));
       }
     }
-    if (this.selected) {
-      const { parcel, slot } = this.selected;
-      if (slot != null) { const c = slotCenter(parcel, slot); r.add(m.slot, c.x, groundH(c.x, c.y) + 0.05, c.y, 0, 1, 0.92, 0.55, 0.85 + Math.sin(t * 5) * 0.05); }
-      const o = parcelOrigin(parcel);
-      r.add(m.slot, o.x + 4, groundH(o.x + 4, o.y + 4) + 0.08, o.y + 4, 0, 1, 1, 1, 2.2);
+    // 캐고 있는 노드: 맞을 때마다 흔들림
+    if ([...nowActive].join(',') !== [...this.active].join(',')) this.active = nowActive;
+    for (const id of this.active) {
+      const n = this.nodeList.find((x) => x.id === id);
+      if (!n) continue;
+      const [key, y, rot, sc] = this.nodeLook(n);
+      const h = this.hits.get(id) || 0;
+      r.add(this.dm[key], n.x, y, n.y, rot, 1, 1, 1, sc * (1 - h * 0.04), 0, 0, 0, h);
+      this.hits.set(id, h * Math.exp(-dt * 7));
+    }
+    // 파편
+    for (const q of this.particles) {
+      q.vy -= 9 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.rot += q.vr * dt;
+      if (q.leaf) { q.vx *= 1 - dt * 2; q.vz *= 1 - dt * 2; q.vy = Math.max(q.vy, -0.8); q.x += Math.sin(t * 4 + q.rot) * dt * 0.6; }
+      const gy = groundH(q.x, q.z);
+      if (q.y < gy) { q.y = gy; q.vy *= -0.3; q.vx *= 0.5; q.vz *= 0.5; }
+      q.life -= dt * (q.leaf ? 0.45 : 0.8);
+      if (q.life > 0) r.add(q.leaf ? m.leaf : m.chip, q.x, q.y, q.z, q.rot, q.c[0], q.c[1], q.c[2], q.s * Math.min(1, q.life * 3));
+    }
+    this.particles = this.particles.filter((q) => q.life > 0);
+    // 퀘스트 목표 화살표
+    if (this.questTarget) {
+      const { x, y } = this.questTarget;
+      const gy = groundH(x, y);
+      r.add(m.arrow, x, gy + 2.6 + Math.abs(Math.sin(t * 3.2)) * 0.5, y, t * 1.5, 1, 0.82, 0.25, 1);
+    }
+    // 선택 표시 (지형을 따라감)
+    const sk = this.selected ? this.selected.parcel + '_' + this.selected.slot + '_' + this.visKey : '';
+    if (sk !== this.selKey) {
+      this.selKey = sk;
+      if (this.selMesh) { r.free(this.selMesh); this.selMesh = null; }
+      if (this.selected) {
+        const { parcel, slot } = this.selected;
+        const o = parcelOrigin(parcel);
+        const segs = square(o.x, o.y, 8, [1, 1, 1], 0.05);
+        if (slot != null) { const c = slotCenter(parcel, slot); segs.push(...square(c.x - 1.85, c.y - 1.85, 3.7, [1, 0.85, 0.35])); }
+        this.selMesh = r.mesh(stripGeo(segs, 0.16, 0.09), 1); r.single(this.selMesh);
+      }
     }
     if (this.marker && t - this.marker.t < 0.8) {
       const a = (t - this.marker.t) / 0.8;
       r.add(m.marker, this.marker.x, groundH(this.marker.x, this.marker.y) + 0.6 + Math.sin(a * Math.PI) * 0.3, this.marker.y, t * 3, 1, 1, 1, 1 - a * 0.5);
     }
-    for (const k of ['person', 'personTool', 'soldier', 'flag', 'shadow', 'smoke', 'slot', 'marker']) r.upload(m[k]);
+    for (const k of ['person', 'personTool', 'soldier', 'flag', 'shadow', 'smoke', 'slot', 'marker', 'chip', 'leaf', 'arrow']) r.upload(m[k]);
+    for (const k in this.dm) r.upload(this.dm[k]);
   }
 
   render(cam, t, dt) {
@@ -204,17 +356,34 @@ export class Scene {
     this.buildNodes(t * 1000);
     this.buildParcels(t * 1000);
     this.dynamic(t, dt);
-    if (r.shadows) {
+    this.frame++;
+    if (r.shadows && (!this.balance || this.frame % 2 === 0 || this.shadowCam !== this.visKey)) {
+      this.shadowCam = this.visKey;
       r.shadowBegin(cam, t);
       for (const k of this.casters) r.shadowDraw(m[k]);
+      for (const k in this.dm) r.shadowDraw(this.dm[k]);
       r.shadowEnd();
     }
     r.frame(cam, t);
-    for (const ch of this.chunks.values()) r.draw(ch.ground, 4);
+    // 지형 청크도 시야와 안 겹치면 생략
+    const vp = this.view;
+    const C = 64;
+    const minx = vp ? Math.min(...vp.map((p) => p[0])) : 0, maxx = vp ? Math.max(...vp.map((p) => p[0])) : 0;
+    const minz = vp ? Math.min(...vp.map((p) => p[1])) : 0, maxz = vp ? Math.max(...vp.map((p) => p[1])) : 0;
+    for (const ch of this.chunks.values()) {
+      if (vp) {
+        const x0 = ch.cx * C, z0 = ch.cy * C;
+        if (x0 > maxx || x0 + C < minx || z0 > maxz || z0 + C < minz) continue;
+      }
+      r.draw(ch.ground, 4);
+    }
     r.draw(m.town);
     for (const k of this.buildingKeys) r.draw(m[k]);
-    for (const k of [...ROCKS, 'stump', 'border', 'site', 'fort', 'ruin', 'person', 'personTool', 'soldier', 'slot', 'pebbles', 'mushroom']) r.draw(m[k]);
-    for (const k of [...TREES.slice(0, -1), 'bush', 'bush2', 'flag', ...SOFT]) r.draw(m[k], 0, 1, false);
+    for (const k of [...ROCKS, 'stump', 'post', 'site', 'fort', 'ruin', 'person', 'personTool', 'soldier', 'pebbles', 'mushroom', 'chip', 'arrow']) r.draw(m[k]);
+    for (const k in this.dm) r.draw(this.dm[k], 0, 1, k.startsWith('pine') || k.startsWith('oak') || k === 'birch' ? false : true);
+    if (this.borderMesh) r.draw(this.borderMesh, 0, 1, false);
+    if (this.selMesh) r.draw(this.selMesh, 0, 0.9, false);
+    for (const k of [...TREES.slice(0, -1), 'bush', 'bush2', 'flag', 'leaf', ...SOFT]) r.draw(m[k], 0, 1, false);
     r.draw(m.marker, 0, 0.9);
     r.draw(m.shadow, 2, 0.2);
     for (const ch of this.chunks.values()) if (ch.water) r.draw(ch.water, 1);

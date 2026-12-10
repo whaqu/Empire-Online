@@ -61,6 +61,7 @@ void main(){
   p = vec3(c*p.x + s*p.z, p.y, -s*p.x + c*p.z);
   n = vec3(c*n.x + s*n.z, n.y, -s*n.x + c*n.z);
   vec3 w = p + iA.xyz;
+  if (iC.w > 0.0) { float hk = clamp(aPos.y * 0.5, 0.0, 1.0) + 0.12; w.x += sin(uTime * 55.0) * iC.w * 0.1 * hk; w.z += cos(uTime * 47.0) * iC.w * 0.08 * hk; w.y -= iC.w * 0.03 * aPos.y; }
   if (part == 6) { float k = max(aPos.y - 0.5, 0.0); w.x += sin(uTime*1.6 + iA.x*0.7 + iA.z*0.4) * 0.045 * k; w.z += cos(uTime*1.3 + iA.x*0.3) * 0.03 * k; }
   if (part == 7) { float k = max(aPos.x, 0.0); w.z += sin(uTime*5.0 - aPos.x*6.0 + iA.x) * 0.09 * k; }
   if (uMode == 1) { w.y += sin(w.x*0.8 + uTime*1.2)*0.02 + cos(w.z*0.7 + uTime)*0.02; }
@@ -180,6 +181,7 @@ void main(){
   p *= iB.w;
   p = vec3(c*p.x + s*p.z, p.y, -s*p.x + c*p.z);
   vec3 w = p + iA.xyz;
+  if (iC.w > 0.0) { float hk = clamp(aPos.y * 0.5, 0.0, 1.0) + 0.12; w.x += sin(uTime * 55.0) * iC.w * 0.1 * hk; w.z += cos(uTime * 47.0) * iC.w * 0.08 * hk; w.y -= iC.w * 0.03 * aPos.y; }
   if (part == 6) { float k = max(aPos.y - 0.5, 0.0); w.x += sin(uTime*1.6 + iA.x*0.7 + iA.z*0.4) * 0.045 * k; }
   gl_Position = uVP * vec4(w, 1.0);
 }`;
@@ -204,7 +206,7 @@ export class Renderer {
     this.su = { uVP: gl.getUniformLocation(this.sprog, 'uVP'), uTime: gl.getUniformLocation(this.sprog, 'uTime') };
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
-    this.maxDpr = 2;
+    this.maxDpr = 8; // 해상도는 절대 낮추지 않는다 (기기 픽셀 그대로)
     this.shadows = true;
     this.setShadowSize(2048);
     this.light = { sun: [0.5, 0.8, 0.3], sunCol: [0.85, 0.8, 0.7], sky: [0.55, 0.6, 0.68], ground: [0.32, 0.3, 0.26], fog: [0.62, 0.72, 0.8], clear: [0.62, 0.72, 0.8] };
@@ -274,7 +276,7 @@ export class Renderer {
   }
 
   begin(m) { m.count = 0; }
-  add(m, x, y, z, rot, r, g, b, s, c0 = 0, c1 = 0, c2 = 0) {
+  add(m, x, y, z, rot, r, g, b, s, c0 = 0, c1 = 0, c2 = 0, c3 = 0) {
     if (m.count >= m.cap) {
       m.cap *= 2;
       const nd = new Float32Array(m.cap * 12); nd.set(m.data); m.data = nd;
@@ -282,7 +284,7 @@ export class Renderer {
     const o = m.count * 12, d = m.data;
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = rot;
     d[o + 4] = r; d[o + 5] = g; d[o + 6] = b; d[o + 7] = s;
-    d[o + 8] = c0; d[o + 9] = c1; d[o + 10] = c2; d[o + 11] = 0;
+    d[o + 8] = c0; d[o + 9] = c1; d[o + 10] = c2; d[o + 11] = c3;
     m.count++;
   }
   upload(m) {
@@ -382,7 +384,7 @@ export class Renderer {
 // ---------- 카메라 (등각 직교) ----------
 export class Camera {
   constructor() {
-    this.tx = 256; this.tz = 256;
+    this.tx = 256; this.tz = 256; this.ty = 0;
     this.zoom = 9;
     this.yaw = Math.PI / 4;
     this.pitch = 0.74;
@@ -398,8 +400,8 @@ export class Camera {
     this.aspect = w / h;
     const d = this.dir();
     const dist = 80;
-    const eye = [this.tx + d[0] * dist, d[1] * dist, this.tz + d[2] * dist];
-    const view = lookAt(eye, [this.tx, 0, this.tz], [0, 1, 0]);
+    const eye = [this.tx + d[0] * dist, this.ty + d[1] * dist, this.tz + d[2] * dist];
+    const view = lookAt(eye, [this.tx, this.ty, this.tz], [0, 1, 0]);
     const hh = this.zoom, hw = hh * this.aspect;
     mul(this.vp, ortho(-hw, hw, -hh, hh, 1, 220), view);
     this.eye = eye;
