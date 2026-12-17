@@ -213,6 +213,28 @@ export class Game {
     this.toast(p.id, '비밀번호를 바꿨어요.');
   }
 
+  // 계정 삭제: 비밀번호 확인 후 나라 탈퇴 → 내 땅 삭제 → 계정 정보 삭제
+  c_delaccount(p, m, now, conn) {
+    const pw = typeof m.pw === 'string' ? m.pw : '';
+    if (!safeEqual(hashPassword(pw, p.salt), p.pw)) return '비밀번호가 맞지 않아요.';
+    if (p.nation) this.c_leave(p, {}, now);
+    for (const [i, v] of this.parcels) {
+      if (v.o !== 'p:' + p.id) continue;
+      this.parcels.delete(i);
+      this.mark('pc:' + i);
+      this.sendParcel(i);
+    }
+    for (const t of p.tokens || []) this.tokens.delete(t);
+    this.names.delete(nameKey(p.name));
+    this.players.delete(p.id);
+    this.mark('p:' + p.id);
+    this.online.delete(p.id);
+    this.broadcast({ t: 'bye', id: p.id });
+    this.flush();
+    conn.att = {};
+    conn.close(4004, 'deleted');
+  }
+
   enter(conn, p, now) {
     const pid = p.id;
     this.usageTick(now, 'conn');

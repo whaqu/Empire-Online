@@ -295,3 +295,21 @@ test('브라우저가 보낸 위치는 검증해서 받아들이고, 순간이�
   assert.ok(fix, 'fix 메시지');
   assert.ok(Math.abs(a.conn.att.mv.fx - sp.x) < 0.05, '서버 위치에서 다시 시작');
 });
+
+test('계정 삭제: 비밀번호 확인 후 계정·땅이 사라지고 이름을 다시 쓸 수 있다', () => {
+  const { game, store, join } = setup();
+  const a = join('지울이', 'secret1');
+  const pid = a.p.id;
+  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  a.send({ t: 'dev', gold: 5000 });
+  game.parcels.set(pi, { o: 'p:' + pid, b: [null, null, null, null] });
+  a.send({ t: 'delaccount', pw: 'wrong' });
+  assert.ok(game.players.has(pid), '틀린 비밀번호면 그대로');
+  a.send({ t: 'delaccount', pw: 'secret1' });
+  assert.ok(!game.players.has(pid));
+  assert.ok(!game.parcels.has(pi));
+  assert.equal(a.conn.closed.code, 4004);
+  assert.ok(![...store.rows.keys()].includes('p:' + pid), '저장소에서도 삭제');
+  const b = join('지울이', 'other22');
+  assert.ok(b.p && b.p.id !== pid, '같은 이름으로 새로 가입 가능');
+});

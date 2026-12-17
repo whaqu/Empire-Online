@@ -516,7 +516,10 @@ export class UI {
       <h4>비밀번호 바꾸기</h4>
       <div style="display:flex;flex-direction:column;gap:6px"><input id="oldpw" type="password" placeholder="지금 비밀번호" autocomplete="current-password"><input id="newpw" type="password" placeholder="새 비밀번호 (4글자 이상)" autocomplete="new-password">
       <button class="btn" data-s="passwd">바꾸기</button></div>
-      <div class="row" style="margin-top:16px"><button class="btn danger" data-s="logout">로그아웃</button></div>`;
+      <div class="row" style="margin-top:16px"><button class="btn danger" data-s="logout">로그아웃</button></div>
+      <h4>계정 삭제</h4>
+      <p class="desc">내 계정과 내 땅·건물이 모두 사라지고 되돌릴 수 없어요.</p>
+      <div style="display:flex;gap:6px"><input id="delpw" type="password" placeholder="비밀번호 확인" autocomplete="current-password"><button class="btn small danger" data-s="delacct">삭제</button></div>`;
     return ['내 정보', h];
   }
 
@@ -772,6 +775,13 @@ export class UI {
       case 'mute': setMuted(!isMuted()); this.renderPanel(true); break;
       case 'balance': this.scene.balance = !this.scene.balance; localStorage.setItem('eo_balance', this.scene.balance ? '1' : '0'); this.scene.visKey = ''; this.renderPanel(true); break;
       case 'passwd': this.send({ t: 'passwd', old: $('oldpw').value, pw: $('newpw').value }); $('oldpw').value = ''; $('newpw').value = ''; break;
+      case 'delacct': {
+        const pw = $('delpw').value;
+        if (!pw) { this.toast('비밀번호를 입력하세요.', 'err'); break; }
+        if (!confirm('정말 계정을 삭제할까요? 되돌릴 수 없어요.')) break;
+        this.send({ t: 'delaccount', pw });
+        break;
+      }
       case 'logout': if (this.logout) this.logout(); break;
       default: break;
     }

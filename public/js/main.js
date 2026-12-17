@@ -80,6 +80,7 @@ net.onSession = (m) => {
   $('pwinput').value = '';
   $('intro').classList.add('hidden');
 };
+net.onDeleted = () => { localStorage.removeItem('eo_session'); };
 ui.logout = () => {
   net.send({ t: 'logout', token: savedToken() });
   localStorage.removeItem('eo_session');

@@ -41,6 +41,7 @@ export class Net {
       this.ws = null;
       if (this.paused) return this.onState('paused');
       if (e.code === 4001 || e.code === 4002) return this.onState(e.code === 4001 ? 'full' : 'replaced');
+      if (e.code === 4004 && e.reason === 'deleted' && this.onDeleted) this.onDeleted();
       if (e.code === 4003 || e.code === 4004) return this.onState('login');
       this.onState('closed');
       const wait = Math.min(15000, 1000 * Math.pow(1.7, this.retry++));
