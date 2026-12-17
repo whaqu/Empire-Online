@@ -1,8 +1,9 @@
 // 건물 내부: 1인칭으로 걷기, 꾸미기(가구 배치·마감·증축), 작업, 가게 점원·손님, 침대 리스폰.
 // 판정은 서버. 여기서는 보여주고 명령만 보낸다.
+import { canStallHere } from './stall-ui.js';
 import { lookAt, mul } from './gl.js';
 import { INTERIOR, FURNITURE, FURN_KEYS, FURN_CATS, FURN_COLORS, WORK, SERVICE, BUILDINGS, HOUSING, FREEBUILD } from '../shared/data.js';
-import { roomDims, stairsOf, checkLayout, walkBlocks, surfaceY, footprint, fixedOf, clerkSpotOf, walkinGeo, isWalkin, growOptions } from '../shared/interior.js';
+import { roomDims, stairsOf, checkLayout, walkBlocks, surfaceY, footprint, fixedOf, clerkSpotOf, workSpotOf, walkinGeo, isWalkin, growOptions } from '../shared/interior.js';
 import { walkinFloorY } from './scene.js';
 import { groundH } from './terrain.js';
 import { furnGeo, buildRoom, footGeo } from './furniture.js';
@@ -482,7 +483,7 @@ export class Interior {
       consider(it.x, it.z, it.k === 'bed' ? 1.9 : 1.7, { kind: it.k, n, it });
     });
     if (p.fl === 0) {
-      const ws = INTERIOR.workSpot[st.k];
+      const ws = workSpotOf(st.k, st.x);
       if (ws && WORK.names[st.k]) consider(ws[0], ws[1] - 0.6, 2.0, { kind: 'work' });
       const fx = fixedOf(st.k, st.x)[0];
       if (SERVICE[st.k] && fx) consider(clamp(p.x, fx.x - fx.w / 2, fx.x + fx.w / 2), fx.z, 1.9, { kind: 'counter' });
@@ -512,7 +513,8 @@ export class Interior {
         const out = [];
         const pc = S.parcels.get(st.i);
         const member = pc && me.n && pc.o === 'n:' + me.n;
-        if (!myClerk) out.push(['menu', st.k === 'tavern' ? '🍺 주문하기' : '🛒 사기']);
+        if (!myClerk) out.push(['menu', st.k === 'tavern' ? '🍺 주문하기' : '🛒 주문하기']);
+        out.push(['stall', '🏷 진열대']);
         if (member) out.push(myClerk ? ['clerkoff', '🧑‍🍳 점원 그만하기'] : ['clerkon', '🧑‍🍳 점원 서기']);
         return out;
       }
@@ -553,6 +555,7 @@ export class Interior {
       case 'stand': this.stand(); break;
       case 'work': this.startWork(); break;
       case 'menu': this.menu = this.menu ? null : 'order'; break;
+      case 'stall': this.ui.open('stall', `${st.i}:${st.s}`); break;
       case 'clerkon': this.net.send({ t: 'clerk', on: true }); { const cs = clerkSpotOf(st.k, st.x); if (cs) { this.pl.x = cs[0]; this.pl.z = cs[1]; this.pl.yaw = Math.PI; } } break;
       case 'clerkoff': this.net.send({ t: 'clerk', on: false }); break;
       case 'order': this.net.send({ t: 'order', item: arg }); break;
@@ -754,6 +757,7 @@ export class Interior {
       if (a === 'act') this.act(b.dataset.a, b.dataset.n != null ? +b.dataset.n : v);
       else if (a === 'hit') this.hitWork();
       else if (a === 'stopwork') { this.work = null; this.renderHud(true); }
+      else if (a === 'stall') { this.topMore = false; this.ui.open('stall', `${this.st.i}:${this.st.s}`); }
       else if (a === 'topmore') { this.topMore = !this.topMore; this.renderHud(true); }
       else if (a === 'edit') { this.topMore = false; this.startEdit(); }
       else if (a === 'house') { this.topMore = false; this.menu = this.menu === 'house' ? null : 'house'; this.renderHud(true); }
@@ -806,7 +810,9 @@ export class Interior {
     const top = `<div class="ibar"><b>${def.name}</b><small> Lv${st.lv}${floorTxt}</small>
       ${ed ? '' : (() => {
         const extra = [st.edit ? '<button class="mi" data-i="edit">🛋 꾸미기</button>' : '', st.k === 'house' && (st.owner || st.rs.some((r) => r.p === S.you)) ? '<button class="mi" data-i="house">👪 같이 살기</button>' : ''].join('');
-        return `<button class="btn small" data-i="act" data-a="exit">🚪 나가기</button>${extra ? `<button class="btn small ${this.topMore ? 'on' : ''}" data-i="topmore" aria-label="더 보기">⋯</button>` : ''}</div>${extra && this.topMore ? `<div class="itopmenu">${extra}</div>` : ''}`;
+        const hb = (S.parcels.get(st.i) || { b: [] }).b[st.s], nsl = (hb && hb.sl || []).length;
+        const shopBtn = hb && (nsl || canStallHere(S.parcels.get(st.i), hb)) ? `<button class="btn small ${nsl ? 'primary' : ''}" data-i="stall">🛒 가게${nsl ? ` ${nsl}` : ''}</button>` : '';
+        return `<button class="btn small" data-i="act" data-a="exit">🚪 나가기</button>${shopBtn}${extra ? `<button class="btn small ${this.topMore ? 'on' : ''}" data-i="topmore" aria-label="더 보기">⋯</button>` : ''}</div>${extra && this.topMore ? `<div class="itopmenu">${extra}</div>` : ''}`;
       })()}${ed ? '</div>' : ''}`;
     let act = '', panel = '';
     if (ed) {

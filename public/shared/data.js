@@ -103,17 +103,17 @@ export const NATION = {
 export const BUILDINGS = {
   capital:   { name: '궁전',   cost: {}, time: 0, hp: 400, maxLevel: 3, unique: true, buildable: false, walkin: true },
   house:     { name: '집',     cost: { wood: 30, stone: 20 }, time: 20, personal: true, holdable: true, walkin: true, maxLevel: 3, members: 2 },
-  warehouse: { name: '창고',   cost: { wood: 60, stone: 60 }, time: 40, maxLevel: 3, storage: 400, protect: 0.12 },
-  sawmill:   { name: '제재소', cost: { wood: 80, stone: 40 }, time: 45, maxLevel: 3,
+  warehouse: { name: '창고',   cost: { wood: 60, stone: 60 }, time: 40, maxLevel: 3, storage: 400, protect: 0.12, walkin: true },
+  sawmill:   { name: '제재소', cost: { wood: 80, stone: 40 }, time: 45, maxLevel: 3, walkin: true,
                recipe: { in: { wood: 2 }, out: { plank: 1 }, cycle: 6 } },
-  smelter:   { name: '제련소', cost: { stone: 100, plank: 20 }, time: 60, maxLevel: 3,
+  smelter:   { name: '제련소', cost: { stone: 100, plank: 20 }, time: 60, maxLevel: 3, walkin: true,
                recipe: { in: { ore: 2, coal: 1 }, out: { iron: 1 }, cycle: 10 } },
-  workshop:  { name: '공방',   cost: { plank: 40, iron: 20 }, time: 80, maxLevel: 3,
+  workshop:  { name: '공방',   cost: { plank: 40, iron: 20 }, time: 80, maxLevel: 3, walkin: true,
                recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 15 } },
-  barracks:  { name: '병영',   cost: { plank: 40, stone: 60 }, time: 60, maxLevel: 3 },
+  barracks:  { name: '병영',   cost: { plank: 40, stone: 60 }, time: 60, maxLevel: 3, walkin: true },
   shop:      { name: '상점',   cost: { plank: 30, stone: 30 }, time: 50, maxLevel: 3, enterable: true, holdable: true, walkin: true },
   tavern:    { name: '주점',   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true, holdable: true, walkin: true },
-  tower:     { name: '포탑',   cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18 },
+  tower:     { name: '포탑',   cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18, walkin: true },
   wall:      { name: '성벽',   cost: { stone: 120 }, time: 50, maxLevel: 3, hpBonus: 0.15 },
   custom:    { name: '자유 건축', cost: {}, time: 0, maxLevel: 1, buildable: false },
   part:      { name: '건물', cost: {}, time: 0, maxLevel: 1, buildable: false },   // 여러 칸 건물의 나머지 칸 (ref = 머리 칸)
@@ -221,6 +221,16 @@ export const RENT = {
   maxDays: 7,           // 한 번에 선불로 낼 수 있는 최대 기간
   maxRank: 1,           // 이 등급(시민)까지만 임대 가능. 기사 이상은 직접 땅을 사서 집을 지음
   bagBonus: 30,         // 입주 중 가방 칸 보너스 (집 단계 × 이 값)
+};
+
+// 가게: 어느 건물에서나 물건을 진열해 판다. 주인·입주자·그 나라 사람이 내 가방(황제는 국고)에서 올린다.
+// 산 돈은 판 사람에게, 나라 땅이면 수수료는 그 나라 국고로. 건물 안이나 가까이에서 살 수 있다.
+export const STALL = {
+  max: 8,              // 건물 하나 진열 칸
+  maxN: 999,           // 한 칸 최대 개수
+  priceMax: 100000,    // 개당 최대 값
+  fee: 0.03,           // 나라 땅 수수료 → 국고
+  near: 3,             // 건물 벽에서 이 거리(칸) 안이면 밖에서도 살 수 있음
 };
 
 // 걸어 들어가는 건물 (집·상점·주점): 밖 모양 = 안 모양. 크기는 지을 때 고른다(자유 건축과 같은 땅 크기).

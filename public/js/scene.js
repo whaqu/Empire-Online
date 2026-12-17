@@ -248,7 +248,8 @@ export class Scene {
           if (!sm) { sm = r.mesh(shellGeo(b.k, b.x, b.lv), 4); this.shells.set(key, sm); r.begin(sm); }
           const tc = v.o.startsWith('n:') ? col : ROOF;
           r.add(sm, g.cx, gy, g.cy, 0, tc[0], tc[1], tc[2], g.K);
-          if (b.k === 'house' || b.k === 'tavern') { const ch = shellChimney(b.k, b.x); this.emitters.push([g.cx + ch.x * g.K, gy + ch.y * g.K, g.cy + ch.z * g.K, 0.6, 0.75]); }
+          const ch = shellChimney(b.k, b.x);
+          if (ch) this.emitters.push([g.cx + ch.x * g.K, gy + ch.y * g.K, g.cy + ch.z * g.K, ch.big ? 1.2 : 0.6, ch.big ? 0.5 : 0.75]);
           return;
         }
         const key = b.k + Math.min(3, b.lv);

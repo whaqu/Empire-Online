@@ -1,4 +1,5 @@
 // Empire Online 클라이언트 진입점
+import { layoutUI, overlaps } from './layout.js';
 import { WORLD, PLAYER, USAGE } from '../shared/data.js';
 import { tileAt, T, posAt, clipMove, setBlocker, CENTER, parcelIndex, parcelOrigin, PARCELS_PER_ROW } from '../shared/world.js';
 import { isWalkin, walkinGeo, headOf } from '../shared/interior.js';
@@ -297,6 +298,7 @@ window.__inter = inter;
 fb = new FreeBuild(r, scene, net, ui);
 ui.fb = fb;
 window.__fb = fb;
+window.__overlaps = overlaps;
 
 // ---------- 문 앞에 서면 「들어가기」 버튼 (눌러야 들어감) ----------
 let enterWait = 0, doorAt = null;
@@ -331,6 +333,7 @@ function doorPrompt() {
       if (found) break;
     }
   }
+  if ((doorAt && doorAt.i + ':' + doorAt.s) !== (found && found.i + ':' + found.s)) { ui.doorAt = found; ui.lastCtx = ''; }
   doorAt = found;
   doorBtn.classList.toggle('hidden', !found);
   if (found) { const t = `🚪 ${found.name} 들어가기`; if (doorBtn.textContent !== t) doorBtn.textContent = t; }
@@ -410,7 +413,7 @@ function loop(ts) {
     if (fb.active) fb.frame(dt, ts / 1000); else inter.frame(dt, ts / 1000);
     ui.tick();
     uiTimer += dt;
-    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
+    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); layoutUI(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
     return;
   }
   steer(ts);
@@ -443,7 +446,7 @@ function loop(ts) {
     ui.tick();
     ui.updateLabels();
     uiTimer += dt; miniTimer += dt;
-    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
+    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); layoutUI(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
     if (miniTimer > 0.2) { miniTimer = 0; ui.drawMini(); }
   }
 }

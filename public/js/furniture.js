@@ -316,6 +316,31 @@ const FIX = {
     const n = Math.floor(w / 0.26);
     for (let i = 0; i < n * 2; i++) b.cyl(-w / 2 + 0.15 + (i % n) * 0.26, i < n ? 1.55 : 2.15, -0.15, 0.05, 0.28, [hex('#3d6b3a'), hex('#6b2a22'), hex('#c9a046'), hex('#2f4a6e')][i % 4], 8, 0.03);
   },
+  // 창고: 궤짝·자루·통 더미
+  crates(b, q) {
+    const w = (q && q.w) || 5.6, n = Math.max(2, Math.floor(w / 1.0));
+    for (let i = 0; i < n; i++) {
+      const x = -w / 2 + 0.5 + i * (w - 1.0) / Math.max(1, n - 1), h = 0.55 + (i % 3) * 0.08;
+      b.box(x, 0, -0.2, 0.85, h, 0.8, i % 2 ? WOODL : WOOD, (i % 3 - 1) * 0.08);
+      b.box(x, h * 0.45, 0.21, 0.87, 0.06, 0.02, WOODD);
+      if (i % 2 === 0) b.box(x + 0.05, h, -0.2, 0.7, 0.45, 0.65, WOOD, 0.2);
+      else b.sphere(x, h + 0.2, -0.15, 0.28, hex('#cdb68a'), { sy: 0.75, sub: 1, jit: 0.1, seed: i });   // 자루
+    }
+    b.barrel ? b.barrel(w / 2 - 0.3, 0, 0.35, 0.8) : b.cyl(w / 2 - 0.3, 0, 0.35, 0.28, 0.8, WOOD, 10);
+  },
+  // 병영: 무기 걸이 (창·칼·방패)
+  rack(b, q) {
+    const w = (q && q.w) || 3.2, n = Math.max(3, Math.floor(w / 0.42));
+    b.box(0, 0, 0, w, 0.12, 0.6, WOODD);
+    for (const y of [0.55, 1.45]) b.box(0, y, -0.18, w, 0.08, 0.12, WOOD);
+    for (const sx of [-1, 1]) b.box(sx * (w / 2 - 0.06), 0, -0.18, 0.1, 1.8, 0.12, WOODD);
+    for (let i = 0; i < n; i++) {
+      const x = -w / 2 + 0.3 + i * (w - 0.6) / Math.max(1, n - 1);
+      if (i % 3 === 2) { b.box(x, 0.12, 0.05, 0.5, 0.62, 0.06, TEAM).sphere(x, 0.43, 0.1, 0.08, BRASS); continue; }   // 방패 (나라 색)
+      b.cyl(x, 0.12, -0.08, 0.025, 1.9, WOODX, 6);
+      if (i % 3 === 0) b.cone(x, 2.02, -0.08, 0.05, 0.22, IRONL, 4); else b.box(x, 1.85, -0.08, 0.04, 0.35, 0.02, IRONL);
+    }
+  },
   throne(b) {
     b.box(0, 0, 0.2, 2.4, 0.3, 1.6, STONE);
     b.box(0, 0.3, 0.1, 2.1, 0.3, 1.3, TEAMD);
@@ -542,14 +567,17 @@ export function footGeo(w, d, col) {
 // ---------- 바깥 모양 (안과 똑같은 크기) ----------
 // 안 단위로 만들고 세상에는 WALKIN.scale 로 줄여 놓는다. 원점 = 1층 바닥 가운데.
 const PLASTER_X = hex('#efe3c8'), PLASTER_Y = hex('#e2d2b2'), TIMBER = hex('#4a2d1a'), STONE_X = hex('#9a948a'), STONE_Y = hex('#7f7a72');
-const GLASS_X = hex('#33475a'), GOLD_X = hex('#d8b24a');
+const GLASS_X = hex('#33475a'), GOLD_X = hex('#d8b24a'), BRICK_X = hex('#9a4a36'), PLANK_X = hex('#a2744a');
 export function shellGeo(kind, xs, lv) {
   SEED = 23 + (lv || 1);
   const R = roomDims(kind, xs), { W, D, H, floors } = R;
   const T = 0.36, ow = W / 2 + T, od = D / 2 + T, top = floors * H;
   const b = new B();
-  const palace = kind === 'capital';
-  const stoneBase = palace ? top : kind === 'tavern' ? H : 0.7;
+  const palace = kind === 'capital', tower = kind === 'tower';
+  // 종류마다 벽 재료: 돌(궁전·제련소·병영·포탑), 판자(제재소·창고), 회벽(나머지)
+  const stoneAll = palace || ['smelter', 'barracks', 'tower'].includes(kind);
+  const stoneBase = stoneAll ? top : kind === 'tavern' || kind === 'workshop' ? H : 0.7;
+  const LOW = kind === 'smelter' ? BRICK_X : STONE_X, UP = ['sawmill', 'warehouse'].includes(kind) ? PLANK_X : PLASTER_X;
   // 기단
   b.box(0, -0.6, 0, 2 * ow + 0.3, 0.62, 2 * od + 0.3, [STONE_Y, STONE_X]);
   // 바깥벽: 아래는 돌, 위는 회벽 (문 구멍은 비움)
@@ -567,12 +595,12 @@ export function shellGeo(kind, xs, lv) {
     void len;
   };
   for (const side of ['f', 'b', 'l', 'r']) {
-    wallPiece(side, 0, stoneBase, STONE_X);
-    wallPiece(side, stoneBase, top - stoneBase, PLASTER_X);
+    wallPiece(side, 0, stoneBase, LOW);
+    if (top > stoneBase) wallPiece(side, stoneBase, top - stoneBase, UP);
   }
   // 반목조: 기둥·층 들보·가새 (돌벽 위 회벽에만)
   const beam = 0.16;
-  for (const side of palace ? [] : ['f', 'b', 'l', 'r']) {
+  for (const side of stoneAll ? [] : ['f', 'b', 'l', 'r']) {
     const w = wallOf(R, side), L = side === 'f' || side === 'b' ? 2 * ow : 2 * od;
     const out = -(T + 0.04);
     for (let f = 0; f <= floors; f++) { const y = Math.max(stoneBase, f * H) - (f === floors ? beam : 0); if (y >= stoneBase - 0.01) wb(b, w, 0, 0, out, y, L + 0.02, beam, 0.06, TIMBER); }
@@ -584,21 +612,22 @@ export function shellGeo(kind, xs, lv) {
     }
   }
   // 모서리 기둥
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * (ow + 0.02), -0.05, sz * (od + 0.02), palace ? 0.4 : 0.26, top + 0.05, palace ? 0.4 : 0.26, palace ? STONE_Y : TIMBER);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * (ow + 0.02), -0.05, sz * (od + 0.02), stoneAll ? 0.4 : 0.26, top + 0.05, stoneAll ? 0.4 : 0.26, stoneAll ? STONE_Y : TIMBER);
+  if (stoneAll) for (let f = 1; f <= floors; f++) if (!palace) for (const side of ['f', 'b', 'l', 'r']) { const w = wallOf(R, side); wb(b, w, 0, 0, -(T + 0.05), f * H - 0.16, (side === 'f' || side === 'b' ? 2 * ow : 2 * od) + 0.1, 0.16, 0.08, STONE_Y); }
   if (palace) {
     // 궁전: 층마다 돌 띠, 정면 기둥 현관(문 양옆 기둥은 문을 막지 않게 바깥으로), 삼각 지붕머리, 깃발
     for (let f = 1; f <= floors; f++) for (const side of ['f', 'b', 'l', 'r']) { const w = wallOf(R, side); wb(b, w, 0, 0, -(T + 0.06), f * H - 0.18, (side === 'f' || side === 'b' ? 2 * ow : 2 * od) + 0.1, 0.18, 0.1, STONE_Y); }
-    const ph = Math.min(top, 3.0), pd = 0.6, colX = [dw / 2 + 0.35, dw / 2 + 1.25].filter((x) => x < ow - 0.3);
+    const ph = Math.min(top, 3.0), pd = 0.1, colX = [dw / 2 + 0.35, dw / 2 + 1.25].filter((x) => x < ow - 0.3);
     for (const x of colX) for (const sd of [-1, 1]) {
-      b.box(sd * x, 0, od + pd, 0.42, 0.18, 0.42, STONE_Y);
+      b.box(sd * x, 0, od + pd, 0.38, 0.18, 0.38, STONE_Y);
       b.cyl(sd * x, 0.18, od + pd, 0.16, ph - 0.4, hex('#ece4d2'), 12);
-      b.box(sd * x, ph - 0.22, od + pd, 0.44, 0.22, 0.44, STONE_Y);
+      b.box(sd * x, ph - 0.22, od + pd, 0.38, 0.22, 0.38, STONE_Y);
     }
     const pw = 2 * (colX.length ? colX[colX.length - 1] + 0.4 : dw / 2 + 0.4);
-    b.box(0, ph, od + pd / 2, pw, 0.25, pd + 0.5, STONE_Y);
-    b.gable(0, ph + 0.25, od + pd + 0.2, 0.3, 0.7, pw, hex('#ece4d2'), Math.PI / 2);
-    b.box(0, ph + 0.25, od + pd + 0.2, pw, 0.06, 0.06, GOLD_X);
-    b.box(0, -0.3, od + pd / 2 + 0.2, pw + 0.4, 0.3, pd + 1.0, STONE_X);
+    b.box(0, ph, od + 0.08, pw, 0.25, 0.4, STONE_Y);
+    b.gable(0, ph + 0.25, od + 0.12, 0.24, 0.7, pw, hex('#ece4d2'), Math.PI / 2);
+    b.box(0, ph + 0.25, od + 0.22, pw, 0.06, 0.06, GOLD_X);
+    b.box(0, -0.3, od + 0.12, pw + 0.4, 0.3, 0.3, STONE_X);
   }
   // 창문 (안과 같은 자리)
   for (let f = 0; f < floors; f++) for (const wn of windowsOf(R, f)) {
@@ -611,8 +640,8 @@ export function shellGeo(kind, xs, lv) {
     wb(b, w, wn.p, 0, o - 0.02, wy + wh / 2, ww, 0.05, 0.05, TIMBER);
     for (const sd of [-1, 1]) wb(b, w, wn.p, sd * (ww / 2 + 0.33), o - 0.03, wy - 0.02, 0.5, wh + 0.04, 0.05, TEAMD);  // 덧문 (나라 색)
     if ((lv || 1) >= 2) {   // 꽃 상자
-      wb(b, w, wn.p, 0, o - 0.2, wy - 0.38, ww + 0.1, 0.26, 0.24, WOODD);
-      for (let k = 0; k < 4; k++) { const fl = [RED, hex('#f2c94c'), CREAM, hex('#e06aa0')][k]; const pw = wallOf(R, wn.side); b.sphere(pw.px + pw.ax * (wn.p - 0.36 + k * 0.24) + pw.nx * (o - 0.2), wy - 0.06, pw.pz + pw.az * (wn.p - 0.36 + k * 0.24) + pw.nz * (o - 0.2), 0.1, k % 2 ? LEAF : fl, { sub: 1, jit: 0.2, seed: k + 3 }); }
+      wb(b, w, wn.p, 0, o - 0.12, wy - 0.38, ww + 0.1, 0.26, 0.2, WOODD);
+      for (let k = 0; k < 4; k++) { const fl = [RED, hex('#f2c94c'), CREAM, hex('#e06aa0')][k]; const pw = wallOf(R, wn.side); b.sphere(pw.px + pw.ax * (wn.p - 0.36 + k * 0.24) + pw.nx * (o - 0.12), wy - 0.06, pw.pz + pw.az * (wn.p - 0.36 + k * 0.24) + pw.nz * (o - 0.12), 0.1, k % 2 ? LEAF : fl, { sub: 1, jit: 0.2, seed: k + 3 }); }
     }
   }
   // 문: 문틀·닫힌 문짝·계단·등
@@ -623,36 +652,38 @@ export function shellGeo(kind, xs, lv) {
   b.box(0, 0, D / 2 + 0.15, dw, dh, 0.08, WOOD);                          // 닫힌 문짝 (벽 안쪽에)
   for (let i = 0; i < 4; i++) b.box(-dw / 2 + (i + 0.5) * dw / 4, 0.15, D / 2 + 0.2, 0.03, dh - 0.3, 0.02, WOODD);
   b.sphere(dw / 2 - 0.25, 1.15, D / 2 + 0.22, 0.05, BRASS);
-  b.box(0, -0.36, zf + 0.25, dw + 0.4, 0.36, 0.5, STONE_X).box(0, -0.6, zf + 0.6, dw + 0.6, 0.3, 0.5, STONE_Y);
+  b.box(0, -0.3, zf + 0.15, dw + 0.4, 0.3, 0.3, STONE_X);
   for (const sd of [-1, 1]) {
     b.box(sd * (dw / 2 + 0.55), 1.8, zf + 0.08, 0.06, 0.06, 0.3, IRON);
-    b.P(8).box(sd * (dw / 2 + 0.55), 1.6, zf + 0.26, 0.16, 0.24, 0.16, WARM).P(0);
-    b.box(sd * (dw / 2 + 0.55), 1.84, zf + 0.26, 0.2, 0.05, 0.2, IRON);
+    b.P(8).box(sd * (dw / 2 + 0.55), 1.6, zf + 0.17, 0.16, 0.24, 0.16, WARM).P(0);
+    b.box(sd * (dw / 2 + 0.55), 1.84, zf + 0.17, 0.2, 0.05, 0.2, IRON);
   }
-  // 지붕: 긴 쪽으로 용마루
+  // 지붕: 긴 쪽으로 용마루 (포탑은 평지붕 + 총안 흉벽)
+  if (tower) { towerTop(b, ow, od, top); extras(b, kind, ow, od, top, 0, zf, dw, lv); return b.done(); }
   const along = W >= D, rx = along ? 2 * ow : 2 * od, rz = along ? 2 * od : 2 * ow, rh = Math.max(1.4, rz * 0.42), rot = along ? 0 : Math.PI / 2;
   b.gable(0, top, 0, rx, rh, rz, PLASTER_Y, rot);
-  b.shingles(0, top, 0, rx, rh, rz, TEAM, Math.max(5, Math.round(rh * 3)), rot, 0.35);
+  b.shingles(0, top, 0, rx, rh, rz, TEAM, Math.max(5, Math.round(rh * 3)), rot, 0.24);
   b.box(0, top - 0.05, 0, along ? rx + 0.1 : 2 * ow + 0.1, 0.18, along ? 2 * od + 0.1 : rx + 0.1, TIMBER);   // 처마 들보
   if (palace) {
     const fy = top + rh;
     b.cyl(0, fy - 0.2, 0, 0.05, 2.2, IRON, 6).sphere(0, fy + 2.0, 0, 0.1, GOLD_X);
     b.P(7).box(0.65, fy + 1.3, 0, 1.2, 0.75, 0.03, TEAM).P(0);
   }
-  // 굴뚝
+  // 굴뚝 (제련소는 따로 큰 굴뚝)
   const cxp = along ? ow - 1.0 : 0.6, czp = along ? -0.5 : -(od - 1.0);
-  b.box(cxp, top, czp, 0.7, rh + 0.9, 0.7, [STONE_X, STONE_Y]).box(cxp, top + rh + 0.9, czp, 0.86, 0.14, 0.86, STONE_Y);
+  if (kind !== 'smelter') b.box(cxp, top, czp, 0.7, rh + 0.9, 0.7, [STONE_X, STONE_Y]).box(cxp, top + rh + 0.9, czp, 0.86, 0.14, 0.86, STONE_Y);
+  extras(b, kind, ow, od, top, rh, zf, dw, lv);
   // 가게 표시
   if (kind === 'shop') {
     const n = Math.max(4, Math.round(2 * ow / 0.6)), aw = (2 * ow) / n;
-    for (let i = 0; i < n; i++) b.box(-ow + (i + 0.5) * aw, 2.65, zf + 0.6, aw * 0.98, 0.05, 1.1, i % 2 ? CREAM : TEAM, 0, -0.32);
-    b.box(-dw / 2 - 1.0, 2.0, zf + 0.5, 0.06, 0.06, 0.8, IRON).box(-dw / 2 - 1.0, 1.3, zf + 0.85, 0.06, 0.6, 0.6, WOODL).box(-dw / 2 - 1.0, 1.5, zf + 0.85, 0.08, 0.16, 0.3, BRASS);
-    for (let i = 0; i < 2; i++) b.box(dw / 2 + 0.9 + i * 0.6, -0.04, zf + 0.6, 0.45, 0.45, 0.45, WOODL, 0.2 * i);
+    // 차양·간판·궤짝은 칸 경계 안에 (이웃 건물과 겹쳐 깜빡이지 않게)
+    for (let i = 0; i < n; i++) b.box(-ow + (i + 0.5) * aw, 2.7, zf + 0.15, aw * 0.98, 0.05, 0.32, i % 2 ? CREAM : TEAM, 0, -0.32);
+    b.box(-dw / 2 - 1.0, 2.0, zf + 0.14, 0.06, 0.06, 0.28, IRON).box(-dw / 2 - 1.0, 1.35, zf + 0.17, 0.06, 0.6, 0.24, WOODL).box(-dw / 2 - 1.0, 1.55, zf + 0.17, 0.08, 0.16, 0.18, BRASS);
+    for (let i = 0; i < 2; i++) b.box(dw / 2 + 0.7 + i * 0.45, -0.04, zf + 0.12, 0.3, 0.32, 0.26, WOODL, 0.1 * i);
   }
   if (kind === 'tavern') {
-    b.box(dw / 2 + 0.8, 2.4, zf + 0.4, 0.06, 0.06, 0.9, IRON);
-    b.hcyl(dw / 2 + 0.8, 1.85, zf + 0.85, 0.36, 0.1, WOODL, 0, 12).hcyl(dw / 2 + 0.8, 1.85, zf + 0.85, 0.1, 0.12, BRASS, 0, 8);
-    for (let i = 0; i < 2; i++) b.hcyl(-dw / 2 - 0.8 - i * 0.8, 0.0, zf + 0.6, 0.34, 0.75, WOOD, Math.PI / 2, 12);
+    b.hcyl(dw / 2 + 0.8, 1.85, zf + 0.04, 0.38, 0.08, WOODL, Math.PI / 2, 14).hcyl(dw / 2 + 0.8, 1.85, zf + 0.09, 0.14, 0.04, BRASS, Math.PI / 2, 10);   // 둥근 간판 (벽에)
+    for (let i = 0; i < 2; i++) b.cyl(-dw / 2 - 0.7 - i * 0.5, -0.04, zf + 0.1, 0.17, 0.55, WOOD, 10, 0.15).cyl(-dw / 2 - 0.7 - i * 0.5, 0.22, zf + 0.1, 0.18, 0.04, IRON, 10);
   }
   if ((lv || 1) >= 3) {   // 풍향계
     b.cyl(along ? -ow + 0.8 : 0, top + rh, along ? 0 : od - 0.8, 0.03, 0.9, IRON, 6);
@@ -660,9 +691,65 @@ export function shellGeo(kind, xs, lv) {
   }
   return b.done();
 }
-// 바깥 모양의 굴뚝 꼭대기 (연기용, 안 단위)
+// 바깥 모양의 굴뚝 꼭대기 (연기용, 안 단위). 연기가 없으면 null
 export function shellChimney(kind, xs) {
+  if (kind === 'tower' || kind === 'barracks' || kind === 'warehouse') return null;
   const R = roomDims(kind, xs), T = 0.36, ow = R.W / 2 + T, od = R.D / 2 + T, top = R.floors * R.H;
+  if (kind === 'smelter') return { x: -ow + 0.75, y: top + 4.4, z: -od + 0.75, big: true };
   const along = R.W >= R.D, rz = along ? 2 * od : 2 * ow, rh = Math.max(1.4, rz * 0.42);
   return { x: along ? ow - 1.0 : 0.6, y: top + rh + 1.1, z: along ? -0.5 : -(od - 1.0) };
+}
+// 포탑 꼭대기: 돌 흉벽과 총안, 대포
+function towerTop(b, ow, od, top) {
+  b.box(0, top - 0.1, 0, 2 * ow + 0.5, 0.25, 2 * od + 0.5, STONE_Y);
+  const m = 0.55;
+  for (const [L, along, fixed] of [[2 * ow + 0.5, 'x', od + 0.12], [2 * ow + 0.5, 'x', -(od + 0.12)], [2 * od + 0.5, 'z', ow + 0.12], [2 * od + 0.5, 'z', -(ow + 0.12)]]) {
+    const n = Math.max(3, Math.floor(L / (2 * m)));
+    for (let i = 0; i < n; i++) {
+      const p = -L / 2 + (i + 0.5) * L / n;
+      if (along === 'x') b.box(p, top + 0.15, fixed, L / n * 0.55, 0.75, 0.28, STONE_X); else b.box(fixed, top + 0.15, p, 0.28, 0.75, L / n * 0.55, STONE_X);
+    }
+    if (along === 'x') b.box(0, top + 0.15, fixed, L, 0.3, 0.3, STONE_X); else b.box(fixed, top + 0.15, 0, 0.3, 0.3, L, STONE_X);
+  }
+  // 대포 (앞으로)
+  b.box(0, top + 0.15, od - 0.8, 0.8, 0.3, 0.9, WOODD).hcyl(0, top + 0.6, od - 0.6, 0.17, 1.2, IRON, Math.PI / 2, 10);
+  for (const sx of [-1, 1]) b.hcyl(sx * 0.42, top + 0.3, od - 0.8, 0.22, 0.06, WOOD, 0, 10);
+  // 깃발
+  b.cyl(-ow + 0.4, top + 0.15, -od + 0.4, 0.05, 2.6, IRON, 6);
+  b.P(7).box(-ow + 0.4 + 0.55, top + 2.1, -od + 0.4, 1.0, 0.6, 0.03, TEAM).P(0);
+}
+// 종류마다 바깥 장식 (가게 간판·통나무 더미·큰 굴뚝·깃발…)
+function extras(b, kind, ow, od, top, rh, zf, dw, lv) {
+  if (kind === 'smelter') {
+    // 벽돌 큰 굴뚝 + 옆 화구 불빛
+    const x = -ow + 0.75, z = -od + 0.75;
+    b.box(x, -0.05, z, 1.3, top + 3.6, 1.3, [BRICK_X, shade(BRICK_X, 0.8)]).box(x, top + 3.55, z, 1.55, 0.3, 1.55, STONE_Y);
+    for (let k = 1; k < 4; k++) b.box(x, k * (top + 3.6) / 4, z, 1.36, 0.12, 1.36, STONE_Y);
+    b.box(ow + 0.05, 0.2, 0.3, 0.1, 0.9, 1.2, STONE_Y);
+    b.P(8).box(ow + 0.11, 0.3, 0.3, 0.04, 0.6, 0.9, EMBER).P(0);
+    for (let i = 0; i < 3; i++) b.box(ow + 0.13, -0.04 + i * 0.2, -0.8 + i * 0.06, 0.26, 0.18, 0.8 - i * 0.1, IRON);   // 쇠 주괴 더미
+  } else if (kind === 'sawmill') {
+    // 옆에 쌓인 통나무, 정면에 둥근 톱날 간판
+    // 옆벽에 기대 쌓은 통나무 (벽 따라 길게)
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3 - r; c++) b.hcyl(ow + 0.12 + (r ? 0 : 0), 0.1 + r * 0.17, -od + 0.9 + c * 0.2 + r * 0.1, 0.09, 1.8, c % 2 ? WOOD : WOODL, Math.PI / 2, 8);
+    b.hcyl(dw / 2 + 0.85, 1.75, zf + 0.06, 0.4, 0.05, IRONL, Math.PI / 2, 16).hcyl(dw / 2 + 0.85, 1.75, zf + 0.1, 0.1, 0.05, WOODD, Math.PI / 2, 8);   // 톱날 간판
+    b.box(-ow - 0.05, -0.04, od - 1.0, 0.45, 0.08, 1.2, hex('#d9b77c'));   // 톱밥
+  } else if (kind === 'workshop') {
+    // 톱니바퀴 간판 + 모루
+    b.hcyl(-dw / 2 - 0.85, 1.75, zf + 0.06, 0.32, 0.08, BRASS, Math.PI / 2, 8);   // 톱니바퀴 간판 (벽에)
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; b.box(-dw / 2 - 0.85 + Math.cos(a) * 0.36, 1.71 + Math.sin(a) * 0.36, zf + 0.06, 0.12, 0.12, 0.08, BRASS); }
+    b.cyl(dw / 2 + 0.75, -0.04, zf + 0.14, 0.15, 0.5, WOODD, 10).box(dw / 2 + 0.75, 0.46, zf + 0.14, 0.4, 0.1, 0.2, IRON);
+  } else if (kind === 'warehouse') {
+    // 문 위 도르래 들보, 앞에 궤짝
+    b.box(0, top - 0.5, zf + 0.12, 0.18, 0.18, 0.28, TIMBER).box(0, top - 1.0, zf + 0.2, 0.03, 0.5, 0.03, IRON);
+    b.box(0, top - 1.25, zf + 0.18, 0.3, 0.25, 0.24, WOOD);
+    for (let i = 0; i < 3; i++) b.box(dw / 2 + 0.55 + (i % 2) * 0.4, -0.04 + Math.floor(i / 2) * 0.32, zf + 0.11, 0.32, 0.32, 0.26, i % 2 ? WOOD : WOODL, 0.1 * i);
+    b.box(-dw / 2 - 0.6, -0.04, zf + 0.11, 0.34, 0.34, 0.26, WOODL, 0.1);
+  } else if (kind === 'barracks') {
+    // 깃대와 나라 깃발, 정면 방패 두 개, 과녁
+    b.cyl(-ow - 0.12, -0.04, zf - 0.12, 0.06, top + rh + 1.4, IRON, 6).sphere(-ow - 0.12, top + rh + 1.4, zf - 0.12, 0.09, BRASS);
+    b.P(7).box(-ow - 0.12 + 0.65, top + rh + 0.75, zf - 0.12, 1.2, 0.7, 0.03, TEAM).P(0);
+    for (const sd of [-1, 1]) b.box(sd * (dw / 2 + 0.75), 1.5, zf + 0.06, 0.6, 0.75, 0.06, TEAM).sphere(sd * (dw / 2 + 0.75), 1.85, zf + 0.12, 0.08, BRASS);
+    b.hcyl(ow + 0.06, 1.3, 0, 0.42, 0.08, CREAM, 0, 14).hcyl(ow + 0.11, 1.3, 0, 0.28, 0.04, RED, 0, 12).hcyl(ow + 0.14, 1.3, 0, 0.11, 0.04, CREAM, 0, 10);   // 과녁 (벽에)
+  }
 }

@@ -53,11 +53,25 @@ export function fixedOf(kind, x) {
     { k: 'shopshelf', x: 0, z: -R.D / 2 + 0.25, w: Math.min(6, R.W - 0.6), d: 0.45 },
   ];
   if (kind === 'capital') return [{ k: 'throne', x: 0, z: -R.D / 2 + 1.0, w: 2.4, d: 1.4 }];
+  // 작업 건물: 안쪽 벽에 붙여 놓는다 (작은 방이면 줄여서)
+  const back = (w, d) => -R.D / 2 + 0.15 + d / 2;
+  if (kind === 'sawmill') return [{ k: 'sawbench', x: 0, z: back(3.6, 1.5), w: Math.min(3.6, R.W - 0.3), d: 1.5 }];
+  if (kind === 'smelter') return [{ k: 'furnace', x: 0, z: back(2.8, 2.0), w: 2.8, d: 2.0 }];
+  if (kind === 'workshop') return [{ k: 'anvil', x: 0, z: back(2.6, 1.3), w: 2.6, d: 1.3 }];
+  if (kind === 'warehouse') return [{ k: 'crates', x: 0, z: back(0, 1.2), w: Math.min(5.6, R.W - 0.4), d: 1.2 }];
+  if (kind === 'barracks') return [{ k: 'rack', x: 0, z: back(0, 0.7), w: Math.min(3.2, R.W - 0.6), d: 0.7 }];
   if (kind === 'tavern') return [
     { k: 'bar', x: 0, z: -R.D / 2 + 1.95, w: Math.min(7.4, R.W - 1.2), d: 1.0 },
     { k: 'backbar', x: 0, z: -R.D / 2 + 0.4, w: Math.min(7, R.W - 0.6), d: 0.75 },
   ];
   return [];
+}
+// 작업대 앞 서는 자리 (작업 건물만)
+export function workSpotOf(kind, x) {
+  if (!(x && x.sz)) return INTERIOR.workSpot[kind] || null;
+  const fx = fixedOf(kind, x)[0];
+  if (!fx || !['sawmill', 'smelter', 'workshop'].includes(kind)) return null;
+  return [fx.x, fx.z + fx.d / 2 + 0.55];
 }
 export function clerkSpotOf(kind, x) {
   if (!(x && x.sz)) return INTERIOR.clerkSpot[kind] || null;

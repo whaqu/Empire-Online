@@ -56,7 +56,7 @@ export const freeBuild = {
     if (slots.some((s) => pc.b[s])) return '고른 칸에 이미 건물이 있어요.';
     if (!this.fbNear(p, m.i, m.s, now)) return '지을 곳 가까이 가야 해요.';
     const base = { k: 'custom', lv: 1, done: 0, ...(r.own ? { own: r.own } : {}) };
-    for (const s of slots) pc.b[s] = s === m.s ? { ...base, cb: { sz: String(m.size), v: [] } } : { ...base, ref: m.s };
+    for (const s of slots) pc.b[s] = s === m.s ? { ...base, by: p.id, bn: p.name, cb: { sz: String(m.size), v: [] } } : { ...base, ref: m.s };
     this.mark('pc:' + m.i);
     this.sendParcel(m.i);
     this.addXp(p, 10);

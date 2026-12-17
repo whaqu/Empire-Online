@@ -11,6 +11,8 @@ import { S, now, myNation, nodeAmount } from './state.js';
 import { groundH } from './terrain.js';
 import { natMarketHtml, natLandHtml, natAction } from './natmarket-ui.js';
 import { fbSizesFor } from './fbedit.js';
+import { stallPanel, stallClick, builderLine, canStallHere } from './stall-ui.js';
+import { isWalkin, walkinGeo } from '../shared/interior.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -294,6 +296,8 @@ export class UI {
       if (d < bd) { bd = d; want = { type: 'node', id: n.id }; }
     }
     const i = parcelIndex(p.x, p.y);
+    // 건물 앞(벽에서 1칸 안)에 서 있으면 그 건물 카드
+    if (!want) { const nb = this.nearBuilding(); if (nb && nb.d < 1.0) want = { type: 'parcel', i: nb.i, slot: nb.s }; }
     if (!want && Math.hypot(p.x - CENTER.x, p.y - CENTER.y) < TOWN_R) want = { type: 'town' };
     if (!want) {
       const f = S.forts.find((x) => x.parcel === i);
@@ -379,7 +383,7 @@ export class UI {
     const costs = [...tmp.querySelectorAll('.cost')];
     costs.forEach((c) => c.remove());
     if (!btns.length) return tmp.innerHTML;
-    const ORDER = ['stop', 'rentok', 'gather', 'rentreq', 'enter', 'fbedit', 'buyland', 'join', 'natbuyland', 'open:build', 'open:found', 'rent', 'open:bag', 'open:auction', 'upgrade', 'open:nation'];
+    const ORDER = ['stop', 'rentok', 'gather', 'rentreq', 'enter', 'stall', 'fbedit', 'buyland', 'join', 'natbuyland', 'open:build', 'open:found', 'rent', 'open:bag', 'open:auction', 'upgrade', 'open:nation'];
     const key = (b) => (b.dataset.a === 'open' ? 'open:' + b.dataset.p : b.dataset.a);
     const rank = (b) => { const i = ORDER.indexOf(key(b)); return b.classList.contains('danger') ? 999 : i < 0 ? 100 : i; };
     const sorted = btns.slice().sort((a, b) => rank(a) - rank(b));
@@ -454,6 +458,13 @@ export class UI {
       const def = BUILDINGS[b.k];
       const building = b.done > now();
       body += `<div class="desc"><b>${def.name}</b> Lv ${b.lv} ${building ? `· 짓는 중 ${fmtSec((b.done - now()) / 1000)}` : ''} ${this.buildingDesc(b)}</div>`;
+      const bl = builderLine(v, b);
+      if (bl) body += `<div class="desc">${bl}</div>`;
+      if (!building && b.k !== 'wall') {
+        const sl = b.sl || [];
+        if (sl.length) body += `<div class="desc">🛒 ${sl.slice(0, 3).map((x) => `${RES[x.r].name} ${x.n}개 ${x.pr}골드`).join(' · ')}${sl.length > 3 ? ` 외 ${sl.length - 3}` : ''}</div>`;
+        if (sl.length || canStallHere(v, b)) body += `<div class="row"><button class="btn ${sl.length ? 'primary' : ''}" data-a="stall">🛒 가게${sl.length ? ` (${sl.length})` : ' 열기'}</button></div>`;
+      }
       if ((isOurs || (isMine && def.personal)) && !building && b.lv < def.maxLevel) {
         const cost = levelCost(b.k, b.lv);
         const src = b.own ? me.bag : (S.nx ? S.nx.stock : {});
@@ -486,7 +497,7 @@ export class UI {
         const fbOk = !n || n.emp === S.you || (n.fbok || []).includes(S.you);
         const canEdit = head && fbOk && (head.own ? head.own === S.you : isOurs && !v.h);
         body += `<div class="row">${canEdit ? '<button class="btn primary" data-a="fbedit">🧱 고쳐 짓기</button><button class="btn small danger" data-a="demolish">철거 (재료 돌려받기)</button>' : ''}</div>`;
-      } else if (!building && b.k !== 'wall') body += `<div class="row"><button class="btn primary" data-a="enter">🚪 들어가기</button>${def.walkin && b.x && b.x.sz ? '<small class="desc" style="align-self:center">문으로 걸어 들어가도 돼요</small>' : ''}</div>`;
+      } else if (!building && b.k !== 'wall' && !(this.doorAt && this.doorAt.i === sel.i && this.doorAt.s === (b === v.b[sel.slot] ? sel.slot : v.b[sel.slot].ref))) body += `<div class="row"><button class="btn primary" data-a="enter">🚪 들어가기</button></div>`;   // 문 앞이면 큰 「들어가기」 버튼이 따로 있음
       if (b.k === 'capital' && owner) body += `<div class="row"><button class="btn" data-a="open" data-p="nation">나라 보기</button></div>`;
       if ((b.k === 'capital' || b.k === 'warehouse') && isOurs) body += `<div class="row"><button class="btn primary" data-a="open" data-p="bag">${this.nearDepot() ? '국고에 기부하기' : '기부하려면 더 가까이 가세요'}</button></div>`;
     } else if (isMine || isOurs) {
@@ -526,7 +537,7 @@ export class UI {
     if (d.recipe) return `${Object.entries(d.recipe.in).map(([r, v]) => RES[r].name + v).join('+')} → ${Object.entries(d.recipe.out).map(([r, v]) => RES[r].name + v).join('')} (${d.recipe.cycle}초)`;
     return {
       house: `나라 인원 +${d.members}`, warehouse: `국고 +${d.storage}, 약탈 ${Math.round(d.protect * 100)}% 보호`, barracks: '군대 훈련',
-      shop: '들어가서 손님 응대·구경', tavern: '들어가서 점원·손님 역할',
+      shop: '점원·손님 놀이, 진열 판매', tavern: '점원·손님 역할',
       tower: `방어 공격 ${d.defense}/턴`, wall: `수비군 체력 +${Math.round(d.hpBonus * 100)}%`,
     }[k] || '';
   }
@@ -576,6 +587,7 @@ export class UI {
     if (!sel || sel.type !== 'parcel') return;
     if (a.startsWith('nat') && natAction(this, a, b.dataset, sel)) return;
     if (a === 'enter') { this.send({ t: 'enter', i: sel.i, s: sel.slot }); return; }
+    if (a === 'stall') { this.open('stall', `${sel.i}:${sel.slot}`); return; }
     if (a === 'fbedit') { this.fb.open(sel.i, sel.slot); return; }
     const hs = (() => { const v0 = S.parcels.get(sel.i), b0 = v0 && v0.b[sel.slot]; return b0 && b0.k === 'part' ? b0.ref : sel.slot; })();
     if (a === 'rent') { this.send({ t: 'rent', i: sel.i, s: hs }); return; }
@@ -623,7 +635,7 @@ export class UI {
     if (!this.panel || !S.me) return;
     const body = $('sheet-body');
     if (!force && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, online: this.pOnline, sell: this.pSell, auction: this.pAuction, trade: this.pTrade, battle: this.pBattle, map: this.pMap }[this.panel];
+    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, online: this.pOnline, sell: this.pSell, auction: this.pAuction, trade: this.pTrade, battle: this.pBattle, map: this.pMap, stall: this.pStall }[this.panel];
     if (!fn) return;
     const [title, html] = fn.call(this);
     $('sheet-title').textContent = title;
@@ -637,6 +649,7 @@ export class UI {
     }
   }
 
+  pStall() { return stallPanel(this.panelArg, this.stall || (this.stall = {})); }
   pBuild() {
     const sel = this.sel, me = S.me, n = myNation();
     if (!sel || sel.type !== 'parcel' || sel.slot == null) return ['건물 짓기', '<p class="desc">내 땅의 빈 칸을 먼저 눌러 주세요.</p>'];
@@ -988,6 +1001,7 @@ export class UI {
 
   onSheetClick(e) {
     const b = e.target.closest('[data-s]');
+    if (b && b.dataset.s.startsWith('stall') && stallClick(this, b)) return;
     if (!b) {
       if (e.target.id === 'bigmap') {
         const r = e.target.getBoundingClientRect(), M = e.target.width;
@@ -1181,7 +1195,41 @@ export class UI {
       put('f' + f.id, cc.x, groundH(cc.x, cc.y) + 3.4, cc.y, `도적 요새 Lv${f.level}`, 'blbl');
     }
     put('town', CENTER.x, 5.5, CENTER.y - 9, '중앙 마을 · 시장', 'blbl');
+    // 내가 가까이 서 있는 건물: 이름·지은 사람·가게
+    const cardOpen = document.getElementById('ctx').classList.contains('drawer-out');   // 카드가 열려 있으면 같은 정보라 이름표는 숨김
+    const nb = this.scene.hideMe || cardOpen ? null : this.nearBuilding();
+    if (nb) put('bld', nb.x, nb.y, nb.z, nb.html, 'blbl bown');
     for (const [k, el] of this.labels) if (!seen.has(k)) { el.remove(); this.labels.delete(k); }
+  }
+
+  // 내 옆 건물 (벽에서 2칸 안). 0.2초마다만 다시 찾는다
+  nearBuilding() {
+    const t = performance.now();
+    if (t - (this.nbT || 0) < 200 && this.nbV !== undefined && this.nbVer === S.parcelVer) return this.nbV;
+    this.nbT = t; this.nbVer = S.parcelVer;
+    const me = this.meP();
+    if (!me || me.sx === undefined || S.inside) return (this.nbV = null);
+    const x = me.sx, y = me.sy, i0 = parcelIndex(x, y);
+    let best = null, bd = 2.2;
+    for (const i of [i0, i0 - 1, i0 + 1, i0 - PARCELS_PER_ROW, i0 + PARCELS_PER_ROW]) {
+      const v = S.parcels.get(i);
+      if (!v) continue;
+      v.b.forEach((b, s) => {
+        if (!b || b.k === 'part' || (b.k === 'custom' && !b.cb)) return;
+        let c, hw, hd, top;
+        if (isWalkin(b)) { const g = walkinGeo(i, s, b); c = { x: g.cx, y: g.cy }; hw = g.hw; hd = g.hd; top = ((b.x.fl || 1) * 3.2 + 2.2) * g.K; }
+        else { c = slotCenter(i, s); hw = hd = 1.8; top = 3.4; }
+        const d = Math.max(Math.abs(x - c.x) - hw, Math.abs(y - c.y) - hd, 0);
+        if (d < bd) { bd = d; best = { i, s, b, v, c, top, d }; }
+      });
+    }
+    if (!best) return (this.nbV = null);
+    const { b, v, c, top } = best, def = BUILDINGS[b.k];
+    const done = b.done <= now();
+    const sl = b.sl || [];
+    const line = builderLine(v, b);
+    const html = `<b>${def.name}</b>${b.k === 'custom' ? '' : ` Lv${b.lv}`}${done ? '' : ' · 짓는 중'}${line ? `<br><small>${line}</small>` : ''}${sl.length ? `<br><small>🛒 ${sl.length}가지 판매 중</small>` : ''}`;
+    return (this.nbV = { x: c.x, y: groundH(c.x, c.y) + top, z: c.y, html, i: best.i, s: best.s, d: best.d });
   }
 
   // ---------- 상단 표시 ----------

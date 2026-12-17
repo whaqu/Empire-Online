@@ -341,7 +341,27 @@ body.touch #doorbtn { bottom: calc(40px + var(--safe-b)); }
 }
 
 /* 1인칭 토글 */
-#eyebtn { position: fixed; z-index: 21; right: 12px; bottom: calc(130px + var(--safe-b)); width: 44px; height: 44px; padding: 0; font-size: 20px; border-radius: 50%; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+/* 위치는 layout.js 가 미니맵 아래로 잡는다 */
+#eyebtn { position: fixed; z-index: 19; right: 12px; top: 130px; width: 40px; height: 40px; padding: 0; font-size: 18px; border-radius: 50%; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 #eyebtn.on { background: #e8b84a; color: #222; }
-body.touch #eyebtn { bottom: calc(190px + var(--safe-b)); }
-body.fbedit #eyebtn { display: none; }
+body.fbedit #eyebtn, body.inside #eyebtn, body.sheet-open #eyebtn, body.sheet-open #doorbtn { display: none !important; }
+
+/* 좁은 세로 휴대폰: 위쪽 표시줄은 두 줄까지, 미니맵은 오른쪽 위에 따로 */
+@media (max-width: 560px) {
+  #hud { flex-wrap: wrap; right: calc(8px + 64px + 8px); row-gap: 4px; }
+  #hud #mini, body.touch #hud #mini { position: fixed; top: calc(8px + var(--safe-t)); right: 8px; width: 64px; height: 64px; }
+  #prank { display: none; }
+  #hud .pill.me b { max-width: 26vw; overflow: hidden; text-overflow: ellipsis; }
+}
+/* 가게 */
+.stall .item { flex-wrap: wrap; }
+.stall .buyset { display: flex; gap: 4px; }
+.stallpick { margin: 6px 0; }
+.stallpick .pal { display: flex; align-items: center; gap: 4px; }
+.stallform { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.stallform label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
+.stallform label input { width: 92px; padding: 7px 8px; }
+.row.seg { gap: 4px; }
+/* 건물 이름표 (가까이 선 건물) */
+.blbl.bown { padding: 4px 9px; border-radius: 10px; font-size: 12px; line-height: 1.35; text-align: center; background: rgba(20, 17, 14, 0.78); border: 1px solid rgba(255,255,255,.14); }
+.blbl.bown small { color: #e8dcc4; font-size: 11px; }

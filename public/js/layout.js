@@ -1,0 +1,60 @@
+// 화면 배치 정리: 실제 크기를 재서 버튼끼리 겹치지 않게 놓는다 (CSS만으로는 기기마다 겹침).
+// - 퀘스트 카드는 위쪽 표시줄 바로 아래
+// - 1인칭(👁) 버튼은 미니맵 바로 아래 (미니맵이 없으면 표시줄 아래 오른쪽)
+// - 시트(패널)가 열려 있으면 문 버튼·👁 버튼은 숨김
+// - 문 버튼이 아래 메뉴·조이스틱과 겹치면 그 위로 올림
+const $ = (id) => document.getElementById(id);
+const vis = (el) => el && !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
+const hit = (a, b, pad = 4) => a.left < b.right + pad && b.left < a.right + pad && a.top < b.bottom + pad && b.top < a.bottom + pad;
+
+let last = '';
+export function layoutUI() {
+  const body = document.body, hud = $('hud'), mini = $('mini'), quest = $('quest'), eye = $('eyebtn'), door = $('doorbtn');
+  body.classList.toggle('sheet-open', vis($('sheet')));
+  if (!hud) return;
+  // 위쪽 표시줄 높이 (미니맵 제외) → 퀘스트 카드 위치
+  let hb = 0;
+  for (const el of hud.children) if (el !== mini && vis(el)) hb = Math.max(hb, el.getBoundingClientRect().bottom);
+  const qTop = Math.round(hb + 6);
+  if (quest && quest.style.top !== qTop + 'px') quest.style.top = qTop + 'px';
+  // 실내 위쪽 바: 표시줄과 겹치면 그 아래로
+  const itop = $('itop');
+  if (vis(itop)) {
+    itop.style.top = '';
+    const r = itop.getBoundingClientRect();
+    for (const el of hud.children) if (el !== mini && vis(el) && hit(r, el.getBoundingClientRect(), 2)) { itop.style.top = Math.round(hb + 6) + 'px'; break; }
+  }
+  // 👁 버튼: 미니맵 아래
+  if (eye) {
+    const m = vis(mini) ? mini.getBoundingClientRect() : null;
+    const top = Math.round(m ? m.bottom + 8 : hb + 8), right = Math.round(m ? innerWidth - m.right + (m.width - 40) / 2 : 10);
+    const key = top + ',' + right;
+    if (key !== last) { last = key; eye.style.top = top + 'px'; eye.style.right = right + 'px'; eye.style.bottom = 'auto'; }
+  }
+  // 문 버튼: 아래 메뉴·조이스틱·실내 버튼과 겹치면 위로
+  if (door && vis(door)) {
+    door.style.bottom = '';
+    let r = door.getBoundingClientRect();
+    for (const id of ['dock', 'joy', 'iact']) {
+      const o = $(id);
+      if (!vis(o)) continue;
+      const q = o.getBoundingClientRect();
+      if (hit(r, q)) { door.style.bottom = Math.round(innerHeight - q.top + 10) + 'px'; r = door.getBoundingClientRect(); }
+    }
+  }
+}
+
+// 개발용: 보이는 UI 요소끼리 겹치는 곳 (검사 스크립트에서 부른다)
+export function overlaps() {
+  const ids = ['quest', 'ctxtab', 'ctx', 'dock', 'joy', 'doorbtn', 'eyebtn', 'itop', 'iact', 'mini', 'tip', 'treaspill', 'bagpill', 'slowpill'];
+  const els = ids.map((id) => [id, $(id)]).filter(([, el]) => vis(el));
+  for (const p of document.querySelectorAll('#hud > .pill')) if (vis(p) && !p.id) els.push(['pill:' + p.textContent.trim().slice(0, 6), p]);
+  const out = [];
+  for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+    const a = els[i][1].getBoundingClientRect(), b = els[j][1].getBoundingClientRect();
+    if (hit(a, b, -1)) out.push(els[i][0] + '×' + els[j][0]);
+  }
+  // 화면 밖으로 나간 것
+  for (const [id, el] of els) { const r = el.getBoundingClientRect(); if (r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || r.left < -1 || r.top < -1) out.push(id + ' 화면밖'); }
+  return out;
+}
