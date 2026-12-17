@@ -53,6 +53,15 @@ export const LAND = {
   maxPerPlayer: 6,    // 무소속 개인 최대 필지
   maxPerNationBase: 12,
   maxPerNationPerMember: 6,
+  quickSellRate: 0.4,   // 바로 팔기: 시세(땅값)의 이 비율을 즉시 받음
+  auction: {
+    minStart: 10,                       // 시작가 최소 골드
+    durationsMin: [10, 60, 360, 1440],  // 고를 수 있는 경매 시간 (분)
+    feeRate: 0.05,                      // 낙찰 수수료(골드 소각)
+    stepMin: 5, stepRate: 0.05,         // 최소 입찰 인상폭
+    snipeSec: 30,                       // 마지막 30초 안에 입찰하면 30초 연장
+    maxPerSeller: 3,                    // 동시에 올릴 수 있는 경매 수
+  },
 };
 
 export const NATION = {

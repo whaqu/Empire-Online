@@ -377,3 +377,51 @@ test('중앙 마을은 나라가 없어도 순간이동할 수 있다', () => {
   assert.ok(Math.hypot(a.conn.att.mv.tx - W.CENTER.x, a.conn.att.mv.ty - W.CENTER.y) <= 5);
   assert.equal(a.conn.errs().length, 0);
 });
+
+test('땅 팔기: 바로 팔기(40%)와 경매(입찰 보관·반환·낙찰·수수료)', () => {
+  const { clock, game, join } = setup();
+  const a = join('판매자'), b = join('입찰갑'), c = join('입찰을');
+  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  const pj = findParcel((i) => W.parcelInfo(i).buyable, pi + 1);
+  for (const q of [a, b, c]) q.p.gold = 1000;
+  game.parcels.set(pi, { o: 'p:' + a.p.id, b: [null, null, null, null] });
+  game.parcels.set(pj, { o: 'p:' + a.p.id, b: [{ k: 'house', lv: 1, done: 0, own: a.p.id }, null, null, null] });
+  // 바로 팔기: 건물이 있으면 확인 필요
+  a.send({ t: 'sellland', i: pj });
+  assert.ok(a.conn.errs().some((m) => m.includes('확인')));
+  const before = a.p.gold;
+  a.send({ t: 'sellland', i: pi });
+  assert.equal(a.p.gold - before, Math.floor(W.parcelInfo(pi).price * 0.4));
+  assert.ok(!game.parcels.has(pi));
+  // 경매
+  a.send({ t: 'auction', i: pj, start: 100, min: 10 });
+  assert.ok(game.parcels.get(pj).au);
+  assert.ok(Number.isFinite(game.nextWake()));
+  b.send({ t: 'build', i: pj, s: 1, k: 'house' });
+  a.send({ t: 'bid', i: pj, amt: 200 });
+  assert.ok(a.conn.errs().some((m) => m.includes('내가 올린')));
+  b.send({ t: 'bid', i: pj, amt: 50 });
+  assert.ok(b.conn.errs().some((m) => m.includes('최소 100')));
+  b.send({ t: 'bid', i: pj, amt: 100 });
+  assert.equal(b.p.gold, 900);
+  c.send({ t: 'bid', i: pj, amt: 200 });
+  assert.equal(b.p.gold, 1000, '밀린 입찰자는 돌려받음');
+  assert.equal(c.p.gold, 800);
+  c.send({ t: 'bid', i: pj, amt: 205 });
+  assert.ok(c.conn.errs().some((m) => m.includes('최소')), '최소 인상폭');
+  const sellerBefore = a.p.gold;
+  clock.advance(11 * 60 * 1000);
+  game.processDue(clock.now);
+  const pc = game.parcels.get(pj);
+  assert.equal(pc.o, 'p:' + c.p.id);
+  assert.ok(!pc.au);
+  assert.equal(a.p.gold - sellerBefore, 190, '수수료 5% 제외');
+  assert.equal(pc.b[0].own, c.p.id);
+  // 입찰 없으면 판매자에게 그대로
+  game.parcels.set(pi, { o: 'p:' + a.p.id, b: [null, null, null, null] });
+  a.send({ t: 'auction', i: pi, start: 50, min: 10 });
+  clock.advance(11 * 60 * 1000);
+  game.processDue(clock.now);
+  assert.equal(game.parcels.get(pi).o, 'p:' + a.p.id);
+  assert.ok(!game.parcels.get(pi).au);
+});

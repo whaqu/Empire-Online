@@ -1,6 +1,6 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
 import {
-  WORLD, PLAYER, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
+  WORLD, PLAYER, LAND, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
 import {
@@ -16,6 +16,7 @@ const bagCount = (bag) => RES_KEYS.reduce((s, k) => s + (bag[k] || 0), 0);
 const rankOf = (fame) => { let r = 0; NATION.ranks.forEach((x, i) => { if (fame >= x.min) r = i; }); return r; };
 const resChip = (k, n) => `<span class="res"><i class="ri ri-${k}"></i>${k === 'gold' ? '골드' : RES[k].name} ${n}</span>`;
 const lvMult = (lv) => 1 + 0.6 * ((lv || 1) - 1);
+const fmtLong = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}시간 ${Math.floor((s % 3600) / 60)}분` : s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${Math.max(0, Math.round(s))}초`);
 const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${Math.max(0, Math.round(s))}초`);
 function levelCost(kind, lv) {
   if (kind === 'capital') return { stone: 150 * lv, plank: 60 * lv, iron: 20 * lv };
@@ -43,12 +44,18 @@ export class UI {
     $('ctx').addEventListener('keydown', (e) => e.stopPropagation());
     $('mini').addEventListener('click', () => this.open('map'));
     $('quest').addEventListener('click', () => { const q = this.scene.questTarget; if (q) this.cam.panTo(q.x, q.y); sfx.click(); });
+    setInterval(() => this.tickCd(), 500);
     this.shownGot = 0;
     this.gEv = [];
     this.goldShown = null;
     this.qTargetAt = 0;
     scene.onHit = (p, nd) => this.onHit(p, nd);
     scene.onFall = (nd) => { const me = this.myPos(); if (Math.hypot(me.x - nd.x, me.y - nd.y) < 12) { sfx.fall(); const sc = this.screenOf(nd.x, 2, nd.y); floatAt(sc.x, sc.y, '쿵!', 'big'); } };
+  }
+
+  // 카운트다운: 글자만 바꿔서 창을 다시 그리지 않는다 (버튼 누르는 중에 사라지는 것 방지)
+  tickCd() {
+    for (const el of document.querySelectorAll('.cd')) el.textContent = fmtLong((+el.dataset.end - now()) / 1000);
   }
 
   screenOf(x, y, z) { const c = this.cam.canvasSize; return this.cam.project(x, y, z, c.w, c.h); }
@@ -107,7 +114,8 @@ export class UI {
     }
     $('marketbtn').classList.toggle('hidden', !this.atMarket());
     $('donatebtn').classList.toggle('hidden', !this.nearDepot());   // 궁전·창고 곁에 서면 기부 버튼이 나타난다
-    if (this.sel && !this.pending) {
+    this.autoHere();
+    if (this.sel && !this.pending && !this.sel.auto) {
       let sx = null, sy = null;
       if (this.sel.type === 'parcel') ({ x: sx, y: sy } = parcelCenter(this.sel.i));
       else if (this.sel.type === 'town') { sx = CENTER.x; sy = CENTER.y; }
@@ -289,6 +297,25 @@ export class UI {
     this.pending = { x: nd.x, y: nd.y, range: PLAYER.gatherRange, fn: () => this.send({ t: 'gather', node: id }), t: performance.now() };
   }
 
+  // 내가 서 있는 땅의 배너: 클릭하지 않아도 자동으로 보여준다. 직접 고른 게 있으면 그쪽이 우선.
+  autoHere() {
+    if (!S.me || !S.you) return;
+    if (this.sel && !this.sel.auto) return;
+    const tn = performance.now();
+    if (tn - (this.hereT || 0) < 300) return;
+    this.hereT = tn;
+    const p = this.myPos();
+    if (p.x < 0 || p.y < 0 || p.x >= WORLD.size || p.y >= WORLD.size) return;
+    const i = parcelIndex(p.x, p.y);
+    if (this.hereDismiss === i) return;
+    if (this.sel && this.sel.auto && this.sel.i === i) { this.renderCtx(); return; }
+    this.hereDismiss = null;
+    this.sel = { type: 'parcel', i, slot: null, auto: true };
+    this.scene.selected = null;
+    this.lastCtx = '';
+    this.renderCtx();
+  }
+
   // ---------- 하단 카드 ----------
   renderCtx() {
     const el = $('ctx');
@@ -308,6 +335,7 @@ export class UI {
     if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     this.lastCtx = html;
     el.innerHTML = html;
+    this.tickCd();
     el.classList.toggle('hidden', !html);
   }
 
@@ -359,7 +387,11 @@ export class UI {
     const isOurs = n && v.o === 'n:' + n.id;
     const owner = v.o.startsWith('n:') ? S.nations.get(v.o.slice(2)) : null;
     const ownerName = owner ? `「${esc(owner.name)}」 땅` : isMine ? '내 땅' : '개인 땅';
-    let head = `<h3>${ownerName}</h3>`;
+    let head = `<h3>${ownerName}${v.au ? ' <span class="tag">경매 중</span>' : ''}</h3>`;
+    if (v.au) {
+      const cur = v.au.by ? `현재가 ${v.au.bid}골드 (${esc(v.au.bn || '?')})` : `시작가 ${v.au.st}골드`;
+      head += `<div class="desc">${cur} · 남은 시간 <span class="cd" data-end="${v.au.end}"></span></div><div class="row"><button class="btn primary" data-a="open" data-p="auction">${v.au.s === S.you ? '경매 현황' : '입찰하기'}</button></div>`;
+    }
     const b = sel.slot != null ? v.b[sel.slot] : null;
     let body = '';
     if (b) {
@@ -385,6 +417,8 @@ export class UI {
         <button class="btn" data-a="open" data-p="nation" data-n="${owner.id}">나라 정보</button></div>`;
     }
     if (isMine && !me.n && b) body += `<div class="row"><button class="btn primary" data-a="open" data-p="found">건국하기</button></div>`;
+    const isEmpLand = n && v.o === 'n:' + n.id && n.emp === S.you;
+    if ((isMine || isEmpLand) && !v.au && !v.b.some((x) => x && x.k === 'capital')) body += `<div class="row"><button class="btn small" data-a="open" data-p="sell" data-n="${sel.i}">땅 팔기</button></div>`;
     return head + body;
   }
 
@@ -448,7 +482,7 @@ export class UI {
     if (!b) return;
     const a = b.dataset.a, sel = this.sel;
     if (a === 'stop') { this.send({ t: 'stop' }); return; }
-    if (a === 'close') { this.select(null); return; }
+    if (a === 'close') { const p = this.myPos(); this.hereDismiss = parcelIndex(p.x, p.y); this.select(null); return; }
     if (a === 'gather') { this.doGather(+b.dataset.id); return; }
     if (a === 'open') { this.open(b.dataset.p, b.dataset.n); return; }
     if (a === 'attackform') { this.open('army', null, { fort: b.dataset.fort }); return; }
@@ -490,7 +524,7 @@ export class UI {
     if (!this.panel || !S.me) return;
     const body = $('sheet-body');
     if (!force && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, online: this.pOnline, battle: this.pBattle, map: this.pMap }[this.panel];
+    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, online: this.pOnline, sell: this.pSell, auction: this.pAuction, battle: this.pBattle, map: this.pMap }[this.panel];
     if (!fn) return;
     const [title, html] = fn.call(this);
     $('sheet-title').textContent = title;
@@ -499,6 +533,7 @@ export class UI {
       body.innerHTML = html;
       body.scrollTop = keep;
       this.lastPanel = html;
+      this.tickCd();
       if (this.panel === 'chat') { const log = body.querySelector('.chatlog'); if (log) log.scrollTop = 1e9; if (force) setTimeout(() => $('chatin')?.focus(), 50); }
     }
   }
@@ -528,6 +563,50 @@ export class UI {
       <div style="display:flex;gap:6px;margin-top:10px"><input id="nname" maxlength="${NATION.nameMax}" placeholder="나라 이름">
       <button class="btn primary" data-s="found" ${okAll ? '' : 'disabled'}>건국</button></div>
       ${okAll ? '' : '<p class="desc">돌·석탄은 회색 바위지대 광맥에서 캐요.</p>'}`];
+  }
+
+  pSell() {
+    const i = Number(this.panelArg);
+    const v = S.parcels.get(i);
+    if (!v) return ['땅 팔기', '<p class="desc">이 땅은 이미 팔렸어요.</p>'];
+    if (v.au) return ['땅 팔기', '<p class="desc">이미 경매 중이에요.</p>'];
+    const price = parcelInfo(i).price, quick = Math.floor(price * LAND.quickSellRate);
+    const hasB = v.b.some((x) => x);
+    const A = LAND.auction;
+    const durs = A.durationsMin.map((m, k) => `<option value="${m}" ${k === 1 ? 'selected' : ''}>${m >= 60 ? m / 60 + '시간' : m + '분'}</option>`).join('');
+    return ['땅 팔기', `<p class="desc">${v.o.startsWith('n:') ? '나라 땅이에요. 받은 골드는 국고로 들어가요.' : '내 땅이에요.'} 이 땅의 시세는 <b>${price}골드</b>예요.</p>
+      ${hasB ? '<p class="desc" style="color:#f0a070">건물이 있어요. 바로 팔면 건물이 사라지고, 경매로 팔면 집(개인 건물)만 낙찰자에게 넘어가요.</p>' : ''}
+      <h4>바로 팔기</h4>
+      <p class="desc">시세의 ${Math.round(LAND.quickSellRate * 100)}%인 <b>${quick}골드</b>를 바로 받아요. 가장 빠르지만 싸요.</p>
+      <div class="row"><button class="btn danger" data-s="sellquick" data-i="${i}" data-b="${hasB ? 1 : 0}">${quick}골드에 바로 팔기</button></div>
+      <h4>경매에 올리기</h4>
+      <p class="desc">입찰이 없으면 땅은 그대로 내 것이에요. 낙찰되면 수수료 ${Math.round(A.feeRate * 100)}%를 뺀 금액을 받아요. 입찰이 없고 입찰자가 없을 때만 취소할 수 있어요.</p>
+      <div style="display:flex;gap:6px;align-items:center"><input id="aucstart" type="number" min="${A.minStart}" value="${price}" style="width:110px"><span class="desc">골드부터</span>
+      <select id="aucdur">${durs}</select></div>
+      <div class="row" style="margin-top:8px"><button class="btn primary" data-s="sellauc" data-i="${i}">경매에 올리기</button></div>`];
+  }
+
+  pAuction() {
+    const A = LAND.auction;
+    const list = [];
+    for (const [i, v] of S.parcels) if (v.au) list.push([i, v]);
+    list.sort((a, b) => a[1].au.end - b[1].au.end);
+    let h = '';
+    if (!list.length) h = '<p class="desc">지금 경매 중인 땅이 없어요. 내 땅을 누르고 「땅 팔기」로 올릴 수 있어요.</p>';
+    for (const [i, v] of list) {
+      const au = v.au, c = parcelCenter(i);
+      const need = au.by ? au.bid + Math.max(A.stepMin, Math.ceil(au.bid * A.stepRate)) : au.st;
+      const mine = au.s === S.you, lead = au.by === S.you;
+      const ownerTxt = v.o.startsWith('n:') ? '나라 땅' : '개인 땅';
+      const bs = v.b.filter(Boolean).map((b) => BUILDINGS[b.k].name).join('·');
+      h += `<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="name">${ownerTxt} (${Math.round(c.x)}, ${Math.round(c.y)}) ${bs ? '· ' + bs : ''}</div>
+        <small>${au.by ? `현재가 ${au.bid}골드 (${esc(au.bn || '?')}${lead ? ' · 나' : ''})` : `시작가 ${au.st}골드`} · 남은 <span class="cd" data-end="${au.end}"></span> · 판매 ${esc(au.sn || '?')}</small></div>
+        <button class="btn small" data-s="aucgo" data-i="${i}">보기</button>
+        ${mine ? (au.by ? '' : `<button class="btn small danger" data-s="auccancel" data-i="${i}">취소</button>`)
+          : `<input id="bid-${i}" type="number" min="${need}" value="${need}" style="width:92px"><button class="btn small primary" data-s="bid" data-i="${i}">${lead ? '더 올리기' : '입찰'}</button>`}</div>`;
+    }
+    h += `<p class="desc">입찰금은 입찰하는 순간 맡겨지고, 더 높은 입찰이 들어오면 바로 돌려받아요. 마지막 ${A.snipeSec}초 안의 입찰은 ${A.snipeSec}초 연장돼요.</p>`;
+    return ['땅 경매', h];
   }
 
   pMe() {
@@ -728,7 +807,7 @@ export class UI {
   pMap() {
     const mine = myNation();
     let h = '<canvas id="bigmap" width="720" height="720" style="width:100%;border-radius:12px"></canvas>';
-    h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-s="tptown">중앙 마을로 순간이동</button></div>`;
+    h += `<div class="row" style="margin:8px 0;display:flex;gap:6px;flex-wrap:wrap"><button class="btn primary" data-s="tptown">중앙 마을로 순간이동</button><button class="btn" data-s="openauc">땅 경매 목록</button></div>`;
     h += mine ? `<p class="desc">지도를 누르면 그쪽을 둘러봐요. <b>「${esc(mine.name)}」 땅</b>이나 <b>중앙 마을</b>을 누르면 어디서든 그곳으로 순간이동해요 (${PLAYER.tpCooldownSec}초에 한 번).</p>` : '<p class="desc">지도를 누르면 그쪽을 둘러봐요. <b>중앙 마을</b>은 누구나 순간이동할 수 있고, 나라에 속하면 나라 땅도 가능해요.</p>';
     setTimeout(() => this.drawBigMap(), 0);
     return ['지도', h];
@@ -762,6 +841,16 @@ export class UI {
       case 'buy': this.send({ t: 'buy', res: d.k, n: +d.n }); break;
       case 'donate': this.send({ t: 'donate', res: { [d.k]: +d.n } }); break;
       case 'dgold': this.send({ t: 'donate', res: {}, gold: Math.min(+d.n, me.gold) }); break;
+      case 'sellquick': {
+        const hasB = d.b === '1';
+        if (!confirm(hasB ? '건물이 함께 사라져요. 정말 바로 팔까요?' : '이 땅을 싸게 바로 팔까요?')) break;
+        this.send({ t: 'sellland', i: +d.i, confirm: true }); this.close(); break;
+      }
+      case 'sellauc': this.send({ t: 'auction', i: +d.i, start: +$('aucstart').value, min: +$('aucdur').value }); this.open('auction'); break;
+      case 'bid': this.send({ t: 'bid', i: +d.i, amt: +$('bid-' + d.i).value }); break;
+      case 'auccancel': this.send({ t: 'cancelauc', i: +d.i }); break;
+      case 'aucgo': { const c = parcelCenter(+d.i); this.cam.panTo(c.x, c.y); this.select({ type: 'parcel', i: +d.i, slot: null }); this.close(); break; }
+      case 'openauc': this.open('auction'); break;
       case 'tptown': this.send({ t: 'tp', x: CENTER.x, y: CENTER.y + TOWN_R - 2 }); this.close(); break;
       case 'gotown': this.moveTo(CENTER.x, CENTER.y + TOWN_R - 2); this.close(); break;
       case 'join': this.send({ t: 'join', n: d.n }); break;

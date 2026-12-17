@@ -49,6 +49,7 @@ export class Game {
     this.fails = new Map();     // pid -> { n, until } 로그인 실패 (메모리)
     this.online = new Map();    // pid -> conn
     this.dirty = new Set();
+    this.auctions = new Set();  // 경매 중인 필지 번호
     for (const [key, v] of rows) this.loadRow(key, v);
     for (const f of fortDefs()) if (!this.forts.has(f.id)) this.forts.set(f.id, { down: 0 });
     setBlocker(this.parcels);   // 건물은 통과할 수 없다
@@ -64,7 +65,7 @@ export class Game {
       this.names.set(nameKey(v.name), id);
     }
     else if (kind === 'n') this.nations.set(id, v);
-    else if (kind === 'pc') this.parcels.set(Number(id), v);
+    else if (kind === 'pc') { this.parcels.set(Number(id), v); if (v.au) this.auctions.add(Number(id)); }
     else if (kind === 'nd') this.nodes.set(Number(id), v);
     else if (kind === 'm') this.marches.set(id, v);
     else if (kind === 'f') this.forts.set(id, v);
@@ -220,6 +221,7 @@ export class Game {
     if (p.nation) this.c_leave(p, {}, now);
     for (const [i, v] of this.parcels) {
       if (v.o !== 'p:' + p.id) continue;
+      this.abortAuction(i);
       this.parcels.delete(i);
       this.mark('pc:' + i);
       this.sendParcel(i);
@@ -581,6 +583,133 @@ export class Game {
     this.sendTo(p.id, this.me(p));
   }
 
+  // ---------- 땅 팔기: 바로 팔기 / 경매 ----------
+  // 내가 팔 수 있는 땅인지 (개인 땅, 또는 황제의 나라 땅). 궁전이 있는 땅은 팔 수 없다.
+  sellable(p, i) {
+    const pc = this.parcels.get(i);
+    if (!pc) return { err: '주인 없는 땅이에요.' };
+    if (pc.au) return { err: '이미 경매 중인 땅이에요.' };
+    const n = p.nation && this.nations.get(p.nation);
+    let kind = null;
+    if (pc.o === 'p:' + p.id) kind = 'p';
+    else if (n && pc.o === 'n:' + n.id && n.emperor === p.id) kind = 'n';
+    if (!kind) return { err: '내 땅(또는 황제의 나라 땅)만 팔 수 있어요.' };
+    if (pc.b.some((b) => b && b.k === 'capital')) return { err: '궁전이 있는 땅은 팔 수 없어요.' };
+    return { pc, kind, n };
+  }
+
+  c_sellland(p, m, now) {
+    const i = m.i;
+    if (!Number.isInteger(i)) return;
+    const r = this.sellable(p, i);
+    if (r.err) return r.err;
+    const hasB = r.pc.b.some((b) => b);
+    if (hasB && !m.confirm) return '건물이 함께 사라져요. 한 번 더 확인해 주세요.';
+    const gold = Math.floor(parcelInfo(i).price * LAND.quickSellRate);
+    if (r.kind === 'n') { r.n.gold += gold; this.mark('n:' + r.n.id); this.sendNation(r.n, now); }
+    else { p.gold += gold; this.mark('p:' + p.id); }
+    this.parcels.delete(i);
+    this.mark('pc:' + i);
+    this.sendParcel(i);
+    this.sendTo(p.id, this.me(p));
+    this.toast(p.id, `땅을 바로 팔아 ${gold}골드를 받았어요.`);
+  }
+
+  c_auction(p, m, now) {
+    const i = m.i, A = LAND.auction;
+    if (!Number.isInteger(i)) return;
+    const r = this.sellable(p, i);
+    if (r.err) return r.err;
+    let mine = 0;
+    for (const j of this.auctions) { const q = this.parcels.get(j); if (q && q.au && q.au.s === p.id) mine++; }
+    if (mine >= A.maxPerSeller) return `동시에 ${A.maxPerSeller}개까지 경매에 올릴 수 있어요.`;
+    const start = clampInt(m.start, A.minStart, 1000000);
+    const mins = A.durationsMin.includes(m.min) ? m.min : A.durationsMin[1];
+    r.pc.au = { s: p.id, sn: p.name, sk: r.kind, st: start, bid: 0, by: null, bn: null, end: now + mins * 60000 };
+    this.auctions.add(i);
+    this.mark('pc:' + i);
+    this.sendParcel(i);
+    this.toast(p.id, `경매에 올렸어요. 시작가 ${start}골드, ${mins >= 60 ? mins / 60 + '시간' : mins + '분'}.`);
+  }
+
+  c_cancelauc(p, m) {
+    const pc = this.parcels.get(m.i);
+    if (!pc || !pc.au || pc.au.s !== p.id) return;
+    if (pc.au.by) return '입찰자가 있어서 취소할 수 없어요.';
+    delete pc.au;
+    this.auctions.delete(m.i);
+    this.mark('pc:' + m.i);
+    this.sendParcel(m.i);
+  }
+
+  c_bid(p, m, now) {
+    const i = m.i, A = LAND.auction;
+    const pc = this.parcels.get(i);
+    if (!pc || !pc.au) return '경매 중인 땅이 아니에요.';
+    const au = pc.au;
+    if (now >= au.end) return '경매가 끝났어요.';
+    if (au.s === p.id) return '내가 올린 경매에는 입찰할 수 없어요.';
+    const amt = clampInt(m.amt, 0, 1000000000);
+    const need = au.by ? au.bid + Math.max(A.stepMin, Math.ceil(au.bid * A.stepRate)) : au.st;
+    if (amt < need) return `최소 ${need}골드부터 입찰할 수 있어요.`;
+    const extra = au.by === p.id ? amt - au.bid : amt;
+    if (p.gold < extra) return '골드가 부족해요.';
+    let own = this.ownedBy('p:' + p.id).length;
+    for (const j of this.auctions) { const q = this.parcels.get(j); if (q && q.au && q.au.by === p.id && j !== i) own++; }
+    if (au.by !== p.id && own >= LAND.maxPerPlayer) return `개인 땅은 최대 ${LAND.maxPerPlayer}필지까지예요.`;
+    if (au.by && au.by !== p.id) {
+      const prev = this.players.get(au.by);
+      if (prev) { prev.gold += au.bid; this.mark('p:' + prev.id); this.sendTo(prev.id, this.me(prev)); this.toast(prev.id, `땅 경매에서 더 높은 입찰이 들어왔어요. ${au.bid}골드를 돌려받았어요.`); }
+    }
+    p.gold -= extra;
+    au.by = p.id; au.bn = p.name; au.bid = amt;
+    if (au.end - now < A.snipeSec * 1000) au.end = now + A.snipeSec * 1000;
+    this.mark('p:' + p.id); this.mark('pc:' + i);
+    this.sendParcel(i);
+    this.sendTo(p.id, this.me(p));
+    this.toast(p.id, `${amt}골드로 입찰했어요.`);
+  }
+
+  // 경매를 중단하고 입찰금을 돌려준다 (소유자가 바뀌거나 사라진 경우)
+  abortAuction(i) {
+    const pc = this.parcels.get(i);
+    if (!pc || !pc.au) return;
+    const au = pc.au;
+    if (au.by) {
+      const b = this.players.get(au.by);
+      if (b) { b.gold += au.bid; this.mark('p:' + b.id); this.sendTo(b.id, this.me(b)); this.toast(b.id, `경매가 취소되어 ${au.bid}골드를 돌려받았어요.`); }
+    }
+    delete pc.au;
+    this.auctions.delete(i);
+    this.mark('pc:' + i);
+  }
+
+  endAuction(i) {
+    const pc = this.parcels.get(i);
+    if (!pc || !pc.au) { this.auctions.delete(i); return; }
+    const au = pc.au;
+    const stillSeller = au.sk === 'p' ? pc.o === 'p:' + au.s : pc.o.startsWith('n:');
+    const buyer = au.by && this.players.get(au.by);
+    if (!stillSeller || !buyer) { this.abortAuction(i); this.sendParcel(i); return; }
+    const fee = Math.floor(au.bid * LAND.auction.feeRate), get = au.bid - fee;
+    if (au.sk === 'n') {
+      const n = this.nations.get(pc.o.slice(2));
+      if (n) { n.gold += get; this.mark('n:' + n.id); }
+    } else {
+      const sl = this.players.get(au.s);
+      if (sl) { sl.gold += get; this.mark('p:' + sl.id); this.sendTo(sl.id, this.me(sl)); this.toast(sl.id, `땅이 ${au.bid}골드에 낙찰됐어요. 수수료 ${fee}골드를 빼고 ${get}골드를 받았어요.`); }
+    }
+    pc.o = 'p:' + buyer.id;
+    pc.b = pc.b.map((b) => (b && BUILDINGS[b.k].personal ? { ...b, own: buyer.id } : null));
+    delete pc.au;
+    this.auctions.delete(i);
+    this.mark('pc:' + i);
+    this.sendParcel(i);
+    this.sendTo(buyer.id, this.me(buyer));
+    this.toast(buyer.id, `경매에서 땅을 낙찰받았어요! (${au.bid}골드)`);
+    this.addXp(buyer, 15);
+  }
+
   // ---------- 나라 ----------
   c_found(p, m, now) {
     if (p.nation) return '이미 나라에 속해 있어요.';
@@ -590,6 +719,7 @@ export class Game {
     const i = m.i;
     const pc = this.parcels.get(i);
     if (!pc || pc.o !== 'p:' + p.id) return '내 땅을 골라야 해요.';
+    if (pc.au) return '경매 중인 땅에서는 건국할 수 없어요.';
     if (!this.near(p, parcelCenter(i), WORLD.parcel, now)) return '그 땅 위에서 건국해야 해요.';
     const cost = NATION.foundCost;
     if (p.gold < (cost.gold || 0)) return '돈이 부족해요.';
@@ -716,6 +846,7 @@ export class Game {
   dissolve(n, heir, now) {
     for (const [i, v] of this.parcels) {
       if (v.o !== 'n:' + n.id) continue;
+      this.abortAuction(i);
       if (heir) {
         v.o = 'p:' + heir.id;
         v.b = v.b.map((b) => (b && b.k === 'house' ? b : null));
@@ -782,6 +913,7 @@ export class Game {
     const n = p.nation && this.nations.get(p.nation);
     const mine = pc.o === 'p:' + p.id || (n && pc.o === 'n:' + n.id);
     if (!mine) return '내 땅(또는 우리 나라 땅)에만 지을 수 있어요.';
+    if (pc.au) return '경매 중인 땅에는 지을 수 없어요.';
     if (pc.b[slot]) return '이미 건물이 있어요.';
     if (!this.near(p, slotCenter(i, slot), PLAYER.interactRange + 2, now)) return '지을 곳 가까이 가야 해요.';
     if (def.personal) {
@@ -810,6 +942,7 @@ export class Game {
     const pc = this.parcels.get(m.i);
     const b = pc && pc.b[m.s];
     if (!b) return;
+    if (pc.au) return '경매 중인 땅의 건물은 업그레이드할 수 없어요.';
     const def = BUILDINGS[b.k];
     if (b.done > now) return '아직 짓는 중이에요.';
     if (b.lv >= def.maxLevel) return '최고 단계예요.';
@@ -841,6 +974,7 @@ export class Game {
     const pc = this.parcels.get(m.i);
     const b = pc && pc.b[m.s];
     if (!b || b.k === 'capital') return;
+    if (pc.au) return '경매 중인 땅의 건물은 철거할 수 없어요.';
     const n = p.nation && this.nations.get(p.nation);
     const ok = b.own === p.id || (n && pc.o === 'n:' + n.id && n.emperor === p.id);
     if (!ok) return '철거 권한이 없어요.';
@@ -1007,6 +1141,11 @@ export class Game {
       if (mr.ph === 'go') this.arrive(mr, mr.arr);
       else this.returnHome(mr, mr.arr);
     }
+    for (const i of [...this.auctions]) {
+      const pc = this.parcels.get(i);
+      if (!pc || !pc.au) { this.auctions.delete(i); continue; }
+      if (pc.au.end <= now) { this.endAuction(i); any = true; }
+    }
     if (any) this.flush();
   }
 
@@ -1166,6 +1305,7 @@ export class Game {
   nextWake() {
     let t = Infinity;
     for (const mr of this.marches.values()) t = Math.min(t, mr.arr);
+    for (const i of this.auctions) { const pc = this.parcels.get(i); if (pc && pc.au) t = Math.min(t, pc.au.end); }
     return t;
   }
 
