@@ -112,9 +112,24 @@ export function tileAt(x, y) {
 }
 
 // 물만 못 지나간다 (산은 오를 수 있음)
-export function walkable(x, y) {
-  return tileAt(x, y) !== T.WATER;
+// 건물은 통과할 수 없다. 건물이 있는 필지 목록을 알려 주는 쪽(서버·브라우저)이 setBlocker로 연결한다.
+let blockerMap = null;
+export function setBlocker(parcelMap) { blockerMap = parcelMap; }
+export function buildingAt(x, y) {
+  if (!blockerMap || x < 0 || y < 0 || x >= S || y >= S) return false;
+  const i = parcelIndex(x, y);
+  const v = blockerMap.get(i);
+  if (!v) return false;
+  const o = parcelOrigin(i);
+  const slot = Math.min(1, Math.floor((x - o.x) / (P / 2))) + 2 * Math.min(1, Math.floor((y - o.y) / (P / 2)));
+  if (!v.b[slot]) return false;
+  const c = slotCenter(i, slot), h = WORLD.buildHalf;
+  return Math.abs(x - c.x) <= h && Math.abs(y - c.y) <= h;
 }
+export function walkable(x, y) {
+  return tileAt(x, y) !== T.WATER && !buildingAt(x, y);
+}
+function floorOk(x, y) { return tileAt(x, y) !== T.WATER; }
 
 export function nodeById(id) {
   if (!Number.isInteger(id) || id < 0) return null;
@@ -134,10 +149,12 @@ export function clipMove(fx, fy, tx, ty) {
   if (d < 1e-6) return { x: fx, y: fy };
   const steps = Math.ceil(d / 0.25);
   let lx = fx, ly = fy;
+  let inside = buildingAt(fx, fy);   // 건물 안에서 시작하면(건물이 막 지어진 경우) 밖으로 나올 때까지는 허용
   for (let i = 1; i <= steps; i++) {
     const k = i / steps;
     const x = fx + (tx - fx) * k, y = fy + (ty - fy) * k;
-    if (!walkable(x, y)) return { x: lx, y: ly };
+    if (inside) { if (!floorOk(x, y)) return { x: lx, y: ly }; if (!buildingAt(x, y)) inside = false; }
+    else if (!walkable(x, y)) return { x: lx, y: ly };
     lx = x; ly = y;
   }
   return { x: tx, y: ty };

@@ -1,6 +1,6 @@
 // Empire Online 클라이언트 진입점
 import { WORLD, PLAYER, USAGE } from '../shared/data.js';
-import { tileAt, T, posAt, clipMove, CENTER } from '../shared/world.js';
+import { tileAt, T, posAt, clipMove, setBlocker, CENTER } from '../shared/world.js';
 import { Renderer, Camera } from './gl.js';
 import { Scene } from './scene.js';
 import { Net } from './net.js';
@@ -17,6 +17,7 @@ try { r = new Renderer(canvas); } catch (e) {
   document.body.innerHTML = '<p style="padding:30px;color:#fff">이 브라우저는 WebGL2를 지원하지 않아요. 최신 Chrome·Edge·Safari로 열어 주세요.</p>';
   throw e;
 }
+setBlocker(S.parcels);   // 건물은 통과할 수 없다 (서버와 같은 규칙)
 const cam = new Camera();
 const q = new URLSearchParams(location.search);
 
@@ -157,7 +158,26 @@ window.addEventListener('blur', () => keys.clear());
 // ---------- 방향 이동 (WASD / 조이스틱) ----------
 // 방향이 바뀔 때만 멀리 있는 목표를 보낸다 → 메시지가 아주 적다 (서버 한도 절약)
 const joy = { x: 0, y: 0, on: false };
-let sentDir = null, lastSteer = 0;
+let sentDir = null, lastSteer = 0, lastSlide = 0;
+function dirVec(d) {
+  const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);
+  const fwd = [-Math.cos(cam.yaw), -Math.sin(cam.yaw)], right = [Math.sin(cam.yaw), -Math.cos(cam.yaw)];
+  return [fwd[0] * -sy + right[0] * sx, fwd[1] * -sy + right[1] * sx];
+}
+function slide(me, p, d, t, tn) {
+  const [dx, dz] = dirVec(d);
+  const cands = [[dx, 0], [0, dz]].filter((c) => Math.abs(c[0]) + Math.abs(c[1]) > 0.2).sort((a, b) => Math.abs(b[0] + b[1]) - Math.abs(a[0] + a[1]));
+  for (const [cx, cz] of cands) {
+    const to = clipMove(p.x, p.y, p.x + cx * 40, p.y + cz * 40);
+    if (Math.hypot(to.x - p.x, to.y - p.y) < 0.4) continue;
+    lastSteer = t;
+    me.mv = { fx: +p.x.toFixed(2), fy: +p.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: tn, sp: PLAYER.speed };
+    S.steerUntil = performance.now() + 1500;
+    net.send({ t: 'move', x: +(p.x + cx * 40).toFixed(2), y: +(p.y + cz * 40).toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2) });
+    return true;
+  }
+  return false;
+}
 function wantedDir() {
   let fx = 0, fy = 0;
   if (keys.has('w') || keys.has('arrowup')) fy -= 1;
@@ -188,6 +208,11 @@ function steer(t) {
     return;
   }
   const changed = d !== sentDir;
+  // 건물에 막혀 멈춰 있으면 벽을 따라 미끄러진다 (한 축으로만 이동해 본다)
+  if (!changed && !p.moving && t - lastSteer >= 150 && t - lastSlide >= 150) {
+    lastSlide = t;
+    if (slide(me, p, d, t, tn)) return;
+  }
   const syncMs = S.slow ? USAGE.moveMinMsSlow : PLAYER.syncMs;
   if (!changed && t - lastSteer < syncMs) return;                       // 1초마다 저장
   if (changed && t - lastSteer < (S.slow ? USAGE.moveMinMsSlow : USAGE.moveMinMs + 50)) return;

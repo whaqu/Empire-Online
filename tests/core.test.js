@@ -331,3 +331,17 @@ test('비밀번호 없는 옛 테스트 계정은 시작할 때 땅·나라와 �
   assert.equal(g.nations.size, 0);
   assert.ok(!g.parcels.has(pi));
 });
+
+test('건물은 통과할 수 없고, 건물 안에서 시작해도 빠져나올 수 있다', () => {
+  const { game } = setup();
+  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  game.parcels.set(pi, { o: 'p:x', b: [{ k: 'house', lv: 1, done: 0 }, null, null, null] });
+  const c = W.slotCenter(pi, 0);
+  assert.equal(W.walkable(c.x, c.y), false);
+  const r = W.clipMove(c.x - 6, c.y, c.x + 6, c.y);
+  assert.ok(r.x < c.x - 1.4, '건물 앞에서 멈춤');
+  const free = W.slotCenter(pi, 3);
+  assert.equal(W.walkable(free.x, free.y), true, '빈 칸은 통과');
+  const out = W.clipMove(c.x, c.y, c.x + 8, c.y);   // 건물 안에서 시작
+  assert.ok(out.x > c.x + 1.4, '안에서 나올 수 있음');
+});

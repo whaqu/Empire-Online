@@ -6,6 +6,7 @@ export const WORLD = {
   size: 512,          // 타일 수 (가로=세로)
   parcel: 8,          // 땅 한 필지 = 8x8 타일
   slotsPerParcel: 4,  // 필지당 건물 칸 (2x2)
+  buildHalf: 1.5,     // 건물 충돌 반폭 (타일) — 건물은 통과할 수 없다
   chunk: 64,          // 렌더링 청크 크기
 };
 

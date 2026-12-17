@@ -10,7 +10,7 @@ import {
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
-  nodeById, clipMove, posAt, walkable, parcelInfo, parcelCenter, slotCenter, parcelIndex,
+  nodeById, clipMove, posAt, walkable, setBlocker, parcelInfo, parcelCenter, slotCenter, parcelIndex,
   forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld,
 } from '../public/shared/world.js';
 import { resolveBattle, armySize } from '../public/shared/combat.js';
@@ -51,6 +51,7 @@ export class Game {
     this.dirty = new Set();
     for (const [key, v] of rows) this.loadRow(key, v);
     for (const f of fortDefs()) if (!this.forts.has(f.id)) this.forts.set(f.id, { down: 0 });
+    setBlocker(this.parcels);   // 건물은 통과할 수 없다
     this.purgeLegacy();
   }
 
