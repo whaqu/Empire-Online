@@ -1,19 +1,32 @@
 // 자유 건축: 땅 크기 고르기(만들기) → 블록 저장(재료 차액 정산) → 철거(재료 반환). Game 클래스에 붙는다.
-import { NATION, PLAYER, RES, WORLD } from '../public/shared/data.js';
+import { PLAYER, RES, WORLD } from '../public/shared/data.js';
 import { regionSlots, checkBlocks, costOf, countMats } from '../public/shared/freebuild.js';
 import { parcelOrigin } from '../public/shared/world.js';
 
-const rankOf = (fame) => { let r = 0; NATION.ranks.forEach((x, i) => { if (fame >= x.min) r = i; }); return r; };
 
 export const freeBuild = {
   // 이 땅에 자유 건축을 할 수 있는지 → { own: 개인 소유면 pid } 또는 { err }
+  // 나라 땅(분양지 포함)의 자유 건축은 황제와 황제가 허락한 사람만. 나라 없는 개인 땅은 주인.
+  fbAllowed(p, n) { return !!n && (n.emperor === p.id || (n.fbok || []).includes(p.id)); },
   fbRights(p, pc) {
     const n = p.nation && this.nations.get(p.nation);
-    if (pc.o === 'p:' + p.id) return { own: p.id };
+    if (pc.o === 'p:' + p.id) return n && !this.fbAllowed(p, n) ? { err: '자유 건축은 황제나 황제가 허락한 사람만 할 수 있어요.' } : { own: p.id };
     if (!n || pc.o !== 'n:' + n.id) return { err: '내 땅(또는 우리 나라 땅)에만 지을 수 있어요.' };
+    if (!this.fbAllowed(p, n)) return { err: '자유 건축은 황제나 황제가 허락한 사람만 할 수 있어요.' };
     if (pc.h) return pc.h.p === p.id ? { own: p.id } : { err: `${pc.h.pn}님이 분양받은 땅이에요.` };
-    if (n.emperor !== p.id && rankOf(p.fame) < NATION.buildRankMin) return { err: '나라 땅 자유 건축은 황제나 기사 이상만 할 수 있어요.' };
     return { own: null };
+  },
+  // 황제: 자유 건축 허락 / 거두기
+  c_fbperm(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || n.emperor !== p.id) return '황제만 정할 수 있어요.';
+    if (!n.members.includes(m.p) || m.p === p.id) return;
+    n.fbok = (n.fbok || []).filter((x) => x !== m.p);
+    if (m.on) n.fbok.push(m.p);
+    if (!n.fbok.length) delete n.fbok;
+    this.mark('n:' + n.id);
+    this.sendNation(n, now);
+    this.toast(m.p, m.on ? '🧱 황제가 자유 건축을 허락했어요!' : '자유 건축 허락이 거두어졌어요.');
   },
   fbHead(pc, s) {
     const b = pc && pc.b[s];
@@ -23,9 +36,9 @@ export const freeBuild = {
     return head && head.cb ? { head, s0 } : null;
   },
   fbCanEdit(p, pc, head) {
-    if (head.own) return head.own === p.id;
     const n = p.nation && this.nations.get(p.nation);
-    return !!n && pc.o === 'n:' + n.id && !pc.h && (n.emperor === p.id || rankOf(p.fame) >= NATION.buildRankMin);
+    if (head.own) return head.own === p.id && (!n || this.fbAllowed(p, n));
+    return !!n && pc.o === 'n:' + n.id && !pc.h && this.fbAllowed(p, n);
   },
   fbNear(p, i, s0, now) {
     const o = parcelOrigin(i), half = WORLD.parcel / 2;

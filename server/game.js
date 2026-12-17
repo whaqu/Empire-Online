@@ -387,7 +387,7 @@ export class Game {
       id: n.id, name: n.name, color: n.color, emp: n.emperor, cap: n.capital, open: n.open,
       created: n.created, wars: n.wars, peace: n.peace || {},
       mem: n.members.map((id) => { const p = this.players.get(id); return { id, name: p ? p.name : '?', fame: p ? p.fame : 0 }; }),
-      power: armySize(n.garrison),
+      power: armySize(n.garrison), fbok: n.fbok || [],
     };
   }
   privNation(n, now) {
@@ -1357,6 +1357,7 @@ export class Game {
     for (const o of (n.ord || []).filter((x) => x.p === p.id)) this.returnOrder(n, o);
     n.ord = (n.ord || []).filter((x) => x.p !== p.id);
     n.members = n.members.filter((id) => id !== p.id);
+    if (n.fbok) n.fbok = n.fbok.filter((id) => id !== p.id);
     p.nation = null; p.fame = 0;
     this.mark('p:' + p.id); this.mark('n:' + n.id);
     if (!n.members.length) this.dissolve(n, p, now);

@@ -483,7 +483,8 @@ export class UI {
       }
       if (b.k === 'custom') {
         const head = b.cb ? b : v.b[b.ref];
-        const canEdit = head && (head.own ? head.own === S.you : isOurs && !v.h && (n.emp === S.you || rankOf(me.fame) >= NATION.buildRankMin));
+        const fbOk = !n || n.emp === S.you || (n.fbok || []).includes(S.you);
+        const canEdit = head && fbOk && (head.own ? head.own === S.you : isOurs && !v.h);
         body += `<div class="row">${canEdit ? '<button class="btn primary" data-a="fbedit">🧱 고쳐 짓기</button><button class="btn small danger" data-a="demolish">철거 (재료 돌려받기)</button>' : ''}</div>`;
       } else if (!building && b.k !== 'wall') body += `<div class="row"><button class="btn primary" data-a="enter">🚪 들어가기</button>${def.walkin && b.x && b.x.sz ? '<small class="desc" style="align-self:center">문으로 걸어 들어가도 돼요</small>' : ''}</div>`;
       if (b.k === 'capital' && owner) body += `<div class="row"><button class="btn" data-a="open" data-p="nation">나라 보기</button></div>`;
@@ -660,6 +661,8 @@ export class UI {
         <button class="btn small primary" data-s="build" data-k="${k}">짓기</button></div>`;
     }
     if (!isOurs) h += '<div class="item desc">나라를 세우면 공장·병영 같은 나라 건물도 지을 수 있어요.</div>';
+    const fbAllowed = !n || n.emp === S.you || (n.fbok || []).includes(S.you);
+    if (!fbAllowed) return ['건물 짓기', h + '</div><p class="desc">🧱 자유 건축은 황제나 황제가 허락한 사람만 할 수 있어요.</p>'];
     h += '</div><h4>🧱 자유 건축 <small>내 가방 재료로 원하는 모양을 블록으로</small></h4><div class="list">';
     for (const o of fbSizesFor(v, sel.slot)) h += `<div class="item"><div class="grow"><div class="name">${FREEBUILD.sizes[o.sz].name}</div><small>${o.ok ? '바로 지을 수 있어요' : '그 칸들에 건물이 있어요'}</small></div><button class="btn small primary" data-s="fbnew" data-z="${o.sz}" data-s0="${o.s0}" ${o.ok ? '' : 'disabled'}>시작</button></div>`;
     return ['건물 짓기', h + '</div>'];
@@ -856,7 +859,9 @@ export class UI {
     h += '</div><h4>백성</h4><div class="list">';
     for (const m of n.mem.slice().sort((a, b) => b.fame - a.fame)) {
       const online = S.players.has(m.id);
-      h += `<div class="item"><div class="grow"><span class="name">${esc(m.name)}</span> <small>${m.id === n.emp ? '황제' : NATION.ranks[rankOf(m.fame)].name} · 명성 ${m.fame}</small></div>${online ? '<span class="tag good">접속</span>' : ''}</div>`;
+      const fbOk = (n.fbok || []).includes(m.id);
+      const permBtn = n.emp === S.you && m.id !== S.you ? `<button class="btn small ${fbOk ? 'primary' : ''}" data-s="fbperm" data-p="${m.id}" data-on="${fbOk ? 0 : 1}">🧱 ${fbOk ? '건축 허락됨' : '건축 허락'}</button>` : (fbOk ? '<span class="tag">🧱 건축</span>' : '');
+      h += `<div class="item"><div class="grow"><span class="name">${esc(m.name)}</span> <small>${m.id === n.emp ? '황제' : NATION.ranks[rankOf(m.fame)].name} · 명성 ${m.fame}</small></div>${online ? '<span class="tag good">접속</span>' : ''}${permBtn}</div>`;
     }
     h += `</div><p class="desc">궁전·창고 근처에서 국고에 기부하면 명성이 올라 계급이 바뀌어요 (시민 ${NATION.ranks[1].min} · 기사 ${NATION.ranks[2].min} · 귀족 ${NATION.ranks[3].min}). 기사 이상은 나라 건물을 지을 수 있어요.</p>
       <h4>다른 나라</h4><div class="list">`;
@@ -1038,6 +1043,7 @@ export class UI {
       case 'gofort': { const f = S.forts.find((x) => x.id === d.f); if (f) { const c = parcelCenter(f.parcel); this.cam.panTo(c.x, c.y); this.select({ type: 'fort', id: f.id }); this.close(); } break; }
       case 'open': this.send({ t: 'open', v: d.v === '1' }); break;
       case 'approve': this.send({ t: 'approve', p: d.p, ok: d.ok === '1' }); break;
+      case 'fbperm': this.send({ t: 'fbperm', p: d.p, on: d.on === '1' }); break;
       case 'leave': if (confirm('정말 나라를 떠날까요? 내 땅은 나라에 남아요.')) this.send({ t: 'leave' }); break;
       case 'train': this.send({ t: 'train', u: d.u, n: +d.n }); break;
       case 'war': if (confirm(`선전포고할까요? ${Math.round(NATION.warDelaySec / 60)}분 뒤부터 서로 공격할 수 있어요.`)) this.send({ t: 'war', n: d.n }); break;
