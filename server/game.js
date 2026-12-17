@@ -353,7 +353,8 @@ export class Game {
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
     this.settleGather(p, conn, now);
     const pos = posAt(conn.att.mv, now);
-    const to = clipMove(pos.x, pos.y, m.x, m.y);
+    // 멈춤 명령은 서버가 아는 현재 위치에서 그대로 멈춘다(지연 때문에 뒤로 되돌아가지 않게)
+    const to = m.stop ? { x: pos.x, y: pos.y } : clipMove(pos.x, pos.y, m.x, m.y);
     conn.att.mv = { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: now, sp: PLAYER.speed };
     conn.saveAtt();
     this.broadcast({ t: 'mv', id: p.id, mv: conn.att.mv });

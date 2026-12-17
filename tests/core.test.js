@@ -261,3 +261,19 @@ test('시작 퀘스트·레벨·채집 깜짝 보상은 서버가 판정', () =>
   a.send({ t: 'sell', res: 'wood', n: 1 });
   assert.equal(a.p.q, 2);
 });
+
+test('멈춤 명령은 서버의 현재 위치에서 멈추고 뒤로 되돌리지 않는다', () => {
+  const { clock, join, teleport } = setup();
+  const a = join('걷는이');
+  teleport(a, W.CENTER.x, W.CENTER.y);
+  clock.advance(1000);
+  a.send({ t: 'move', x: W.CENTER.x + 30, y: W.CENTER.y });
+  clock.advance(1000);
+  const before = W.posAt(a.conn.att.mv, clock.now).x; // 클라이언트가 멈추겠다고 느낀 시점의 위치
+  clock.advance(1000); // 지연: 멈춤 명령이 도착하기 전에 더 걸어감
+  const serverPos = W.posAt(a.conn.att.mv, clock.now).x;
+  a.send({ t: 'move', x: before, y: W.CENTER.y, stop: 1 });
+  const after = W.posAt(a.conn.att.mv, clock.now + 2000);
+  assert.ok(after.x >= serverPos - 0.01, '뒤로 밀리면 안 됨');
+  assert.equal(after.moving, false);
+});

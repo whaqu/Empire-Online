@@ -181,7 +181,7 @@ function steer(t) {
   lastSteer = t;
   sentDir = d;
   const p = posAt(me.mv, now());
-  if (d === null) { net.send({ t: 'move', x: p.x, y: p.y }); return; }
+  if (d === null) { net.send({ t: 'move', x: p.x, y: p.y, stop: 1 }); return; }
   ui.pending = null;
   const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);
   // 화면 위쪽 = 카메라 앞쪽
