@@ -1,6 +1,6 @@
 // Empire Online 클라이언트 진입점
 import { WORLD, PLAYER, USAGE } from '../shared/data.js';
-import { tileAt, T, posAt, CENTER } from '../shared/world.js';
+import { tileAt, T, posAt, clipMove, CENTER } from '../shared/world.js';
 import { Renderer, Camera } from './gl.js';
 import { Scene } from './scene.js';
 import { Net } from './net.js';
@@ -156,7 +156,7 @@ window.addEventListener('blur', () => keys.clear());
 // ---------- 방향 이동 (WASD / 조이스틱) ----------
 // 방향이 바뀔 때만 멀리 있는 목표를 보낸다 → 메시지가 아주 적다 (서버 한도 절약)
 const joy = { x: 0, y: 0, on: false };
-let sentDir = null, lastSteer = 0, stopPending = false, retries = 0;
+let sentDir = null, lastSteer = 0;
 function wantedDir() {
   let fx = 0, fy = 0;
   if (keys.has('w') || keys.has('arrowup')) fy -= 1;
@@ -168,32 +168,42 @@ function wantedDir() {
   const sa = Math.atan2(fy, fx);
   return Math.round(sa / (Math.PI / 8)) & 15;   // 16방향
 }
+// 이동은 브라우저가 바로 처리한다(입력 즉시 움직임). 서버에는 방향이 바뀔 때와
+// 움직이는 동안 1초마다 현재 위치(px,py)를 보내 검증·저장한다.
 function steer(t) {
   const me = S.players.get(S.you);
   if (!me || !me.mv) return;
   const d = wantedDir();
-  const minMs = S.slow ? USAGE.moveMinMsSlow : USAGE.moveMinMs + 50;
-  const moving = posAt(me.mv, now()).moving;
-  if (d === sentDir) {
-    // 서버가 간격 제한으로 메시지를 버렸을 수 있다 → 응답이 없으면 짧게 기다렸다 다시 보냄
-    const retry = t - lastSteer >= (S.slow ? 1000 : 350);
-    if (d === null) { if (!(stopPending && moving && retry)) return; }
-    else if (moving || !retry || retries >= 2) return;
-    retries++;
-  } else retries = 0;
-  if (t - lastSteer < minMs) return;
+  const tn = now();
+  const p = posAt(me.mv, tn);
+  const holdMs = 1500;   // 이 시간 동안은 서버가 되돌려 보내는 내 이동을 무시
+  if (d === null) {
+    if (sentDir === null) return;
+    // 입력이 끝남 → 그 자리에서 바로 멈추고 위치를 저장
+    me.mv = { fx: p.x, fy: p.y, tx: p.x, ty: p.y, t0: tn, sp: PLAYER.speed };
+    net.send({ t: 'move', x: +p.x.toFixed(2), y: +p.y.toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2), stop: 1 });
+    sentDir = null; lastSteer = t;
+    S.steerUntil = performance.now() + holdMs;
+    return;
+  }
+  const changed = d !== sentDir;
+  const syncMs = S.slow ? USAGE.moveMinMsSlow : PLAYER.syncMs;
+  if (!changed && t - lastSteer < syncMs) return;                       // 1초마다 저장
+  if (changed && t - lastSteer < (S.slow ? USAGE.moveMinMsSlow : USAGE.moveMinMs + 50)) return;
   lastSteer = t;
   sentDir = d;
-  const p = posAt(me.mv, now());
-  stopPending = d === null;
-  if (d === null) { net.send({ t: 'move', x: p.x, y: p.y, stop: 1 }); return; }
   ui.pending = null;
   const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);
   // 화면 위쪽 = 카메라 앞쪽
   const fwd = [-Math.cos(cam.yaw), -Math.sin(cam.yaw)], right = [Math.sin(cam.yaw), -Math.cos(cam.yaw)];
   const dx = fwd[0] * -sy + right[0] * sx, dz = fwd[1] * -sy + right[1] * sx;
   const ahead = 40;
-  net.send({ t: 'move', x: p.x + dx * ahead, y: p.y + dz * ahead });
+  const gx = p.x + dx * ahead, gy = p.y + dz * ahead;
+  const to = clipMove(p.x, p.y, gx, gy);
+  me.mv = { fx: +p.x.toFixed(2), fy: +p.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: tn, sp: PLAYER.speed };
+  me.g = null;
+  S.steerUntil = performance.now() + holdMs;
+  net.send({ t: 'move', x: +gx.toFixed(2), y: +gy.toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2) });
   cam.pan.x *= 0.3; cam.pan.y *= 0.3;
 }
 // 조이스틱 (터치 기기)

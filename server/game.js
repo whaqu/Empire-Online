@@ -10,7 +10,7 @@ import {
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
-  nodeById, clipMove, posAt, parcelInfo, parcelCenter, slotCenter, parcelIndex,
+  nodeById, clipMove, posAt, walkable, parcelInfo, parcelCenter, slotCenter, parcelIndex,
   forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld,
 } from '../public/shared/world.js';
 import { resolveBattle, armySize } from '../public/shared/combat.js';
@@ -342,7 +342,7 @@ export class Game {
   }
   near(p, pt, r, now) {
     const pos = this.posOf(p, null, now);
-    return Math.hypot(pos.x - pt.x, pos.y - pt.y) <= r;
+    return Math.hypot(pos.x - pt.x, pos.y - pt.y) <= r + PLAYER.rangeSlack;
   }
 
   c_move(p, m, now, conn) {
@@ -352,7 +352,17 @@ export class Game {
     conn.lastMove = now;
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
     this.settleGather(p, conn, now);
-    const pos = posAt(conn.att.mv, now);
+    let pos = posAt(conn.att.mv, now);
+    // 브라우저가 알려 준 현재 위치(px,py)를 검증해서 받아들인다. 한도를 넘으면 서버 위치로 되돌린다.
+    if (Number.isFinite(m.px) && Number.isFinite(m.py)) {
+      const cap = PLAYER.speed * PLAYER.syncCapSec;
+      const dt = Math.min(3000, now - (conn.budT || now)) / 1000;
+      conn.bud = Math.min(cap, (conn.bud === undefined ? cap : conn.bud) + PLAYER.speed * PLAYER.syncRate * dt);
+      conn.budT = now;
+      const dev = Math.hypot(m.px - pos.x, m.py - pos.y);
+      if (dev <= conn.bud + 0.5 && walkable(m.px, m.py)) { conn.bud -= dev; pos = { x: m.px, y: m.py }; }
+      else conn.send({ t: 'fix', mv: { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +pos.x.toFixed(2), ty: +pos.y.toFixed(2), t0: now, sp: PLAYER.speed } });
+    }
     // 멈춤 명령은 서버가 아는 현재 위치에서 그대로 멈춘다(지연 때문에 뒤로 되돌아가지 않게)
     const to = m.stop ? { x: pos.x, y: pos.y } : clipMove(pos.x, pos.y, m.x, m.y);
     conn.att.mv = { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: now, sp: PLAYER.speed };
@@ -375,7 +385,7 @@ export class Game {
     const nd = nodeById(id);
     if (!nd) return '채집할 수 없는 곳이에요.';
     const pos = posAt(conn.att.mv, now);
-    if (Math.hypot(pos.x - nd.x, pos.y - nd.y) > PLAYER.gatherRange + 0.3) return '더 가까이 가야 해요.';
+    if (Math.hypot(pos.x - nd.x, pos.y - nd.y) > PLAYER.gatherRange + 0.3 + PLAYER.rangeSlack) return '더 가까이 가야 해요.';
     this.settleGather(p, conn, now);
     if (bagCount(p.bag) >= PLAYER.bagCap) return '가방이 가득 찼어요.';
     if (this.nodeState(id, now).a < 1) return '다 캐서 다시 자라는 중이에요.';

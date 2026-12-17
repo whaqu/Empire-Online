@@ -77,6 +77,7 @@ export class UI {
     return posAt(p.mv, now());
   }
   moveTo(x, y) {
+    S.steerUntil = 0; // 클릭 이동은 서버가 계산한 경로를 따른다
     this.send({ t: 'move', x: +x.toFixed(2), y: +y.toFixed(2) });
     this.scene.marker = { x, y, t: performance.now() / 1000 };
   }

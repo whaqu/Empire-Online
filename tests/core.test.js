@@ -277,3 +277,21 @@ test('멈춤 명령은 서버의 현재 위치에서 멈추고 뒤로 되돌리�
   assert.ok(after.x >= serverPos - 0.01, '뒤로 밀리면 안 됨');
   assert.equal(after.moving, false);
 });
+
+test('브라우저가 보낸 위치는 검증해서 받아들이고, 순간이동은 되돌린다', () => {
+  const { clock, join, teleport } = setup();
+  const a = join('달리는이');
+  teleport(a, W.CENTER.x, W.CENTER.y);
+  clock.advance(1000);
+  // 1초 동안 브라우저가 앞으로 걸었다고 알림 → 인정
+  a.send({ t: 'move', x: W.CENTER.x + 40, y: W.CENTER.y, px: W.CENTER.x + PLAYER.speed, py: W.CENTER.y });
+  assert.ok(Math.abs(a.conn.att.mv.fx - (W.CENTER.x + PLAYER.speed)) < 0.01);
+  assert.equal(a.conn.last('fix'), null);
+  // 1초 만에 30칸을 갔다고 주장 → 거절, 서버 위치로 되돌림
+  clock.advance(1000);
+  const sp = W.posAt(a.conn.att.mv, clock.now);
+  a.send({ t: 'move', x: sp.x + 60, y: sp.y, px: sp.x + 30, py: sp.y });
+  const fix = a.conn.last('fix');
+  assert.ok(fix, 'fix 메시지');
+  assert.ok(Math.abs(a.conn.att.mv.fx - sp.x) < 0.05, '서버 위치에서 다시 시작');
+});
