@@ -313,3 +313,21 @@ test('계정 삭제: 비밀번호 확인 후 계정·땅이 사라지고 이름�
   const b = join('지울이', 'other22');
   assert.ok(b.p && b.p.id !== pid, '같은 이름으로 새로 가입 가능');
 });
+
+test('비밀번호 없는 옛 테스트 계정은 시작할 때 땅·나라와 함께 정리된다', async () => {
+  const { Game } = await import('../server/game.js');
+  const { memStore } = await import('./helpers.js');
+  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  const rows = [
+    ['p:u1', { id: 'u1', name: '옛계정', gold: 10, bag: {}, fame: 0, nation: 'n9', x: 1, y: 1 }],
+    ['n:n9', { id: 'n9', name: '옛나라', emperor: 'u1', members: ['u1'], wars: {}, peace: {} }],
+    ['pc:' + pi, { o: 'n:n9', b: [null, null, null, null] }],
+    ['p:u2', { id: 'u2', name: '새계정', salt: 'aa', pw: 'bb', tokens: [], gold: 10, bag: {}, fame: 0, nation: null, x: 1, y: 1 }],
+  ];
+  const store = memStore();
+  const g = new Game(store, rows);
+  assert.ok(!g.players.has('u1'));
+  assert.ok(g.players.has('u2'));
+  assert.equal(g.nations.size, 0);
+  assert.ok(!g.parcels.has(pi));
+});

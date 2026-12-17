@@ -51,6 +51,7 @@ export class Game {
     this.dirty = new Set();
     for (const [key, v] of rows) this.loadRow(key, v);
     for (const f of fortDefs()) if (!this.forts.has(f.id)) this.forts.set(f.id, { down: 0 });
+    this.purgeLegacy();
   }
 
   loadRow(key, v) {
@@ -213,10 +214,8 @@ export class Game {
     this.toast(p.id, '비밀번호를 바꿨어요.');
   }
 
-  // 계정 삭제: 비밀번호 확인 후 나라 탈퇴 → 내 땅 삭제 → 계정 정보 삭제
-  c_delaccount(p, m, now, conn) {
-    const pw = typeof m.pw === 'string' ? m.pw : '';
-    if (!safeEqual(hashPassword(pw, p.salt), p.pw)) return '비밀번호가 맞지 않아요.';
+  // 계정 정보 지우기: 나라 탈퇴 → 내 땅 삭제 → 토큰·이름·계정 삭제
+  removePlayer(p, now) {
     if (p.nation) this.c_leave(p, {}, now);
     for (const [i, v] of this.parcels) {
       if (v.o !== 'p:' + p.id) continue;
@@ -230,6 +229,21 @@ export class Game {
     this.mark('p:' + p.id);
     this.online.delete(p.id);
     this.broadcast({ t: 'bye', id: p.id });
+  }
+
+  // 비밀번호 시스템 이전에 만든 테스트 계정(비밀번호 없음)은 로그인할 수 없으므로 시작할 때 정리한다
+  purgeLegacy() {
+    const old = [...this.players.values()].filter((q) => !q.pw);
+    for (const q of old) this.removePlayer(q, Date.now());
+    if (old.length) this.flush();
+    return old.length;
+  }
+
+  // 계정 삭제: 비밀번호 확인 후 나라 탈퇴 → 내 땅 삭제 → 계정 정보 삭제
+  c_delaccount(p, m, now, conn) {
+    const pw = typeof m.pw === 'string' ? m.pw : '';
+    if (!safeEqual(hashPassword(pw, p.salt), p.pw)) return '비밀번호가 맞지 않아요.';
+    this.removePlayer(p, now);
     this.flush();
     conn.att = {};
     conn.close(4004, 'deleted');
