@@ -3,7 +3,7 @@ import { WORLD, PLAYER, USAGE } from '../shared/data.js';
 import { tileAt, T, posAt, clipMove, setBlocker, CENTER, parcelIndex, parcelOrigin, PARCELS_PER_ROW } from '../shared/world.js';
 import { isWalkin, walkinGeo, headOf } from '../shared/interior.js';
 import { unpackBlock, regionOrigin } from '../shared/freebuild.js';
-import { WALKIN, FREEBUILD } from '../shared/data.js';
+import { WALKIN, FREEBUILD, BUILDINGS } from '../shared/data.js';
 import { lookAt, mul } from './gl.js';
 import { Renderer, Camera } from './gl.js';
 import { Scene } from './scene.js';
@@ -298,31 +298,35 @@ fb = new FreeBuild(r, scene, net, ui);
 ui.fb = fb;
 window.__fb = fb;
 
-// ---------- 문으로 걸어 들어가기 (걸어 들어가는 건물) ----------
-let enterWait = 0;
-function autoEnter(ts) {
-  if (!S.you || ts < enterWait) return;
+// ---------- 문 앞에 서면 「들어가기」 버튼 (눌러야 들어감) ----------
+let enterWait = 0, doorAt = null;
+const doorBtn = document.createElement('button');
+doorBtn.id = 'doorbtn'; doorBtn.className = 'btn primary hidden';
+document.body.appendChild(doorBtn);
+const goIn = () => { if (doorAt && performance.now() > enterWait) { net.send({ t: 'enter', i: doorAt.i, s: doorAt.s }); enterWait = performance.now() + 1500; } };
+doorBtn.addEventListener('click', goIn);
+window.addEventListener('keydown', (e) => { if ((e.key === 'e' || e.key === 'E') && doorAt && !(inter && inter.active) && e.target.tagName !== 'INPUT') goIn(); });
+function doorPrompt() {
+  let found = null;
   const me = S.players.get(S.you);
-  const d = wantedDir();
-  if (!me || !me.mv || d === null) return;
-  const [, dz] = dirVec(d);
-  if (dz > -0.3) return;                         // 문 쪽(북쪽)으로 걸을 때만
-  const p = posAt(me.mv, now());
-  const i0 = parcelIndex(p.x, p.y);
-  for (const i of [i0, i0 + PARCELS_PER_ROW, i0 - 1, i0 + 1]) {
-    const v = S.parcels.get(i);
-    if (!v) continue;
-    for (let s = 0; s < 4; s++) {
-      const b = v.b[s];
-      if (!isWalkin(b) || b.done > now()) continue;
-      const g = walkinGeo(i, s, b);
-      if (Math.abs(p.x - g.door.x) < g.doorHalf - 0.15 && p.y - g.door.y > -0.05 && p.y - g.door.y < WALKIN.enterDist) {
-        net.send({ t: 'enter', i, s });
-        enterWait = ts + 2500;
-        return;
+  if (me && me.mv && !(fb && fb.active)) {
+    const p = posAt(me.mv, now());
+    const i0 = parcelIndex(p.x, p.y);
+    for (const i of [i0, i0 - PARCELS_PER_ROW, i0 - 1, i0 + 1, i0 - PARCELS_PER_ROW - 1, i0 - PARCELS_PER_ROW + 1]) {
+      const v = S.parcels.get(i);
+      if (!v) continue;
+      for (let s = 0; s < 4; s++) {
+        const b = v.b[s];
+        if (!isWalkin(b) || b.done > now()) continue;
+        const g = walkinGeo(i, s, b), dy = p.y - g.door.y;
+        if (Math.abs(p.x - g.door.x) < g.doorHalf + 0.4 && dy > -0.1 && dy < 1.6) { found = { i, s, name: BUILDINGS[b.k].name }; break; }
       }
+      if (found) break;
     }
   }
+  doorAt = found;
+  doorBtn.classList.toggle('hidden', !found);
+  if (found) { const t = `🚪 ${found.name} 들어가기`; if (doorBtn.textContent !== t) doorBtn.textContent = t; }
 }
 
 // ---------- 자유 건축 지붕 아래에서는 1인칭 ----------
@@ -392,6 +396,7 @@ function loop(ts) {
   const w = canvas.width, h = canvas.height;
   cam.canvasSize = { w: canvas.clientWidth, h: canvas.clientHeight };
   if (inter.active || fb.active) {
+    doorBtn.classList.add('hidden');
     // 건물 안: 1인칭 실내 (걸어 들어가는 건물은 바깥도 함께) / 자유 건축 편집기
     lighting(ts);
     if (fb.active) fb.frame(dt, ts / 1000); else inter.frame(dt, ts / 1000);
@@ -401,7 +406,7 @@ function loop(ts) {
     return;
   }
   steer(ts);
-  autoEnter(ts);
+  doorPrompt();
   const me = S.players.get(S.you);
   if (me && me.sx !== undefined) {
     const pos = posAt(me.mv, now());

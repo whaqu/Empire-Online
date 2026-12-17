@@ -385,9 +385,7 @@ export class Interior {
       this.tryMove(p.x, p.z + dz);
       p.bob += dt * 9 * Math.min(1, l);
     }
-    // 문으로 나가기
-    const R = this.R;
-    if (!p.on && p.fl === 0 && p.z > R.D / 2 - 0.45 && Math.abs(p.x) < INTERIOR.doorW / 2 - 0.25) this.exit();
+    // 나가기는 문 앞에서 「나가기」 버튼(또는 E)으로
   }
   tryMove(x, z) {
     const p = this.pl, R = this.R, k = this.st.k, xs = this.st.x;

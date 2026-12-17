@@ -313,3 +313,29 @@ body.touch #ctx h3 { white-space: nowrap; overflow: hidden; text-overflow: ellip
 body.touch .ctxx, .ctxx { top: 6px; transform: none; }
 #ctx:has(.ctxmenu), body.touch #ctx:has(.ctxmenu) { max-height: 70vh; }
 #ctx, body.touch #ctx { max-width: 480px; }
+#ctx .rentform { align-items: center; gap: 6px; flex-basis: 100%; }
+#ctx .rentform input, #ctx .rentform select { padding: 6px 8px; }
+
+#doorbtn { position: fixed; z-index: 21; left: 50%; transform: translateX(-50%); bottom: calc(96px + var(--safe-b)); padding: 13px 26px; font-size: 16px; border-radius: 14px; box-shadow: 0 6px 22px rgba(0,0,0,.4); }
+body.touch #doorbtn { bottom: calc(40px + var(--safe-b)); }
+
+/* ---------- 휴대폰 정리 ---------- */
+/* 가로로 낮은 화면: 아래 메뉴는 아이콘만, 실내 위쪽 바는 메뉴와 안 겹치게 */
+@media (max-height: 520px) {
+  body.touch #dock button { font-size: 0; min-width: 40px; padding: 7px 4px; gap: 0; }
+  body.touch #dock .ic { width: 20px; height: 20px; }
+  body.touch #itop { top: calc(8px + var(--safe-t)); right: 64px; }
+  body.touch.inside #quest { display: none; }
+  body.touch #iact { bottom: calc(14px + var(--safe-b)); }
+  .iedit { max-height: 46vh; }
+}
+/* 좁은 세로 화면: 퀘스트 카드는 제목 한 줄, 실내 위쪽 바는 퀘스트 아래 */
+@media (max-width: 520px) {
+  body.touch #quest { width: min(190px, 46vw); }
+  body.touch #quest .qr, body.touch #quest .progress { display: none; }
+  body.touch #quest .qt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.touch #itop { top: calc(56px + var(--safe-t)); }
+  body.touch.inside #quest { display: none; }
+  body.touch #iact { bottom: calc(150px + var(--safe-b)); left: 40%; }
+  body.touch #doorbtn { bottom: calc(150px + var(--safe-b)); }
+}

@@ -308,7 +308,7 @@ export class UI {
     if (this.hereDismiss === key) return;
     if (this.sel && this.sel.auto && this.sel.key === key) { this.renderCtx(); return; }
     this.hereDismiss = null;
-    this.ctxMore = false;
+    this.ctxMore = false; this.rentForm = false;
     this.sel = { ...want, auto: true, key };
     this.scene.selected = want.type === 'parcel' ? { parcel: want.i, slot: want.slot } : null;
     if (want.type === 'parcel') this.scene.selKey = '';
@@ -354,7 +354,10 @@ export class UI {
     const mr = mini ? mini.getBoundingClientRect() : null;
     const right = Math.max(8, innerWidth - (mr && mr.width ? mr.left - 8 : innerWidth - 8));
     tab.style.top = top + 'px'; tab.style.left = left + 'px';
-    el.style.top = top + 'px'; el.style.left = left + 'px'; el.style.right = right + 'px';
+    if (innerWidth - left - right < 280 && qr) {
+      // 좁은 화면: 카드는 퀘스트 카드 아래 전체 폭으로
+      el.style.top = (qr.bottom + 6) + 'px'; el.style.left = '8px'; el.style.right = (mr && mr.width && mr.bottom > qr.bottom + 6 ? innerWidth - mr.left + 8 : 8) + 'px';
+    } else { el.style.top = top + 'px'; el.style.left = left + 'px'; el.style.right = right + 'px'; }
     el.classList.toggle('drawer-out', open);
     const key = html + '|' + open;
     if (key === this.lastCtx) return;
@@ -376,7 +379,7 @@ export class UI {
     const costs = [...tmp.querySelectorAll('.cost')];
     costs.forEach((c) => c.remove());
     if (!btns.length) return tmp.innerHTML;
-    const ORDER = ['stop', 'gather', 'enter', 'fbedit', 'buyland', 'join', 'natbuyland', 'open:build', 'open:found', 'rent', 'open:bag', 'open:auction', 'upgrade', 'open:nation'];
+    const ORDER = ['stop', 'rentok', 'gather', 'rentreq', 'enter', 'fbedit', 'buyland', 'join', 'natbuyland', 'open:build', 'open:found', 'rent', 'open:bag', 'open:auction', 'upgrade', 'open:nation'];
     const key = (b) => (b.dataset.a === 'open' ? 'open:' + b.dataset.p : b.dataset.a);
     const rank = (b) => { const i = ORDER.indexOf(key(b)); return b.classList.contains('danger') ? 999 : i < 0 ? 100 : i; };
     const sorted = btns.slice().sort((a, b) => rank(a) - rank(b));
@@ -458,20 +461,24 @@ export class UI {
           <div class="row"><button class="btn primary" data-a="upgrade">⬆ 업그레이드</button>
           ${b.k !== 'capital' && (b.own === S.you || (n && n.emp === S.you && !b.own)) ? '<button class="btn small danger" data-a="demolish">🗑 철거</button>' : ''}</div>`;
       }
-      if (b.k === 'house' && !b.own && isOurs && !building) {
-        const t = b.t && b.t.until > now() ? b.t : null;
-        const price = RENT.pricePerDay * b.lv;
-        const emp = n.emp === S.you;
-        const canRent = rankOf(me.fame) <= RENT.maxRank;
-        if (t) {
-          body += t.free ? `<div class="desc">🏠 ${t.p === S.you ? '<b>내 집</b>' : `<b>${esc(t.pn)}</b>님 집`} (황제 거처)</div>` : `<div class="desc">🏠 입주자 <b>${esc(t.pn)}</b> · 남은 <span class="cd" data-end="${t.until}"></span></div>`;
-          if (t.p === S.you) body += `<div class="row">${t.free ? '' : `<button class="btn small primary" data-a="rent" data-days="1">🏠 +1일 연장 (${price}골드)</button>`}<button class="btn small danger" data-a="unrent">${t.free ? '내 집 그만 쓰기' : '퇴거'}</button></div>`;
-        } else if (emp) {
-          body += `<div class="row"><button class="btn small primary" data-a="rent" data-days="1">🏠 내 집으로 쓰기 (무료)</button></div>`;
-        } else {
-          body += `<div class="desc">🏠 임대 가능 · 하루 ${price}골드 · 입주하면 가방 +${RENT.bagBonus * b.lv}칸</div>`;
-          if (canRent) body += `<div class="row">${[1, 3, 7].map((d) => `<button class="btn small primary" data-a="rent" data-days="${d}">🏠 ${d}일 임대 (${price * d}골드)</button>`).join('')}</div>`;
-          else body += '<div class="desc">기사 이상은 직접 땅을 사서 집을 지어요.</div>';
+      if (b.k === 'house' && !building) {
+        // 임대: 주인(개인 집) 또는 황제(나라 집)가 내놓고, 신청을 수락해야 입주
+        const ctl = b.own || (owner && owner.emp);
+        const rs = b.rs || [], rq = b.rq || [], mineR = rs.find((r) => r.p === S.you);
+        const per = (d) => (d === 1 ? '매일' : d === 7 ? '매주' : `${d}일마다`);
+        if (rs.length) body += `<div class="desc">🏠 사는 사람: ${rs.map((r) => esc(r.pn) + (r.k === 'tenant' ? '(세입)' : '')).join(', ')}</div>`;
+        if (b.rl) body += `<div class="desc">🏷 임대 중 · ${per(b.rl.per)} ${b.rl.pr}골드 · 살면 가방 +${RENT.bagBonus * b.lv}칸</div>`;
+        if (mineR) body += `<div class="row"><button class="btn small danger" data-a="unrent">이 집에서 나가기</button></div>`;
+        if (ctl === S.you) {
+          for (const q of rq) body += `<div class="row"><button class="btn small primary" data-a="rentok" data-p="${q.p}">✅ ${esc(q.pn)}님 입주 수락</button><button class="btn small danger" data-a="rentno" data-p="${q.p}">❌ ${esc(q.pn)}님 거절</button></div>`;
+          if (!b.own && !mineR) body += '<div class="row"><button class="btn small" data-a="rent">🏠 내 집으로 쓰기 (무료)</button></div>';
+          body += `<div class="row"><button class="btn small" data-a="rentform">🏷 ${b.rl ? '임대 조건 바꾸기' : '임대 내놓기'}</button>${b.rl ? '<button class="btn small" data-a="rentoff">임대 내리기</button>' : ''}</div>`;
+          if (this.rentForm) body += `<div class="row rentform"><input id="rlpr" type="number" min="1" value="${b.rl ? b.rl.pr : 30 * b.lv}" style="width:90px"><span>골드</span>
+            <select id="rlper">${[1, 7, 30].map((d) => `<option value="${d}" ${b.rl && b.rl.per === d ? 'selected' : ''}>${per(d)}</option>`).join('')}</select>
+            <button class="btn small primary" data-a="rentlist">내놓기</button></div>`;
+        } else if (b.rl && !mineR) {
+          const asked = rq.some((q) => q.p === S.you);
+          body += `<div class="row">${asked ? '<button class="btn small" data-a="rentcancel">⏳ 신청함 · 취소하기</button>' : `<button class="btn small primary" data-a="rentreq">📝 임대 신청 (${per(b.rl.per)} ${b.rl.pr}골드)</button>`}</div>`;
         }
       }
       if (b.k === 'custom') {
@@ -569,8 +576,16 @@ export class UI {
     if (a.startsWith('nat') && natAction(this, a, b.dataset, sel)) return;
     if (a === 'enter') { this.send({ t: 'enter', i: sel.i, s: sel.slot }); return; }
     if (a === 'fbedit') { this.fb.open(sel.i, sel.slot); return; }
-    if (a === 'rent') { this.send({ t: 'rent', i: sel.i, s: sel.slot, days: +b.dataset.days }); return; }
-    if (a === 'unrent') { if (confirm('집에서 나갈까요? 남은 기간의 임대료는 돌려받지 않아요.')) this.send({ t: 'unrent' }); return; }
+    const hs = (() => { const v0 = S.parcels.get(sel.i), b0 = v0 && v0.b[sel.slot]; return b0 && b0.k === 'part' ? b0.ref : sel.slot; })();
+    if (a === 'rent') { this.send({ t: 'rent', i: sel.i, s: hs }); return; }
+    if (a === 'unrent') { if (confirm('이 집에서 나갈까요? 이미 낸 월세는 돌려받지 않아요.')) this.send({ t: 'unrent' }); return; }
+    if (a === 'rentreq') { this.send({ t: 'rentreq', i: sel.i, s: hs }); return; }
+    if (a === 'rentcancel') { this.send({ t: 'rentcancel', i: sel.i, s: hs }); return; }
+    if (a === 'rentok') { this.send({ t: 'rentok', i: sel.i, s: hs, p: b.dataset.p }); return; }
+    if (a === 'rentno') { this.send({ t: 'rentno', i: sel.i, s: hs, p: b.dataset.p }); return; }
+    if (a === 'rentoff') { this.send({ t: 'rentlist', i: sel.i, s: hs, off: true }); return; }
+    if (a === 'rentform') { this.rentForm = !this.rentForm; this.ctxMore = !this.rentForm && this.ctxMore; this.lastCtx = ''; this.renderCtx(); return; }
+    if (a === 'rentlist') { this.send({ t: 'rentlist', i: sel.i, s: hs, pr: Math.floor(+$('rlpr').value || 0), per: +$('rlper').value }); this.rentForm = false; this.lastCtx = ''; this.renderCtx(); return; }
     if (a === 'buyland') {
       const c = parcelCenter(sel.i);
       this.walkThen(c.x, c.y, WORLD.parcel - 1, () => this.send({ t: 'land', i: sel.i }));

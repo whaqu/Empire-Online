@@ -478,50 +478,50 @@ test('개인 거래: 거리·보유량 확인 후 한 번에 교환, 가방 공�
   assert.equal(a.p.gold, 150, '만료되면 골드 이동 없음');
 });
 
-test('국가 집 임대: 국고로 지은 집만, 평민·시민만, 선불·연장·한 채·가방 보너스', async () => {
-  const { RENT } = await import('../public/shared/data.js');
-  const { clock, game, join, teleport } = setup();
-  const e = join('황제임'), t = join('세입자'), t2 = join('세입둘'), k = join('기사님');
+test('집 임대: 주인이 내놓고 → 신청 → 주인이 수락해야 입주, 월세는 국고로, 가방 보너스', async () => {
+  const D = await import('../public/shared/data.js');
+  const { clock, game, join } = setup();
+  const e = join('임대황제'), c = join('세입평민'), x = join('남의나라');
   const pi = findParcel((i) => W.parcelInfo(i).buyable);
-  game.nations.set('nR', { id: 'nR', name: '임대국', emperor: e.p.id, members: [e.p.id, t.p.id, t2.p.id, k.p.id], wars: {}, peace: {}, color: '#fff', gold: 0, stock: { wood: 500, stone: 500 }, capital: pi, garrison: {}, train: [], open: true, req: {} });
-  for (const q of [e, t, t2, k]) q.p.nation = 'nR';
-  k.p.fame = 150; // 기사
-  game.parcels.set(pi, { o: 'n:nR', b: [{ k: 'house', lv: 1, done: 0 }, { k: 'house', lv: 1, done: 0, own: e.p.id }, null, null] });
-  for (const q of [e, t, t2, k]) { teleport(q, W.CENTER.x, W.CENTER.y); q.p.gold = 1000; }
-  k.send({ t: 'rent', i: pi, s: 0, days: 1 });
-  assert.ok(k.conn.errs().some((m) => m.includes('기사 이상')));
-  t.send({ t: 'rent', i: pi, s: 1, days: 1 });
-  assert.ok(t.conn.errs().some((m) => m.includes('임대할 수 있는')), '개인 집은 임대 불가');
-  const cap0 = game.capOf(t.p, clock.now);
-  t.send({ t: 'rent', i: pi, s: 0, days: 2 });
-  assert.equal(t.p.gold, 1000 - RENT.pricePerDay * 2);
-  assert.equal(game.nations.get('nR').gold, RENT.pricePerDay * 2);
-  assert.equal(game.capOf(t.p, clock.now), cap0 + RENT.bagBonus);
-  assert.equal(t.conn.last('me').cap, cap0 + RENT.bagBonus);
-  t2.send({ t: 'rent', i: pi, s: 0, days: 1 });
-  assert.ok(t2.conn.errs().some((m) => m.includes('이미 다른 사람')));
-  t.send({ t: 'rent', i: pi, s: 0, days: 6 });
-  assert.ok(t.conn.errs().some((m) => m.includes('최대 7일')), '선불 한도');
-  t.send({ t: 'rent', i: pi, s: 0, days: 3 });   // 연장
-  assert.ok(game.parcels.get(pi).b[0].t.until - clock.now > 4.9 * RENT.dayMs);
-  // 기간이 끝나면 가방 보너스 사라지고 다른 사람이 빌릴 수 있음
-  clock.advance(8 * RENT.dayMs);
-  assert.equal(game.capOf(t.p, clock.now), cap0);
-  t2.send({ t: 'rent', i: pi, s: 0, days: 1 });
-  assert.equal(game.parcels.get(pi).b[0].t.p, t2.p.id);
-  // 퇴거
-  t2.send({ t: 'unrent' });
-  assert.ok(!game.parcels.get(pi).b[0].t);
-  // 나라 땅의 집은 국고로 짓는다
-  game.parcels.set(pi + 1, { o: 'n:nR', b: [null, null, null, null] });
-  teleport(e, W.parcelCenter(pi + 1).x, W.parcelCenter(pi + 1).y);
-  const wood = game.nations.get('nR').stock.wood;
-  e.send({ t: 'build', i: pi + 1, s: 0, k: 'house' });
-  const hb = game.parcels.get(pi + 1).b[0];
-  assert.ok(hb && !hb.own, '나라 집은 own 없음');
-  assert.ok(game.nations.get('nR').stock.wood < wood, '국고에서 차감');
+  game.nations.set('nH', { id: 'nH', name: '임대국', emperor: e.p.id, members: [e.p.id, c.p.id], wars: {}, peace: {}, color: '#fff', gold: 0, stock: {}, capital: pi, garrison: {}, train: [], open: true, req: {} });
+  e.p.nation = 'nH'; c.p.nation = 'nH';
+  game.parcels.set(pi, { o: 'n:nH', b: [{ k: 'house', lv: 1, done: 0, x: { sz: '1' } }, null, null, null] });
+  const b = game.parcels.get(pi).b[0];
+  c.p.gold = 100;
+  c.send({ t: 'rent', i: pi, s: 0, days: 1 });
+  assert.equal(c.p.gold, 100, '돈만 내고 바로 입주 못 함');
+  assert.ok(!b.rs);
+  c.send({ t: 'rentreq', i: pi, s: 0 });
+  assert.ok(c.conn.errs().some((m) => m.includes('임대로 나온')), '내놓지 않은 집은 신청 불가');
+  clock.advance(1100);
+  c.send({ t: 'rentlist', i: pi, s: 0, pr: 40, per: 7 });
+  assert.equal(b.rl, undefined, '황제만 내놓음');
+  e.send({ t: 'rentlist', i: pi, s: 0, pr: 40, per: 7 });
+  assert.deepEqual(b.rl, { pr: 40, per: 7 });
+  clock.advance(1100);
+  x.p.gold = 100;
+  x.send({ t: 'rentreq', i: pi, s: 0 });
+  assert.ok(x.conn.errs().some((m) => m.includes('그 나라 사람만')));
+  c.send({ t: 'rentreq', i: pi, s: 0 });
+  assert.equal(b.rq[0].p, c.p.id);
+  assert.ok(e.conn.out.some((o) => o.t === 'msg' && o.m.includes('신청')), '황제에게 알림');
+  assert.equal(c.p.gold, 100, '수락 전엔 돈 안 나감');
+  clock.advance(1100);
+  e.send({ t: 'rentok', i: pi, s: 0, p: c.p.id });
+  assert.equal(c.p.gold, 60);
+  assert.equal(game.nations.get('nH').gold, 40, '나라 집 월세는 국고로');
+  assert.equal(b.rs[0].k, 'tenant'); assert.equal(b.rq, undefined);
+  assert.equal(game.capOf(c.p), D.bagCapFor(0) + D.RENT.bagBonus, '사는 동안 가방 보너스');
+  // 7일 뒤 자동 월세
+  clock.advance(7 * D.RENT.dayMs);
+  game.processDue(clock.now);
+  assert.equal(c.p.gold, 20);
+  // 나가기
+  clock.advance(1100);
+  c.send({ t: 'unrent' });
+  assert.ok(!b.rs);
+  assert.equal(game.capOf(c.p), D.bagCapFor(0));
 });
-
 test('건물 내부: 들어가기 권한·가구 저장 검증·작업·점원과 주문', async () => {
   const D = await import('../public/shared/data.js');
   const { clock, game, join, teleport } = setup();

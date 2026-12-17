@@ -81,7 +81,7 @@ test('황제는 나라 집을 돈 없이 내 집으로 쓰고, 궁전도 걸어 
   assert.equal(pc.b[2].x.sz, '1');
   e.p.gold = 0;
   e.send({ t: 'rent', i: pi, s: 2, days: 1 });
-  assert.equal(pc.b[2].t.p, e.p.id); assert.equal(pc.b[2].t.free, 1);
+  assert.equal(pc.b[2].rs[0].p, e.p.id); assert.equal(pc.b[2].rs[0].k, 'mate');
   assert.equal(e.p.gold, 0, '돈을 안 냄');
   const g = W.slotCenter(pi, 0);
   void g; void teleport; void clock;

@@ -74,7 +74,7 @@ export class Game {
       this.names.set(nameKey(v.name), id);
     }
     else if (kind === 'n') this.nations.set(id, v);
-    else if (kind === 'pc') { this.parcels.set(Number(id), v); if (v.au) this.auctions.add(Number(id)); v.b.forEach((b, sl) => { if (b && b.t) this.leases.set(b.t.p, { i: Number(id), s: sl }); }); }
+    else if (kind === 'pc') { this.parcels.set(Number(id), v); if (v.au) this.auctions.add(Number(id)); v.b.forEach((b, sl) => { if (b && b.rs) for (const r of b.rs) this.leases.set(r.p, { i: Number(id), s: sl }); }); }
     else if (kind === 'nd') this.nodes.set(Number(id), v);
     else if (kind === 'm') this.marches.set(id, v);
     else if (kind === 'f') this.forts.set(id, v);
@@ -232,7 +232,7 @@ export class Game {
 
   // 계정 정보 지우기: 나라 탈퇴 → 내 땅 삭제 → 토큰·이름·계정 삭제
   removePlayer(p, now) {
-    this.endLease(p.id);
+    this.endLease(p.id, true);
     if (p.nation) this.c_leave(p, {}, now);
     for (const [i, v] of this.parcels) {
       if (v.o !== 'p:' + p.id) continue;
@@ -252,6 +252,16 @@ export class Game {
   // 비밀번호 시스템 이전에 만든 테스트 계정(비밀번호 없음)은 로그인할 수 없으므로 시작할 때 정리한다
   purgeLegacy() {
     let migrated = false;
+    // 옛 선불 임대(b.t)는 같이 사는 사람으로 바꾼다
+    for (const [i, pc] of this.parcels) pc.b.forEach((b, s) => {
+      if (!b || !b.t) return;
+      const t = b.t; delete b.t;
+      if (t.until > Date.now() && this.players.has(t.p)) {
+        b.rs = [...(b.rs || []), t.free ? { p: t.p, pn: t.pn, k: 'mate' } : { p: t.p, pn: t.pn, k: 'tenant', rent: RENT.pricePerDay * b.lv, per: 1, next: t.until }];
+        this.leases.set(t.p, { i, s });
+      }
+      this.mark('pc:' + i); migrated = true;
+    });
     // 크기가 없던 옛 집·상점·주점은 1칸 크기의 걸어 들어가는 건물로 (안 맞는 가구는 값 돌려줌)
     for (const [i, pc] of this.parcels) pc.b.forEach((b) => {
       if (!b || !BUILDINGS[b.k] || !BUILDINGS[b.k].walkin || (b.x && b.x.sz)) return;
@@ -606,7 +616,7 @@ export class Game {
     if (b.own) return b.own === p.id || this.isResident(b, p.id);
     const n = p.nation && this.nations.get(p.nation);
     if (!n || pc.o !== 'n:' + n.id) return false;
-    if (b.k === 'house' && b.t && b.t.until > now) return b.t.p === p.id || n.emperor === p.id;
+    if (b.k === 'house' && b.rs && b.rs.length) return this.isResident(b, p.id) || n.emperor === p.id;
     return true;
   }
   // 가구를 놓을 수 있는 사람
@@ -614,7 +624,7 @@ export class Game {
     if (b.own) return b.own === p.id || this.isResident(b, p.id);
     const n = p.nation && this.nations.get(p.nation);
     if (!n || pc.o !== 'n:' + n.id) return false;
-    if (b.k === 'house' && b.t && b.t.until > now) return b.t.p === p.id;
+    if (b.k === 'house' && b.rs && b.rs.length) return this.isResident(b, p.id);
     return n.emperor === p.id || rankOf(p.fame) >= NATION.buildRankMin;
   }
   insideKey(a) { return a ? a.i + ':' + a.s : null; }
@@ -655,13 +665,13 @@ export class Game {
   }
   interiorMsg(p, pc, b, i, s, now) {
     const home = p.home && p.home.i === i && p.home.s === s ? p.home : null;
-    return { t: 'in', i, s, k: b.k, lv: b.lv, f: furnitureOf(b), x: b.x || {}, edit: this.canFurnish(p, pc, b, now), who: this.whoInside(i, s), home, own: !!b.own, owner: b.own === p.id, rs: b.rs || [] };
+    return { t: 'in', i, s, k: b.k, lv: b.lv, f: furnitureOf(b), x: b.x || {}, edit: this.canFurnish(p, pc, b, now), who: this.whoInside(i, s), home, own: !!b.own, owner: b.k === 'house' && this.houseCtl(pc, b) === p.id, rs: b.rs || [], rq: b.rq || [], rl: b.rl || null };
   }
   // 안에 있는 사람들에게 실내 변경 알림
   sendInterior(i, s) {
     const pc = this.parcels.get(i), b = pc && pc.b[s];
     if (!b) return;
-    for (const w of this.whoInside(i, s)) this.sendTo(w.id, { t: 'ifurn', i, s, f: furnitureOf(b), x: b.x || {}, rs: b.rs || [] });
+    for (const w of this.whoInside(i, s)) this.sendTo(w.id, { t: 'ifurn', i, s, f: furnitureOf(b), x: b.x || {}, rs: b.rs || [], rq: b.rq || [], rl: b.rl || null });
   }
 
   leaveBuilding(p, conn) {
@@ -916,70 +926,42 @@ export class Game {
     this.sendTo(p.id, { t: 'ordered', item: m.item });
   }
 
-  // ---------- 집 임대 ----------
-  // 지금 유효한 내 임대 집 (없으면 null)
-  leaseOf(pid, now) {
+  // ---------- 사는 집 (동거인·세입자·황제 내 집) ----------
+  // 지금 사는 집 (없으면 null)
+  leaseOf(pid) {
     const l = this.leases.get(pid);
     if (!l) return null;
     const pc = this.parcels.get(l.i), b = pc && pc.b[l.s];
-    const p = this.players.get(pid);
-    if (b && b.t && b.t.p === pid && b.t.until > now && p && p.nation && pc.o === 'n:' + p.nation) return b;
+    if (b && this.isResident(b, pid)) return b;
     this.leases.delete(pid);
     return null;
   }
-  capOf(p, now) {
-    const b = this.leaseOf(p.id, now);
+  capOf(p) {
+    const b = this.leaseOf(p.id);
     return bagCapFor(p.bagLv) + (b ? RENT.bagBonus * b.lv : 0);
   }
-
+  // 황제: 나라 집을 돈 없이 내 집으로 (다른 사람은 임대 신청 → 주인 수락)
   c_rent(p, m, now) {
     const pc = this.parcels.get(m.i), b = pc && pc.b[m.s];
-    const n = p.nation && this.nations.get(p.nation);
-    if (!n || !b || b.k !== 'house' || b.own || pc.o !== 'n:' + n.id) return '임대할 수 있는 나라 집이 아니에요.';
-    if (pc.au) return '경매 중인 땅의 집은 빌릴 수 없어요.';
+    if (!b || b.k !== 'house') return;
+    if (this.houseCtl(pc, b) !== p.id || b.own) return '임대 신청을 해 주세요. 주인이 수락하면 입주해요.';
     if (b.done > now) return '아직 짓는 중이에요.';
-    if (n.emperor !== p.id && rankOf(p.fame) > RENT.maxRank) return '기사 이상은 직접 땅을 사서 집을 지어야 해요.';
-    const mine = b.t && b.t.p === p.id && b.t.until > now;
-    if (b.t && b.t.until > now && !mine) return '이미 다른 사람이 살고 있어요.';
-    const other = this.leaseOf(p.id, now);
-    if (other && other !== b) return '이미 빌린 집이 있어요. 한 사람이 한 채만 빌릴 수 있어요.';
-    if (n.emperor === p.id) {
-      // 황제는 나라 집을 돈 없이 내 집으로 쓴다 (국고에 내는 돈은 의미가 없으니)
-      b.t = { p: p.id, pn: p.name, until: now + 3650 * RENT.dayMs, free: 1 };
-      this.leases.set(p.id, { i: m.i, s: m.s });
-      this.mark('pc:' + m.i); this.sendParcel(m.i); this.sendTo(p.id, this.me(p));
-      this.toast(p.id, `이 집을 내 집으로 정했어요. 가방이 ${RENT.bagBonus * b.lv}칸 늘어나요.`);
-      return;
-    }
-    const days = clampInt(m.days, 1, RENT.maxDays);
-    const base = mine ? b.t.until : now;
-    if ((base + days * RENT.dayMs) - now > RENT.maxDays * RENT.dayMs) return `한 번에 최대 ${RENT.maxDays}일까지만 낼 수 있어요.`;
-    const price = RENT.pricePerDay * b.lv * days;
-    if (p.gold < price) return `골드가 부족해요 (${price}골드).`;
-    p.gold -= price;
-    n.gold += price;
-    b.t = { p: p.id, pn: p.name, until: base + days * RENT.dayMs };
-    this.leases.set(p.id, { i: m.i, s: m.s });
-    this.mark('p:' + p.id); this.mark('n:' + n.id); this.mark('pc:' + m.i);
-    this.sendParcel(m.i);
-    this.sendNation(n, now);
-    this.sendTo(p.id, this.me(p));
-    this.toast(p.id, `집을 ${days}일 빌렸어요 (${price}골드). 가방이 ${RENT.bagBonus * b.lv}칸 늘어나요.`);
+    if (this.livesElsewhere(p.id, m.i, m.s)) return '이미 사는 집이 있어요. 먼저 나와야 해요.';
+    this.addResident(m.i, m.s, { p: p.id, pn: p.name, k: 'mate' });
+    this.toast(p.id, `이 집을 내 집으로 정했어요. 가방이 ${RENT.bagBonus * b.lv}칸 늘어나요.`);
   }
-
-  endLease(pid) {
+  // 나라를 떠나거나 계정을 지우면 나라 집에서 나간다 (all = 개인 집도)
+  endLease(pid, all) {
     const l = this.leases.get(pid);
     if (!l) return;
     const pc = this.parcels.get(l.i), b = pc && pc.b[l.s];
-    if (b && b.t && b.t.p === pid) { delete b.t; this.mark('pc:' + l.i); this.sendParcel(l.i); }
-    this.leases.delete(pid);
+    if (b && (all || !b.own)) this.removeResident(l.i, l.s, pid, null);
   }
-
-  c_unrent(p, m, now) {
-    if (!this.leaseOf(p.id, now)) return;
-    this.endLease(p.id);
-    this.sendTo(p.id, this.me(p));
-    this.toast(p.id, '집에서 나왔어요. 남은 기간의 임대료는 돌려받지 않아요.');
+  c_unrent(p) {
+    const l = this.leases.get(p.id);
+    if (!l || !this.leaseOf(p.id)) return;
+    this.removeResident(l.i, l.s, p.id, null);
+    this.toast(p.id, '집에서 나왔어요.');
   }
 
   // ---------- 가방 넓히기 ----------
