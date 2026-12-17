@@ -64,6 +64,19 @@ export const LAND = {
     snipeSec: 30,                       // 마지막 30초 안에 입찰하면 30초 연장
     maxPerSeller: 3,                    // 동시에 올릴 수 있는 경매 수
   },
+  // 나라 안 개인 땅: 황제가 나라 땅을 나라 사람에게 분양(고정가) 또는 나라 안 경매로 넘긴다.
+  // 땅 주인은 나라 그대로, 쓰는 사람(보유자)만 정해진다. 나라가 회수하면 산 값을 국고에서 돌려준다.
+  held: { maxPerMember: 3, minPrice: 10, reclaimRefund: 1.0 },
+};
+
+// 나라 시장: 나라에 다 지은 상점이 있으면 열린다. 상점 근처(또는 안)에서 이용.
+export const NATMARKET = {
+  shopRange: 8,          // 상점에서 이 거리 안
+  defaultRate: 0.85,     // 국고 판매가 기본값 = 중앙 시장 사는 값 × 이 비율 (황제가 바꿈)
+  orderMax: 5,           // 한 사람이 올릴 수 있는 매물 수
+  ordersMax: 60,         // 나라 전체 매물 수 (나라 행 크기 제한)
+  feeRate: 0.03,         // 회원 사이 거래 수수료 → 국고
+  priceMax: 100000,
 };
 
 export const NATION = {
@@ -89,7 +102,7 @@ export const NATION = {
 // personal: true 면 개인 자원으로 개인이 짓는다.
 export const BUILDINGS = {
   capital:   { name: '궁전',   cost: {}, time: 0, hp: 400, maxLevel: 3, unique: true, buildable: false },
-  house:     { name: '집',     cost: { wood: 30, stone: 20 }, time: 20, personal: true, maxLevel: 3, members: 2 },
+  house:     { name: '집',     cost: { wood: 30, stone: 20 }, time: 20, personal: true, holdable: true, maxLevel: 3, members: 2 },
   warehouse: { name: '창고',   cost: { wood: 60, stone: 60 }, time: 40, maxLevel: 3, storage: 400, protect: 0.12 },
   sawmill:   { name: '제재소', cost: { wood: 80, stone: 40 }, time: 45, maxLevel: 3,
                recipe: { in: { wood: 2 }, out: { plank: 1 }, cycle: 6 } },
@@ -98,8 +111,8 @@ export const BUILDINGS = {
   workshop:  { name: '공방',   cost: { plank: 40, iron: 20 }, time: 80, maxLevel: 3,
                recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 15 } },
   barracks:  { name: '병영',   cost: { plank: 40, stone: 60 }, time: 60, maxLevel: 3 },
-  shop:      { name: '상점',   cost: { plank: 30, stone: 30 }, time: 50, maxLevel: 3, enterable: true },
-  tavern:    { name: '주점',   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true },
+  shop:      { name: '상점',   cost: { plank: 30, stone: 30 }, time: 50, maxLevel: 3, enterable: true, holdable: true },
+  tavern:    { name: '주점',   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true, holdable: true },
   tower:     { name: '포탑',   cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18 },
   wall:      { name: '성벽',   cost: { stone: 120 }, time: 50, maxLevel: 3, hpBonus: 0.15 },
 };

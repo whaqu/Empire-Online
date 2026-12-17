@@ -9,6 +9,7 @@ import {
 import { armySize } from '../shared/combat.js';
 import { S, now, myNation, nodeAmount } from './state.js';
 import { groundH } from './terrain.js';
+import { natMarketHtml, natLandHtml, natAction } from './natmarket-ui.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -414,7 +415,7 @@ export class UI {
       head += `<div class="desc">${cur} · 남은 시간 <span class="cd" data-end="${v.au.end}"></span></div><div class="row"><button class="btn primary" data-a="open" data-p="auction">${v.au.s === S.you ? '경매 현황' : '입찰하기'}</button></div>`;
     }
     const b = sel.slot != null ? v.b[sel.slot] : null;
-    let body = '';
+    let body = natLandHtml(v);
     if (b) {
       const def = BUILDINGS[b.k];
       const building = b.done > now();
@@ -424,7 +425,7 @@ export class UI {
         const src = b.own ? me.bag : (S.nx ? S.nx.stock : {});
         body += `<div class="cost">업그레이드(${b.own ? '내 가방' : '국고'}): ${this.costHtml(cost, src)}</div>
           <div class="row"><button class="btn primary" data-a="upgrade">업그레이드</button>
-          ${b.k !== 'capital' && (b.own === S.you || (n && n.emp === S.you)) ? '<button class="btn small danger" data-a="demolish">철거</button>' : ''}</div>`;
+          ${b.k !== 'capital' && (b.own === S.you || (n && n.emp === S.you && !b.own)) ? '<button class="btn small danger" data-a="demolish">철거</button>' : ''}</div>`;
       }
       if (b.k === 'house' && !b.own && isOurs && !building) {
         const t = b.t && b.t.until > now() ? b.t : null;
@@ -525,6 +526,7 @@ export class UI {
     if (a === 'attackform') { this.open('army', null, { fort: b.dataset.fort }); return; }
     if (a === 'join') { this.send({ t: 'join', n: b.dataset.n }); return; }
     if (!sel || sel.type !== 'parcel') return;
+    if (a.startsWith('nat') && natAction(this, a, b.dataset, sel)) return;
     if (a === 'enter') { this.send({ t: 'enter', i: sel.i, s: sel.slot }); return; }
     if (a === 'rent') { this.send({ t: 'rent', i: sel.i, s: sel.slot, days: +b.dataset.days }); return; }
     if (a === 'unrent') { if (confirm('집에서 나갈까요? 남은 기간의 임대료는 돌려받지 않아요.')) this.send({ t: 'unrent' }); return; }
@@ -584,9 +586,10 @@ export class UI {
     const v = S.parcels.get(sel.i);
     const isOurs = n && v && v.o === 'n:' + n.id;
     let h = '<div class="list">';
-    for (const k of isOurs ? BUILD_KEYS : ['house']) {
+    const held = v && v.h && v.h.p === S.you;   // 나라에서 분양받은 내 땅: 내 재료로 집·상점·주점
+    for (const k of held ? BUILD_KEYS.filter((x) => BUILDINGS[x].holdable) : isOurs ? BUILD_KEYS : ['house']) {
       const def = BUILDINGS[k];
-      const mineB = def.personal && !isOurs;   // 나라 땅의 집은 국고로 짓고 임대한다
+      const mineB = held || (def.personal && !isOurs);   // 나라 땅의 집은 국고로 짓고 임대한다
       const src = mineB ? me.bag : (S.nx ? S.nx.stock : {});
       h += `<div class="item"><div class="grow"><div class="name">${def.name} <small>${mineB ? '내 가방' : '국고'} · ${def.time}초</small></div>
         <div class="cost">${this.costHtml(def.cost, src)}</div><small>${this.kindDesc(k)}</small></div>
@@ -631,7 +634,7 @@ export class UI {
   auctionHtml() {
     const A = LAND.auction;
     const list = [];
-    for (const [i, v] of S.parcels) if (v.au) list.push([i, v]);
+    for (const [i, v] of S.parcels) if (v.au && (!v.au.nat || v.au.nat === S.me.n)) list.push([i, v]);
     list.sort((a, b) => a[1].au.end - b[1].au.end);
     let h = '';
     if (!list.length) h = '<p class="desc">지금 경매 중인 땅이 없어요. 내 땅을 누르고 「땅 팔기」로 올릴 수 있어요.</p>';
@@ -639,7 +642,7 @@ export class UI {
       const au = v.au, c = parcelCenter(i);
       const need = au.by ? au.bid + Math.max(A.stepMin, Math.ceil(au.bid * A.stepRate)) : au.st;
       const mine = au.s === S.you, lead = au.by === S.you;
-      const ownerTxt = v.o.startsWith('n:') ? '나라 땅' : '개인 땅';
+      const ownerTxt = au.nat ? '🏛 나라 안 경매' : v.o.startsWith('n:') ? '나라 땅' : '개인 땅';
       const bs = v.b.filter(Boolean).map((b) => BUILDINGS[b.k].name).join('·');
       h += `<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="name">${ownerTxt} (${Math.round(c.x)}, ${Math.round(c.y)}) ${bs ? '· ' + bs : ''}</div>
         <small>${au.by ? `현재가 ${au.bid}골드 (${esc(au.bn || '?')}${lead ? ' · 나' : ''})` : `시작가 ${au.st}골드`} · 남은 <span class="cd" data-end="${au.end}"></span> · 판매 ${esc(au.sn || '?')}</small></div>
@@ -688,9 +691,9 @@ export class UI {
 
   pMarket() {
     const tab = (this.panelOpts && this.panelOpts.tab) || 'shop';
-    const tabs = [['shop', '거래소'], ['auction', '땅 경매'], ['trade', '개인 거래']]
+    const tabs = [['shop', '거래소'], ...(myNation() ? [['nat', '나라 시장']] : []), ['auction', '땅 경매'], ['trade', '개인 거래']]
       .map(([k, n]) => `<button class="btn small ${tab === k ? 'primary' : ''}" data-s="mtab" data-t="${k}">${n}${k === 'trade' && S.trades.size ? ' ●' : ''}</button>`).join('');
-    const body = tab === 'auction' ? this.auctionHtml() : tab === 'trade' ? this.tradeHtml() : this.shopHtml();
+    const body = tab === 'auction' ? this.auctionHtml() : tab === 'trade' ? this.tradeHtml() : tab === 'nat' ? natMarketHtml(this) : this.shopHtml();
     return ['시장', `<div style="display:flex;gap:6px;margin-bottom:8px">${tabs}</div>${body}`];
   }
   shopHtml() {
@@ -928,6 +931,7 @@ export class UI {
     }
     const s = b.dataset.s, d = b.dataset;
     const me = S.me;
+    if (s.startsWith('nat') && natAction(this, s, d, this.sel)) return;
     switch (s) {
       case 'sell': this.send({ t: 'sell', res: d.k, n: +d.n }); break;
       case 'buy': this.send({ t: 'buy', res: d.k, n: +d.n }); break;

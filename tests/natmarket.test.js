@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as W from '../public/shared/world.js';
+import { RES, NATMARKET, LAND } from '../public/shared/data.js';
+import { setup } from './helpers.js';
+
+function buyable(game, n = 2) {
+  const out = [];
+  for (let i = 0; i < W.PARCELS_PER_ROW * W.PARCELS_PER_ROW && out.length < n; i++) if (W.parcelInfo(i).buyable && !game.parcels.has(i)) out.push(i);
+  return out;
+}
+function world() {
+  const t = setup();
+  const { game, join } = t;
+  const e = join('황제님'), a = join('백성갑'), o = join('외부인');
+  const [pi, pj] = buyable(game, 2);
+  const n = { id: 'nM', name: '시장국', emperor: e.p.id, members: [e.p.id, a.p.id], wars: {}, peace: {}, color: '#fff', gold: 0, stock: { plank: 50, stone: 20 }, capital: pi, garrison: {}, train: [], open: true, req: {} };
+  game.nations.set('nM', n);
+  e.p.nation = 'nM'; a.p.nation = 'nM';
+  game.parcels.set(pi, { o: 'n:nM', b: [{ k: 'shop', lv: 1, done: 0 }, null, null, null] });
+  game.parcels.set(pj, { o: 'n:nM', b: [null, null, null, null] });
+  return { ...t, e, a, o, n, pi, pj };
+}
+const tick = (t) => t.clock.advance(1100);
+
+test('나라 시장: 상점 근처에서 국고 재료 사기, 황제 가격, 회원 매물', () => {
+  const t = world(); const { e, a, n, pi, teleport, game } = t;
+  teleport(a, 5, 5);
+  a.p.gold = 1000;
+  a.send({ t: 'natbuyres', res: 'plank', n: 10 });
+  assert.ok(a.conn.errs().some((x) => x.includes('가까이')));
+  const c = W.slotCenter(pi, 0); teleport(a, c.x, c.y + 3); teleport(e, c.x, c.y + 3);
+  tick(t); a.send({ t: 'natbuyres', res: 'plank', n: 10 });
+  const pr = Math.round(RES.plank.buy * NATMARKET.defaultRate);
+  assert.equal(a.p.bag.plank, 10);
+  assert.equal(a.p.gold, 1000 - 10 * pr);
+  assert.equal(n.gold, 10 * pr);
+  assert.equal(n.stock.plank, 40);
+  tick(t); a.send({ t: 'natprice', res: 'plank', price: 0 });
+  assert.ok(a.conn.errs().some((x) => x.includes('황제만')));
+  e.send({ t: 'natprice', res: 'plank', price: 0 });
+  tick(t); a.send({ t: 'natbuyres', res: 'plank', n: 1 });
+  assert.ok(a.conn.errs().some((x) => x.includes('팔지 않는')));
+  // 회원 매물
+  a.p.bag.wood = 8;
+  tick(t); a.send({ t: 'natorder', res: 'wood', n: 5, price: 4 });
+  assert.equal(a.p.bag.wood, 3);
+  const id = n.ord[0].id;
+  e.p.gold = 100;
+  e.send({ t: 'natfill', id, n: 3 });
+  assert.equal(e.p.bag.wood, 3);
+  assert.equal(e.p.gold, 88);
+  assert.equal(n.ord[0].n, 2);
+  tick(t); a.send({ t: 'natcancel', id });
+  assert.equal(a.p.bag.wood, 5);
+  assert.equal(n.ord.length, 0);
+  void game;
+});
+
+test('나라 땅 분양·개인 건물·회수, 나라 안 경매', () => {
+  const t = world(); const { e, a, o, n, pj, teleport, game, clock } = t;
+  a.send({ t: 'natlist', i: pj, price: 100 });
+  assert.ok(a.conn.errs().some((x) => x.includes('황제만')));
+  e.send({ t: 'natlist', i: pj, price: 100 });
+  assert.equal(game.parcels.get(pj).ns, 100);
+  a.p.gold = 500; a.p.bag = { wood: 100, stone: 100 };
+  a.send({ t: 'natbuyland', i: pj });
+  assert.equal(game.parcels.get(pj).h.p, a.p.id);
+  assert.equal(a.p.gold, 400); assert.equal(n.gold, 100);
+  // 보유자는 자기 재료로 집을 짓는다, 황제도 남의 분양지엔 못 짓는다
+  const c = W.slotCenter(pj, 0); teleport(a, c.x, c.y + 2); teleport(e, c.x, c.y + 2);
+  tick(t); a.send({ t: 'build', i: pj, s: 0, k: 'house' });
+  assert.equal(game.parcels.get(pj).b[0].own, a.p.id);
+  assert.equal(a.p.bag.wood, 70);
+  tick(t); a.send({ t: 'build', i: pj, s: 1, k: 'sawmill' });
+  assert.ok(a.conn.errs().some((x) => x.includes('집·상점·주점')));
+  e.p.fame = 999;
+  tick(t); e.send({ t: 'build', i: pj, s: 1, k: 'house' });
+  assert.ok(e.conn.errs().some((x) => x.includes('분양받은')));
+  tick(t); e.send({ t: 'demolish', i: pj, s: 0 });
+  assert.ok(game.parcels.get(pj).b[0], '황제도 개인 건물은 철거 못 함');
+  // 회수: 산 값을 국고에서 돌려줌, 건물은 나라 것
+  tick(t); e.send({ t: 'natreclaim', i: pj });
+  assert.equal(a.p.gold, 500); assert.equal(n.gold, 0);
+  assert.equal(game.parcels.get(pj).h, undefined);
+  assert.equal(game.parcels.get(pj).b[0].own, undefined);
+  // 나라 안 경매
+  tick(t); e.send({ t: 'natauction', i: pj, start: 50, min: 10 });
+  o.p.gold = 999;
+  o.send({ t: 'bid', i: pj, amt: 60 });
+  assert.ok(o.conn.errs().some((x) => x.includes('그 나라 사람만')));
+  tick(t); a.send({ t: 'bid', i: pj, amt: 50 });
+  assert.equal(a.p.gold, 450);
+  clock.advance(11 * 60000);
+  game.processDue(clock.now);
+  assert.equal(game.parcels.get(pj).h.p, a.p.id);
+  assert.equal(game.parcels.get(pj).o, 'n:nM', '땅 주인은 여전히 나라');
+  assert.equal(n.gold, 50);
+  // 나라를 떠나면 분양지는 나라로
+  tick(t); a.send({ t: 'leave' });
+  assert.equal(game.parcels.get(pj).h, undefined);
+  void LAND;
+});

@@ -5,6 +5,7 @@
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
 import { checkLayout, furnitureOf, roomDims } from '../public/shared/interior.js';
+import { natMarket } from './natmarket.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, INTERIOR, FURNITURE, WORK, SERVICE,
@@ -361,6 +362,7 @@ export class Game {
     return {
       t: 'nx', id: n.id, stock: n.stock, gold: n.gold, gar: n.garrison, train: n.train,
       cap: this.storageCap(n), maxMem: this.memberCap(n), req: Object.keys(n.req || {}),
+      mk: Object.fromEntries(RES_KEYS.map((k) => [k, this.natPrice(n, k)])), ord: n.ord || [],
     };
   }
   sendNation(n, now) {
@@ -827,7 +829,7 @@ export class Game {
     const at = this.insideBuilding(conn);
     if (!at || !SERVICE[at.b.k]) return;
     const n = p.nation && this.nations.get(p.nation);
-    if (!n || at.pc.o !== 'n:' + n.id) return '이 가게 나라 사람만 점원이 될 수 있어요.';
+    if (at.b.own !== p.id && (!n || at.pc.o !== 'n:' + n.id)) return '가게 주인이나 이 나라 사람만 점원이 될 수 있어요.';
     if (m.on) {
       for (const w of this.whoInside(at.i, at.s)) if (w.clerk && w.id !== p.id) return '이미 점원이 있어요.';
       conn.att.clerk = true;
@@ -852,7 +854,10 @@ export class Game {
     const tip = Math.floor(item.price * SERVICE.clerkShare);
     p.gold -= item.price;
     clerk.gold += tip;
-    if (n) { n.gold += item.price - tip; this.mark('n:' + n.id); }
+    const owner = at.b.own && this.players.get(at.b.own);
+    if (owner && owner.id !== clerk.id) { owner.gold += item.price - tip; this.mark('p:' + owner.id); this.sendTo(owner.id, this.me(owner)); }
+    else if (owner) clerk.gold += item.price - tip;
+    else if (n) { n.gold += item.price - tip; this.mark('n:' + n.id); }
     log.push(now);
     this.addXp(p, item.xp);
     this.mark('p:' + p.id); this.mark('p:' + clerk.id);
@@ -1115,9 +1120,14 @@ export class Game {
     if (amt < need) return `최소 ${need}골드부터 입찰할 수 있어요.`;
     const extra = au.by === p.id ? amt - au.bid : amt;
     if (p.gold < extra) return '골드가 부족해요.';
-    let own = this.ownedBy('p:' + p.id).length;
-    for (const j of this.auctions) { const q = this.parcels.get(j); if (q && q.au && q.au.by === p.id && j !== i) own++; }
-    if (au.by !== p.id && own >= LAND.maxPerPlayer) return `개인 땅은 최대 ${LAND.maxPerPlayer}필지까지예요.`;
+    if (au.nat) {
+      if (p.nation !== au.nat) return '그 나라 사람만 입찰할 수 있어요.';
+      if (au.by !== p.id && this.heldBy(p.id).length >= LAND.held.maxPerMember) return `나라 안 개인 땅은 최대 ${LAND.held.maxPerMember}필지예요.`;
+    } else {
+      let own = this.ownedBy('p:' + p.id).length;
+      for (const j of this.auctions) { const q = this.parcels.get(j); if (q && q.au && q.au.by === p.id && j !== i) own++; }
+      if (au.by !== p.id && own >= LAND.maxPerPlayer) return `개인 땅은 최대 ${LAND.maxPerPlayer}필지까지예요.`;
+    }
     if (au.by && au.by !== p.id) {
       const prev = this.players.get(au.by);
       if (prev) { prev.gold += au.bid; this.mark('p:' + prev.id); this.sendTo(prev.id, this.me(prev)); this.toast(prev.id, `땅 경매에서 더 높은 입찰이 들어왔어요. ${au.bid}골드를 돌려받았어요.`); }
@@ -1149,9 +1159,19 @@ export class Game {
     const pc = this.parcels.get(i);
     if (!pc || !pc.au) { this.auctions.delete(i); return; }
     const au = pc.au;
-    const stillSeller = au.sk === 'p' ? pc.o === 'p:' + au.s : pc.o.startsWith('n:');
+    const stillSeller = au.nat ? pc.o === 'n:' + au.nat : au.sk === 'p' ? pc.o === 'p:' + au.s : pc.o.startsWith('n:');
     const buyer = au.by && this.players.get(au.by);
-    if (!stillSeller || !buyer) { this.abortAuction(i); this.sendParcel(i); return; }
+    if (!stillSeller || !buyer || (au.nat && buyer.nation !== au.nat)) { this.abortAuction(i); this.sendParcel(i); return; }
+    if (au.nat) {
+      // 나라 안 경매: 낙찰자는 땅을 분양받는다 (값은 전액 국고로)
+      const n = this.nations.get(au.nat);
+      n.gold += au.bid; this.mark('n:' + n.id);
+      this.giveHeld(pc, buyer, au.bid);
+      delete pc.au; this.auctions.delete(i);
+      this.mark('pc:' + i); this.sendParcel(i); this.sendNation(n, this.now || Date.now());
+      this.toast(buyer.id, `나라 땅 경매에서 낙찰받았어요! (${au.bid}골드)`);
+      return;
+    }
     const fee = Math.floor(au.bid * LAND.auction.feeRate), get = au.bid - fee;
     if (au.sk === 'n') {
       const n = this.nations.get(pc.o.slice(2));
@@ -1291,6 +1311,9 @@ export class Game {
     const n = p.nation && this.nations.get(p.nation);
     if (!n) return;
     this.endLease(p.id);
+    this.dropHeldOf(p.id);
+    for (const o of (n.ord || []).filter((x) => x.p === p.id)) this.returnOrder(n, o);
+    n.ord = (n.ord || []).filter((x) => x.p !== p.id);
     n.members = n.members.filter((id) => id !== p.id);
     p.nation = null; p.fame = 0;
     this.mark('p:' + p.id); this.mark('n:' + n.id);
@@ -1375,10 +1398,13 @@ export class Game {
     const n = p.nation && this.nations.get(p.nation);
     const mine = pc.o === 'p:' + p.id || (n && pc.o === 'n:' + n.id);
     if (!mine) return '내 땅(또는 우리 나라 땅)에만 지을 수 있어요.';
+    const held = pc.h && pc.h.p === p.id;
+    if (pc.h && !held) return `${pc.h.pn}님이 분양받은 땅이에요.`;
+    if (held && !def.holdable) return '분양받은 땅에는 집·상점·주점만 지을 수 있어요.';
     if (pc.au) return '경매 중인 땅에는 지을 수 없어요.';
     if (pc.b[slot]) return '이미 건물이 있어요.';
     if (!this.near(p, slotCenter(i, slot), PLAYER.interactRange + 2, now)) return '지을 곳 가까이 가야 해요.';
-    if (def.personal && pc.o === 'p:' + p.id) {
+    if ((def.personal && pc.o === 'p:' + p.id) || held) {
       for (const [k, v] of Object.entries(def.cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
       for (const [k, v] of Object.entries(def.cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
       pc.b[slot] = { k: kind, lv: 1, done: now + def.time * 1000, own: p.id };
@@ -1438,7 +1464,7 @@ export class Game {
     if (!b || b.k === 'capital') return;
     if (pc.au) return '경매 중인 땅의 건물은 철거할 수 없어요.';
     const n = p.nation && this.nations.get(p.nation);
-    const ok = b.own === p.id || (n && pc.o === 'n:' + n.id && n.emperor === p.id);
+    const ok = b.own ? b.own === p.id : (n && pc.o === 'n:' + n.id && n.emperor === p.id);
     if (!ok) return '철거 권한이 없어요.';
     pc.b[m.s] = null;
     this.mark('pc:' + m.i);
@@ -1779,3 +1805,6 @@ export class Game {
 }
 
 export { bagCount };
+
+// 나라 시장·땅 분양 기능 붙이기
+Object.assign(Game.prototype, natMarket);
