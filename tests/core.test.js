@@ -345,3 +345,35 @@ test('건물은 통과할 수 없고, 건물 안에서 시작해도 빠져나올
   const out = W.clipMove(c.x, c.y, c.x + 8, c.y);   // 건물 안에서 시작
   assert.ok(out.x > c.x + 1.4, '안에서 나올 수 있음');
 });
+
+test('나라 땅 순간이동: 내 나라 땅만, 대기 시간 있음', () => {
+  const { clock, game, join, teleport } = setup();
+  const a = join('텔레이');
+  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  const far = findParcel((i) => W.parcelInfo(i).buyable, pi + 40);
+  game.nations.set('nT', { id: 'nT', name: '텔나라', emperor: a.p.id, members: [a.p.id], wars: {}, peace: {}, color: '#fff' });
+  a.p.nation = 'nT';
+  game.parcels.set(far, { o: 'n:nT', b: [null, null, null, null] });
+  game.parcels.set(pi, { o: 'p:other', b: [null, null, null, null] });
+  teleport(a, W.CENTER.x, W.CENTER.y);
+  const fc = W.parcelCenter(far), pc = W.parcelCenter(pi);
+  a.send({ t: 'tp', x: pc.x, y: pc.y });
+  assert.ok(a.conn.errs().some((m) => m.includes('내 나라 땅')), '남의 땅은 거절');
+  a.send({ t: 'tp', x: fc.x, y: fc.y });
+  assert.ok(Math.hypot(a.conn.att.mv.tx - fc.x, a.conn.att.mv.ty - fc.y) < 6, '나라 땅으로 이동');
+  assert.ok(a.conn.last('fix').tp);
+  a.send({ t: 'tp', x: fc.x, y: fc.y });
+  assert.ok(a.conn.errs().some((m) => m.includes('초 뒤')), '대기 시간');
+  clock.advance(21000);
+  a.send({ t: 'tp', x: fc.x, y: fc.y });
+  assert.equal(a.conn.errs().filter((m) => m.includes('초 뒤')).length, 1);
+});
+
+test('중앙 마을은 나라가 없어도 순간이동할 수 있다', () => {
+  const { clock, join, teleport } = setup();
+  const a = join('뜨내기');
+  teleport(a, W.CENTER.x + 120, W.CENTER.y + 120);
+  a.send({ t: 'tp', x: W.CENTER.x, y: W.CENTER.y + 3 });
+  assert.ok(Math.hypot(a.conn.att.mv.tx - W.CENTER.x, a.conn.att.mv.ty - W.CENTER.y) <= 5);
+  assert.equal(a.conn.errs().length, 0);
+});

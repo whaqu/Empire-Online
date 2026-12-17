@@ -21,6 +21,7 @@ export const PLAYER = {
   syncMs: 1000,         // 위치 저장 주기 (움직이는 동안)
   syncRate: 1.5,        // 서버가 인정하는 최대 속도 배율 (지연·방향전환 여유)
   syncCapSec: 2,        // 한꺼번에 인정하는 최대 이동 (초 단위)
+  tpCooldownSec: 20,    // 나라 땅 순간이동 대기 시간
   rangeSlack: 0.8,      // 거리 판정 여유 (타일) — 위치 저장이 조금 늦어도 되게
 };
 

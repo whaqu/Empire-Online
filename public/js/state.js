@@ -52,10 +52,10 @@ export function apply(m) {
       const p = S.players.get(m.id);
       // 내 이동은 브라우저가 이미 처리 중이다 → 서버가 되돌려 보낸 내 이동은 잠시 무시 (되감김 방지)
       if (m.id === S.you && performance.now() < S.steerUntil) break;
-      if (p) { p.mv = m.mv; p.g = null; }
+      if (p) { p.mv = m.mv; p.g = null; if (m.tp) p.sx = undefined; }
       break;
     }
-    case 'fix': { const p = S.players.get(S.you); S.steerUntil = 0; if (p) p.mv = m.mv; break; }
+    case 'fix': { const p = S.players.get(S.you); S.steerUntil = 0; if (p) { p.mv = m.mv; p.g = null; if (m.tp) p.sx = undefined; } break; }
     case 'g': { const p = S.players.get(m.id); if (p) { p.g = m.node; if (m.mv) p.mv = m.mv; } break; }
     case 'me': S.me = m; { const p = S.players.get(m.id); if (p) p.n = m.n; } if (!m.n) S.nx = null; break;
     case 'nat': S.nations.set(m.n.id, m.n); for (const mem of m.n.mem) { const p = S.players.get(mem.id); if (p) p.n = m.n.id; } break;

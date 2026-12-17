@@ -417,6 +417,28 @@ export class UI {
     if (b.k === 'capital') return '· 국고·기부 장소, 점령되면 나라가 넘어가요';
     return this.kindDesc(b.k) ? '· ' + this.kindDesc(b.k) : '';
   }
+  // 접속자 목록: 소속국별로 묶어서 보여준다
+  onlineHtml() {
+    const rows = [...S.players.values()].filter((p) => p.name);
+    const natName = (p) => { const n = p.n && S.nations.get(p.n); return n ? n.name : null; };
+    rows.sort((a, b) => (natName(a) || '힣').localeCompare(natName(b) || '힣') || a.name.localeCompare(b.name));
+    let h = `<h3>접속자 ${rows.length}명</h3>`;
+    for (const p of rows) {
+      const nn = natName(p);
+      const emp = nn && S.nations.get(p.n).emp === p.id ? ' 👑' : '';
+      h += `<div class="onl-row${p.id === S.you ? ' me' : ''}"><b>${esc(p.name)}${emp}</b><span class="nat">${nn ? '「' + esc(nn) + '」' : '무소속'}</span></div>`;
+    }
+    return h;
+  }
+  pOnline() { return ['접속자', `<div class="onl">${this.onlineHtml()}</div>`]; }
+  showTab(on) {
+    const el = $('tab');
+    clearInterval(this.tabTimer);
+    if (!on || !S.you) { el.classList.add('hidden'); return; }
+    const draw = () => { el.innerHTML = this.onlineHtml(); };
+    draw(); el.classList.remove('hidden');
+    this.tabTimer = setInterval(draw, 1000);
+  }
   pname(id) { const p = S.players.get(id); if (p) return p.name; for (const n of S.nations.values()) { const m = n.mem.find((x) => x.id === id); if (m) return m.name; } return '?'; }
 
   onCtxClick(e) {
@@ -466,7 +488,7 @@ export class UI {
     if (!this.panel || !S.me) return;
     const body = $('sheet-body');
     if (!force && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, battle: this.pBattle, map: this.pMap }[this.panel];
+    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, online: this.pOnline, battle: this.pBattle, map: this.pMap }[this.panel];
     if (!fn) return;
     const [title, html] = fn.call(this);
     $('sheet-title').textContent = title;
@@ -702,7 +724,10 @@ export class UI {
   }
 
   pMap() {
-    let h = '<canvas id="bigmap" width="512" height="512" style="width:100%;border-radius:12px;image-rendering:pixelated"></canvas><p class="desc">지도를 누르면 그쪽을 둘러봐요.</p>';
+    const mine = myNation();
+    let h = '<canvas id="bigmap" width="720" height="720" style="width:100%;border-radius:12px"></canvas>';
+    h += `<div class="row" style="margin:8px 0"><button class="btn primary" data-s="tptown">중앙 마을로 순간이동</button></div>`;
+    h += mine ? `<p class="desc">지도를 누르면 그쪽을 둘러봐요. <b>「${esc(mine.name)}」 땅</b>이나 <b>중앙 마을</b>을 누르면 어디서든 그곳으로 순간이동해요 (${PLAYER.tpCooldownSec}초에 한 번).</p>` : '<p class="desc">지도를 누르면 그쪽을 둘러봐요. <b>중앙 마을</b>은 누구나 순간이동할 수 있고, 나라에 속하면 나라 땅도 가능해요.</p>';
     setTimeout(() => this.drawBigMap(), 0);
     return ['지도', h];
   }
@@ -718,9 +743,13 @@ export class UI {
     const b = e.target.closest('[data-s]');
     if (!b) {
       if (e.target.id === 'bigmap') {
-        const r = e.target.getBoundingClientRect();
-        this.cam.panTo((e.clientX - r.left) / r.width * WORLD.size, (e.clientY - r.top) / r.height * WORLD.size);
-        this.close();
+        const r = e.target.getBoundingClientRect(), M = e.target.width;
+        const q = this.canvasToBig((e.clientX - r.left) / r.width * M, (e.clientY - r.top) / r.height * M, M);
+        const v = S.parcels.get(parcelIndex(q.x, q.y)), n = myNation();
+        if (q.x < 0 || q.y < 0 || q.x >= WORLD.size || q.y >= WORLD.size) return;
+        const inTown = Math.hypot(q.x - CENTER.x, q.y - CENTER.y) <= TOWN_R;
+        if (inTown || (n && v && v.o === 'n:' + n.id)) { this.send({ t: 'tp', x: +q.x.toFixed(1), y: +q.y.toFixed(1) }); this.close(); }
+        else { this.cam.panTo(q.x, q.y); this.close(); }
       }
       return;
     }
@@ -731,6 +760,7 @@ export class UI {
       case 'buy': this.send({ t: 'buy', res: d.k, n: +d.n }); break;
       case 'donate': this.send({ t: 'donate', res: { [d.k]: +d.n } }); break;
       case 'dgold': this.send({ t: 'donate', res: {}, gold: Math.min(+d.n, me.gold) }); break;
+      case 'tptown': this.send({ t: 'tp', x: CENTER.x, y: CENTER.y + TOWN_R - 2 }); this.close(); break;
       case 'gotown': this.moveTo(CENTER.x, CENTER.y + TOWN_R - 2); this.close(); break;
       case 'join': this.send({ t: 'join', n: d.n }); break;
       case 'goto': { const o = S.nations.get(d.n); if (o) { const c = parcelCenter(o.cap); this.cam.panTo(c.x, c.y); this.close(); } break; }
@@ -791,6 +821,7 @@ export class UI {
   onMsg(m) {
     if (m.t === 'g' && m.id === S.you) { this.gStart = now(); this.stopSent = false; this.shownGot = 0; this.gEv = (m.ev || []).map((e) => ({ ...e })); }
     if (m.t === 'welcome') this.intro = performance.now();
+    if (m.t === 'fix' && m.tp) { this.cam.pan.x = 0; this.cam.pan.y = 0; this.cam.tx = m.mv.tx; this.cam.tz = m.mv.ty; this.scene.marker = null; }
     if (m.t === 'qdone') {
       const r = m.reward, q = QUESTS[m.i];
       sfx.quest(); confetti(60);
@@ -930,14 +961,25 @@ export class UI {
     ctx.putImageData(img, 0, 0);
     this.miniBase = cv;
   }
+  // 지도는 게임 화면과 같은 각도로 돌려서 그린다 (화면 위쪽 = 지도 위쪽)
+  mapRot() { return Math.PI / 2 - this.cam.yaw; }
   drawMini() {
     if (!this.miniBase) return;
-    const ctx = $('mini').getContext('2d');
-    ctx.drawImage(this.miniBase, 0, 0);
-    this.drawOwners(ctx, 128 / WORLD.size);
-    const p = this.myPos();
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000';
-    ctx.beginPath(); ctx.arc(p.x / 4, p.y / 4, 3, 0, 7); ctx.fill(); ctx.stroke();
+    const cv = $('mini'), ctx = cv.getContext('2d');
+    const W = cv.width, R = 44;              // 내 주변 반지름 44타일
+    const p = this.myPos(), k = W / (R * 2);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, W);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(W / 2, W / 2, W / 2, 0, 7); ctx.clip();
+    ctx.fillStyle = '#1b3a52'; ctx.fillRect(0, 0, W, W);
+    ctx.translate(W / 2, W / 2); ctx.rotate(this.mapRot()); ctx.scale(k, k); ctx.translate(-p.x, -p.y);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.miniBase, 0, 0, WORLD.size, WORLD.size);
+    this.drawOwners(ctx, 1);
+    ctx.restore();
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(W / 2, W / 2, 3.2, 0, 7); ctx.fill(); ctx.stroke();
   }
   drawOwners(ctx, k) {
     for (const [i, v] of S.parcels) {
@@ -952,18 +994,37 @@ export class UI {
       ctx.fillRect(c.x * k - 2, c.y * k - 2, 4, 4);
     }
   }
+  // 큰 지도: 월드 좌표 <-> 캔버스 좌표 (돌려서 그림)
+  bigK(M) { return M / (WORLD.size * Math.SQRT2); }
+  bigToCanvas(x, y, M) {
+    const r = this.mapRot(), c = Math.cos(r), s = Math.sin(r), k = this.bigK(M);
+    const dx = x - WORLD.size / 2, dy = y - WORLD.size / 2;
+    return { x: M / 2 + k * (c * dx - s * dy), y: M / 2 + k * (s * dx + c * dy) };
+  }
+  canvasToBig(cx, cy, M) {
+    const r = this.mapRot(), c = Math.cos(r), s = Math.sin(r), k = this.bigK(M);
+    const vx = (cx - M / 2) / k, vy = (cy - M / 2) / k;
+    return { x: c * vx + s * vy + WORLD.size / 2, y: -s * vx + c * vy + WORLD.size / 2 };
+  }
   drawBigMap() {
     const cv = $('bigmap');
     if (!cv || !this.miniBase) return;
-    const ctx = cv.getContext('2d');
+    const M = cv.width, ctx = cv.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, M, M);
+    ctx.save();
+    const k = this.bigK(M);
+    ctx.translate(M / 2, M / 2); ctx.rotate(this.mapRot()); ctx.scale(k, k); ctx.translate(-WORLD.size / 2, -WORLD.size / 2);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.miniBase, 0, 0, 512, 512);
+    ctx.drawImage(this.miniBase, 0, 0, WORLD.size, WORLD.size);
     this.drawOwners(ctx, 1);
-    const p = this.myPos();
+    ctx.restore();
+    const me = this.myPos(), q = this.bigToCanvas(me.x, me.y, M);
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif';
-    for (const n of S.nations.values()) { const c = parcelCenter(n.cap); ctx.fillText(n.name, c.x + 6, c.y - 6); }
+    ctx.beginPath(); ctx.arc(q.x, q.y, 6, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 3; ctx.font = 'bold 15px sans-serif';
+    { const t = this.bigToCanvas(CENTER.x, CENTER.y, M); ctx.strokeText('중앙 마을', t.x + 7, t.y - 7); ctx.fillText('중앙 마을', t.x + 7, t.y - 7); }
+    for (const n of S.nations.values()) { const c = parcelCenter(n.cap), t = this.bigToCanvas(c.x, c.y, M); ctx.strokeText(n.name, t.x + 7, t.y - 7); ctx.fillText(n.name, t.x + 7, t.y - 7); }
   }
 }
 

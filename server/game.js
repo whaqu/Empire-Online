@@ -10,7 +10,7 @@ import {
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
-  nodeById, clipMove, posAt, walkable, setBlocker, parcelInfo, parcelCenter, slotCenter, parcelIndex,
+  nodeById, clipMove, posAt, walkable, setBlocker, parcelOrigin, parcelInfo, parcelCenter, slotCenter, parcelIndex,
   forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld,
 } from '../public/shared/world.js';
 import { resolveBattle, armySize } from '../public/shared/combat.js';
@@ -405,6 +405,43 @@ export class Game {
     conn.att.mv = { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: now, sp: PLAYER.speed };
     conn.saveAtt();
     this.broadcast({ t: 'mv', id: p.id, mv: conn.att.mv });
+  }
+
+  // 나라 땅 순간이동: 내가 속한 나라의 땅이면 어디서든 지도를 눌러 이동
+  c_tp(p, m, now, conn) {
+    if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
+    const wait = (conn.tpAt || 0) + PLAYER.tpCooldownSec * 1000 - now;
+    const town = Math.hypot(m.x - CENTER.x, m.y - CENTER.y) <= TOWN_R;
+    let best = null;
+    if (town) {
+      // 중앙 마을은 누구나 순간이동 가능
+      const d = Math.hypot(m.x - CENTER.x, m.y - CENTER.y), k = d > TOWN_R - 1 ? (TOWN_R - 1) / d : 1;
+      best = { x: CENTER.x + (m.x - CENTER.x) * k, y: CENTER.y + (m.y - CENTER.y) * k };
+      if (!walkable(best.x, best.y)) best = { x: CENTER.x, y: CENTER.y + TOWN_R - 2 };
+    }
+    if (!town && !p.nation) return '나라에 속해야 나라 땅으로 순간이동할 수 있어요. (중앙 마을은 누구나 가능)';
+    if (wait > 0) return `순간이동은 ${Math.ceil(wait / 1000)}초 뒤에 다시 쓸 수 있어요.`;
+    if (!town) {
+      const i = parcelIndex(m.x, m.y);
+      const v = this.parcels.get(i);
+      if (!v || v.o !== 'n:' + p.nation) return '내 나라 땅이나 중앙 마을만 순간이동할 수 있어요.';
+      // 요청한 곳이 건물·물이면 그 필지 안에서 가장 가까운 걸을 수 있는 곳으로
+      const o = parcelOrigin(i), P = WORLD.parcel;
+      let bd = 1e9;
+      for (let yy = 0.5; yy < P; yy += 1) for (let xx = 0.5; xx < P; xx += 1) {
+        const x = o.x + xx, y = o.y + yy;
+        if (!walkable(x, y)) continue;
+        const d = Math.hypot(x - m.x, y - m.y);
+        if (d < bd) { bd = d; best = { x, y }; }
+      }
+      if (!best) return '그 땅에는 설 곳이 없어요.';
+    }
+    this.settleGather(p, conn, now);
+    conn.tpAt = now;
+    conn.att.mv = { fx: best.x, fy: best.y, tx: best.x, ty: best.y, t0: now, sp: PLAYER.speed };
+    conn.saveAtt();
+    conn.send({ t: 'fix', tp: 1, mv: conn.att.mv });
+    this.broadcast({ t: 'mv', id: p.id, mv: conn.att.mv, tp: 1 }, p.id);
   }
 
   // ---------- 채집 ----------

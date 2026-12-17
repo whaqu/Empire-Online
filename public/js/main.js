@@ -145,6 +145,7 @@ const keys = new Set();
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
+  if (k === 'tab') { e.preventDefault(); if (!e.repeat) ui.showTab(true); return; }
   keys.add(k);
   if (k === 'b' || k === 'i') ui.open('bag');
   else if (k === 'n') ui.open('nation');
@@ -153,8 +154,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'escape') ui.close();
   else if (k === ' ') { if (S.players.get(S.you)?.g != null) net.send({ t: 'stop' }); }
 });
-window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('keyup', (e) => { if (e.key === 'Tab') ui.showTab(false); keys.delete(e.key.toLowerCase()); });
+window.addEventListener('blur', () => { keys.clear(); ui.showTab(false); });
 // ---------- 방향 이동 (WASD / 조이스틱) ----------
 // 방향이 바뀔 때만 멀리 있는 목표를 보낸다 → 메시지가 아주 적다 (서버 한도 절약)
 const joy = { x: 0, y: 0, on: false };
@@ -320,7 +321,7 @@ function loop(ts) {
     ui.updateLabels();
     uiTimer += dt; miniTimer += dt;
     if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
-    if (miniTimer > 1) { miniTimer = 0; ui.drawMini(); }
+    if (miniTimer > 0.2) { miniTimer = 0; ui.drawMini(); }
   }
 }
 requestAnimationFrame(loop);
