@@ -214,3 +214,6 @@ body.touch .ctxx { top: 50%; transform: translateY(-50%); }
 
 .tgrid { display: grid; grid-template-columns: 70px 1fr 1fr; gap: 6px 8px; align-items: center; font-size: 14px; }
 .tgrid input { width: 100%; min-width: 0; }
+
+#ctx:has(.ctxpill) { background: none; border: 0; box-shadow: none; padding: 0; width: auto; right: auto; }
+.ctxpill { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 13px; opacity: .85; }

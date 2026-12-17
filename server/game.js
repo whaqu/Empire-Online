@@ -4,6 +4,7 @@
 // store: { put(key, obj), del(key) }   — 변경분만 쓴다
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
+import { checkLayout } from '../public/shared/interior.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, INTERIOR, FURNITURE, WORK, SERVICE,
@@ -633,33 +634,9 @@ export class Game {
     const at = this.insideBuilding(conn);
     if (!at) return;
     if (!this.canFurnish(p, at.pc, at.b, now)) return '이 건물은 꾸밀 권한이 없어요.';
-    const size = INTERIOR.size[at.b.k];
-    if (!size || !Array.isArray(m.items) || m.items.length > INTERIOR.maxItems) return `가구는 최대 ${INTERIOR.maxItems}개까지예요.`;
-    const [W, D] = size;
-    const fixed = INTERIOR.fixed[at.b.k] || [];
-    const clean = [], floor = fixed.map((f) => ({ x: f.x, z: f.z, w: f.w, d: f.d })), wall = [];
-    for (const it of m.items) {
-      const def = it && FURNITURE[it.k];
-      if (!def || !Number.isFinite(it.x) || !Number.isFinite(it.z)) return '가구 정보가 올바르지 않아요.';
-      const r = ((Math.floor(it.r) % 4) + 4) % 4;
-      const w = r % 2 ? def.d : def.w, d = r % 2 ? def.w : def.d;
-      const x = Math.round(it.x * 20) / 20, z = Math.round(it.z * 20) / 20;
-      if (Math.abs(x) + w / 2 > W / 2 + 1e-6 || Math.abs(z) + d / 2 > D / 2 + 1e-6) return '방 밖으로 나가는 가구가 있어요.';
-      const hit = (q) => Math.abs(x - q.x) < (w + q.w) / 2 - 0.01 && Math.abs(z - q.z) < (d + q.d) / 2 - 0.01;
-      if (def.wall) {
-        // 벽 그림: 벽에 붙어 있어야 하고, 문 자리는 피한다
-        const onWall = Math.abs(x) + w / 2 >= W / 2 - 0.2 || Math.abs(z) + d / 2 >= D / 2 - 0.2;
-        if (!onWall) return '벽 그림은 벽에 걸어야 해요.';
-        if (z + d / 2 > D / 2 - 0.2 && Math.abs(x) - w / 2 < INTERIOR.doorW / 2) return '문 자리에는 걸 수 없어요.';
-        for (const q of wall) if (hit(q)) return '그림이 서로 겹쳐요.';
-        wall.push({ x, z, w, d });
-      } else if (!def.flat) {
-        if (Math.abs(x) - w / 2 < INTERIOR.doorW / 2 && z + d / 2 > D / 2 - INTERIOR.doorClear) return '문 앞에는 가구를 놓을 수 없어요.';
-        for (const q of floor) if (hit(q)) return '가구가 서로 겹쳐요.';
-        floor.push({ x, z, w, d });
-      }
-      clean.push([it.k, x, z, r]);
-    }
+    const chk = checkLayout(at.b.k, m.items);
+    if (chk.err) return chk.err;
+    const clean = chk.items;
     // 값 계산: 늘어난 가구는 내가 사고, 줄어든 가구는 절반을 돌려받는다
     const cnt = (arr) => { const c = {}; for (const a of arr) c[a[0]] = (c[a[0]] || 0) + 1; return c; };
     const oldC = cnt(at.b.f || []), newC = cnt(clean);

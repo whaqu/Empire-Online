@@ -6,7 +6,7 @@ export const S = {
   you: null, offset: 0, steerUntil: 0, me: null, nx: null, slow: false,
   players: new Map(), nations: new Map(), parcels: new Map(), nodes: new Map(),
   forts: [], marches: new Map(), trades: new Map(),
-  ver: 0, nodeVer: 0, parcelVer: 0,
+  ver: 0, nodeVer: 0, parcelVer: 0, inside: null,
   listeners: [],
 };
 
@@ -61,6 +61,7 @@ export function apply(m) {
     case 'nat': S.nations.set(m.n.id, m.n); for (const mem of m.n.mem) { const p = S.players.get(mem.id); if (p) p.n = m.n.id; } break;
     case 'natdel': S.nations.delete(m.id); break;
     case 'nx': S.nx = m; break;
+    case 'ifurn': { const v = S.parcels.get(m.i); if (v && v.b[m.s]) { v.b[m.s].f = m.f; S.parcelVer++; } break; }
     case 'pc': if (m.v) S.parcels.set(m.i, m.v); else S.parcels.delete(m.i); S.parcelVer++; break;
     case 'nd': S.nodes.set(m.id, { a: m.a, t: m.at }); S.nodeVer++; break;
     case 'mr': S.marches.set(m.m.id, m.m); break;

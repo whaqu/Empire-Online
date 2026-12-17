@@ -282,7 +282,7 @@ export class UI {
 
   // 서 있는 자리의 배너: 클릭 없이 자동. 가까운 채집 노드 > 마을 > 요새 > 내가 서 있는 땅(칸).
   autoHere() {
-    if (!S.me || !S.you) return;
+    if (!S.me || !S.you || S.inside) return;
     if (this.sel && !this.sel.auto) return;
     const tn = performance.now();
     if (tn - (this.hereT || 0) < 150) return;
@@ -309,6 +309,7 @@ export class UI {
     if (this.hereDismiss === key) return;
     if (this.sel && this.sel.auto && this.sel.key === key) { this.renderCtx(); return; }
     this.hereDismiss = null;
+    this.ctxOpen = false;
     this.sel = { ...want, auto: true, key };
     this.scene.selected = want.type === 'parcel' ? { parcel: want.i, slot: want.slot } : null;
     if (want.type === 'parcel') this.scene.selKey = '';
@@ -319,6 +320,7 @@ export class UI {
   // ---------- 하단 카드 ----------
   renderCtx() {
     const el = $('ctx');
+    if (S.inside) { el.classList.add('hidden'); this.lastCtx = ''; return; }
     const me = this.meP();
     let html = '';
     if (me && me.g != null && S.me) {
@@ -329,7 +331,15 @@ export class UI {
         <div class="desc">${RES[est.def.res].name} +${est.got} · 가방 ${bagCount(S.me.bag) + est.got}/${this.bagCap()}</div>
         <div class="progress"><i style="width:${Math.min(100, (est.got / cap) * 100)}%"></i></div>
         <div class="row"><button class="btn primary" data-a="stop">그만 캐기</button></div>`;
-    } else if (this.sel) { html = this.ctxFor(this.sel); if (html) html = '<button class="ctxx" data-a="close" aria-label="닫기">✕</button>' + html; }
+    } else if (this.sel) {
+      html = this.ctxFor(this.sel);
+      if (html && this.sel.auto && !this.ctxOpen) {
+        // 서 있는 자리 배너는 작은 알약으로만 보이고, 누르면 펼쳐진다 (화면을 가리지 않게)
+        const m = html.match(/<h3>(.*?)<\/h3>/);
+        const title = m ? m[1].replace(/<[^>]*>/g, '') : '이 자리';
+        html = `<button class="ctxpill" data-a="expand">▴ ${title}</button>`;
+      } else if (html) html = '<button class="ctxx" data-a="close" aria-label="닫기">✕</button>' + html;
+    }
     if (html === this.lastCtx) return;
     // 입력 중이면 다시 그리지 않음
     if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
@@ -418,6 +428,7 @@ export class UI {
           else body += '<div class="desc">기사 이상은 직접 땅을 사서 집을 지어요.</div>';
         }
       }
+      if (!building && b.k !== 'wall') body += `<div class="row"><button class="btn primary" data-a="enter">🚪 들어가기</button></div>`;
       if (b.k === 'capital' && owner) body += `<div class="row"><button class="btn" data-a="open" data-p="nation">나라 보기</button></div>`;
       if ((b.k === 'capital' || b.k === 'warehouse') && isOurs) body += `<div class="row"><button class="btn primary" data-a="open" data-p="bag">${this.nearDepot() ? '국고에 기부하기' : '기부하려면 더 가까이 가세요'}</button></div>`;
     } else if (isMine || isOurs) {
@@ -496,12 +507,14 @@ export class UI {
     if (!b) return;
     const a = b.dataset.a, sel = this.sel;
     if (a === 'stop') { this.send({ t: 'stop' }); return; }
-    if (a === 'close') { if (sel && sel.auto) this.hereDismiss = sel.key; this.select(null); return; }
+    if (a === 'expand') { this.ctxOpen = true; this.lastCtx = ''; this.renderCtx(); return; }
+    if (a === 'close') { this.ctxOpen = false; if (sel && sel.auto) this.hereDismiss = sel.key; this.select(null); return; }
     if (a === 'gather') { this.doGather(+b.dataset.id); return; }
     if (a === 'open') { this.open(b.dataset.p, b.dataset.n); return; }
     if (a === 'attackform') { this.open('army', null, { fort: b.dataset.fort }); return; }
     if (a === 'join') { this.send({ t: 'join', n: b.dataset.n }); return; }
     if (!sel || sel.type !== 'parcel') return;
+    if (a === 'enter') { this.send({ t: 'enter', i: sel.i, s: sel.slot }); return; }
     if (a === 'rent') { this.send({ t: 'rent', i: sel.i, s: sel.slot, days: +b.dataset.days }); return; }
     if (a === 'unrent') { if (confirm('집에서 나갈까요? 남은 기간의 임대료는 돌려받지 않아요.')) this.send({ t: 'unrent' }); return; }
     if (a === 'buyland') {
