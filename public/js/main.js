@@ -1,6 +1,10 @@
 // Empire Online 클라이언트 진입점
 import { WORLD, PLAYER, USAGE } from '../shared/data.js';
-import { tileAt, T, posAt, clipMove, setBlocker, CENTER } from '../shared/world.js';
+import { tileAt, T, posAt, clipMove, setBlocker, CENTER, parcelIndex, parcelOrigin, PARCELS_PER_ROW } from '../shared/world.js';
+import { isWalkin, walkinGeo, headOf } from '../shared/interior.js';
+import { unpackBlock, regionOrigin } from '../shared/freebuild.js';
+import { WALKIN, FREEBUILD } from '../shared/data.js';
+import { lookAt, mul } from './gl.js';
 import { Renderer, Camera } from './gl.js';
 import { Scene } from './scene.js';
 import { Net } from './net.js';
@@ -21,6 +25,7 @@ try { r = new Renderer(canvas); } catch (e) {
 }
 setBlocker(S.parcels);   // 건물은 통과할 수 없다 (서버와 같은 규칙)
 const cam = new Camera();
+const OUT = r.light;   // 바깥 빛 (실내에 있어도 계속 시간에 따라 바뀜)
 const q = new URLSearchParams(location.search);
 
 cam.tx = CENTER.x; cam.tz = CENTER.y + 6;
@@ -122,6 +127,12 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (!drag) return;
   if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) drag.moved = true;
+  if (drag.moved && fp.on) {
+    fp.yaw += (e.clientX - drag.x) * 0.0045;
+    fp.pitch = Math.max(-1.2, Math.min(1.1, fp.pitch - (e.clientY - drag.y) * 0.0045));
+    drag.x = e.clientX; drag.y = e.clientY;
+    return;
+  }
   if (drag.moved) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     const a = cam.pick(drag.x, drag.y, w, h), b = cam.pick(e.clientX, e.clientY, w, h);
@@ -165,10 +176,11 @@ window.addEventListener('blur', () => { keys.clear(); ui.showTab(false); });
 // ---------- 방향 이동 (WASD / 조이스틱) ----------
 // 방향이 바뀔 때만 멀리 있는 목표를 보낸다 → 메시지가 아주 적다 (서버 한도 절약)
 const joy = { x: 0, y: 0, on: false };
-let sentDir = null, lastSteer = 0, lastSlide = 0;
+let sentDir = null, sentYaw = 0, lastSteer = 0, lastSlide = 0;
 function dirVec(d) {
   const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);
-  const fwd = [-Math.cos(cam.yaw), -Math.sin(cam.yaw)], right = [Math.sin(cam.yaw), -Math.cos(cam.yaw)];
+  const Y = moveYaw();
+  const fwd = [-Math.cos(Y), -Math.sin(Y)], right = [Math.sin(Y), -Math.cos(Y)];
   return [fwd[0] * -sy + right[0] * sx, fwd[1] * -sy + right[1] * sx];
 }
 function slide(me, p, d, t, tn) {
@@ -214,7 +226,7 @@ function steer(t) {
     S.steerUntil = performance.now() + holdMs;
     return;
   }
-  const changed = d !== sentDir;
+  const changed = d !== sentDir || Math.abs(moveYaw() - sentYaw) > 0.12;
   // 건물에 막혀 멈춰 있으면 벽을 따라 미끄러진다 (한 축으로만 이동해 본다)
   if (!changed && !p.moving && t - lastSteer >= 150 && t - lastSlide >= 150) {
     lastSlide = t;
@@ -224,11 +236,12 @@ function steer(t) {
   if (!changed && t - lastSteer < syncMs) return;                       // 1초마다 저장
   if (changed && t - lastSteer < (S.slow ? USAGE.moveMinMsSlow : USAGE.moveMinMs + 50)) return;
   lastSteer = t;
-  sentDir = d;
+  sentDir = d; sentYaw = moveYaw();
   ui.pending = null;
   const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);
   // 화면 위쪽 = 카메라 앞쪽
-  const fwd = [-Math.cos(cam.yaw), -Math.sin(cam.yaw)], right = [Math.sin(cam.yaw), -Math.cos(cam.yaw)];
+  const Y = moveYaw();
+  const fwd = [-Math.cos(Y), -Math.sin(Y)], right = [Math.sin(Y), -Math.cos(Y)];
   const dx = fwd[0] * -sy + right[0] * sx, dz = fwd[1] * -sy + right[1] * sx;
   const ahead = 40;
   const gx = p.x + dx * ahead, gy = p.y + dz * ahead;
@@ -266,7 +279,7 @@ function lighting(t) {
   const day = 0.5 + 0.5 * Math.cos((ph - 0.25) * Math.PI * 2); // 1=정오
   const k = Math.max(0.25, Math.min(1, day * 1.3));
   const warm = Math.max(0, 1 - Math.abs(day - 0.35) * 4); // 해질녘 노을
-  const L = r.light;
+  const L = OUT;
   const az = Math.PI * 1.08 + Math.sin(ph * Math.PI * 2) * 0.45; // 하루 동안 조금 돌아감
   const el = 0.5 + 0.55 * k;
   const sun = [Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)];
@@ -284,6 +297,81 @@ window.__inter = inter;
 fb = new FreeBuild(r, scene, net, ui);
 ui.fb = fb;
 window.__fb = fb;
+
+// ---------- 문으로 걸어 들어가기 (걸어 들어가는 건물) ----------
+let enterWait = 0;
+function autoEnter(ts) {
+  if (!S.you || ts < enterWait) return;
+  const me = S.players.get(S.you);
+  const d = wantedDir();
+  if (!me || !me.mv || d === null) return;
+  const [, dz] = dirVec(d);
+  if (dz > -0.3) return;                         // 문 쪽(북쪽)으로 걸을 때만
+  const p = posAt(me.mv, now());
+  const i0 = parcelIndex(p.x, p.y);
+  for (const i of [i0, i0 + PARCELS_PER_ROW, i0 - 1, i0 + 1]) {
+    const v = S.parcels.get(i);
+    if (!v) continue;
+    for (let s = 0; s < 4; s++) {
+      const b = v.b[s];
+      if (!isWalkin(b) || b.done > now()) continue;
+      const g = walkinGeo(i, s, b);
+      if (Math.abs(p.x - g.door.x) < g.doorHalf - 0.15 && p.y - g.door.y > -0.05 && p.y - g.door.y < WALKIN.enterDist) {
+        net.send({ t: 'enter', i, s });
+        enterWait = ts + 2500;
+        return;
+      }
+    }
+  }
+}
+
+// ---------- 자유 건축 지붕 아래에서는 1인칭 ----------
+const fp = { k: 0, on: false, yaw: 0, pitch: -0.05, roofs: new WeakMap() };
+const fpCam = { vp: new Float32Array(16), proj: new Float32Array(16), tx: 0, tz: 0, ty: 0, fogR: 44, zoom: 9, box: 44, dv: [0, 1, 0], dir() { return this.dv; } };
+function moveYaw() { return fp.on ? fp.yaw + Math.PI / 2 : cam.yaw; }
+function underRoof(x, y) {
+  const i = parcelIndex(x, y), v = S.parcels.get(i);
+  if (!v) return false;
+  const o = parcelOrigin(i), half = WORLD.parcel / 2;
+  const slot = Math.min(1, Math.floor((x - o.x) / half)) + 2 * Math.min(1, Math.floor((y - o.y) / half));
+  const h = headOf(v, slot);
+  if (!h || h.b.k !== 'custom' || !h.b.cb) return false;
+  let roof = fp.roofs.get(h.b.cb);
+  if (!roof) { roof = new Set(); for (const q of h.b.cb.v) { const u = unpackBlock(q); if (u.y >= FREEBUILD.walkH) roof.add(u.x * 32 + u.z); } fp.roofs.set(h.b.cb, roof); }
+  const org = regionOrigin(o, h.b.cb.sz, h.s), C = FREEBUILD.cell;
+  return roof.has(Math.floor((x - org.x) / C) * 32 + Math.floor((y - org.y) / C));
+}
+function fpFrame(dt, ts) {
+  const me = S.players.get(S.you);
+  if (!me || me.sx === undefined) { fp.on = false; fp.k = 0; return false; }
+  const want = underRoof(me.sx, me.sy);
+  if (want && !fp.on && fp.k === 0) {
+    // 들어온 방향을 바라보며 시작
+    const dx = me.mv.tx - me.mv.fx, dz = me.mv.ty - me.mv.fy;
+    fp.yaw = dx || dz ? Math.atan2(dx, -dz) : -Math.PI / 4; fp.pitch = -0.05;
+  }
+  fp.on = want;
+  fp.k = Math.max(0, Math.min(1, fp.k + (want ? dt : -dt) * 1.6));
+  scene.hideMe = fp.k > 0.6 || (inter && inter.active);
+  if (fp.k === 0) return false;
+  const e = fp.k * fp.k * (3 - 2 * fp.k);
+  const gy = groundH(me.sx, me.sy), eyeY = gy + 1.62 * WALKIN.scale;
+  const cp = Math.cos(fp.pitch);
+  const fe = [me.sx, eyeY, me.sy], ft = [me.sx + Math.sin(fp.yaw) * cp, eyeY + Math.sin(fp.pitch), me.sy - Math.cos(fp.yaw) * cp];
+  const d = cam.dir(), D0 = 70, it = [cam.tx, cam.ty || 0, cam.tz];
+  const ie = [it[0] + d[0] * D0, it[1] + d[1] * D0, it[2] + d[2] * D0], ifov = 2 * Math.atan(cam.zoom / D0);
+  const L = (a, b) => [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e];
+  const eye = L(ie, fe), tgt = L(it, ft), fov = ifov + (70 * Math.PI / 180 - ifov) * e;
+  const w = canvas.width, h = canvas.height;
+  const f = 1 / Math.tan(fov / 2), P = fpCam.proj;
+  P.fill(0); P[0] = f / (w / h); P[5] = f; P[10] = (260 + 0.03) / (0.03 - 260); P[11] = -1; P[14] = (2 * 260 * 0.03) / (0.03 - 260);
+  mul(fpCam.vp, P, lookAt(eye, tgt, [0, 1, 0]));
+  const dd = [eye[0] - tgt[0], eye[1] - tgt[1], eye[2] - tgt[2]], l = Math.hypot(...dd) || 1;
+  fpCam.dv = [dd[0] / l, dd[1] / l, dd[2] / l];
+  fpCam.tx = eye[0]; fpCam.tz = eye[2]; fpCam.ty = eye[1];
+  scene.render(fpCam, ts / 1000, dt);
+  return true;
+}
 
 // ---------- 성능: 느리면 해상도 낮춤 ----------
 let frames = 0, slowFrames = 0, perfChecked = false;
@@ -304,7 +392,8 @@ function loop(ts) {
   const w = canvas.width, h = canvas.height;
   cam.canvasSize = { w: canvas.clientWidth, h: canvas.clientHeight };
   if (inter.active || fb.active) {
-    // 건물 안: 1인칭 실내만 / 자유 건축 편집기
+    // 건물 안: 1인칭 실내 (걸어 들어가는 건물은 바깥도 함께) / 자유 건축 편집기
+    lighting(ts);
     if (fb.active) fb.frame(dt, ts / 1000); else inter.frame(dt, ts / 1000);
     ui.tick();
     uiTimer += dt;
@@ -312,6 +401,7 @@ function loop(ts) {
     return;
   }
   steer(ts);
+  autoEnter(ts);
   const me = S.players.get(S.you);
   if (me && me.sx !== undefined) {
     const pos = posAt(me.mv, now());
@@ -335,7 +425,7 @@ function loop(ts) {
   }
   cam.update(w, h);
   lighting(ts);
-  scene.render(cam, ts / 1000, dt);
+  if (!fpFrame(dt, ts)) scene.render(cam, ts / 1000, dt);
   if (S.you) {
     ui.tick();
     ui.updateLabels();

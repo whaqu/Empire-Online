@@ -2,7 +2,7 @@
 // 모든 가구는 바닥 가운데가 원점, 앞면이 +z. TEAM 색 부분은 인스턴스 색(나라 색·고른 색)으로 칠해진다.
 import { B, hex, TEAM } from './models.js';
 import { INTERIOR, FURNITURE } from '../shared/data.js';
-import { roomDims, stairsOf } from '../shared/interior.js';
+import { roomDims, stairsOf, fixedOf, windowsOf } from '../shared/interior.js';
 
 const WOOD = hex('#8a5a34'), WOODL = hex('#b8834f'), WOODD = hex('#563620'), WOODX = hex('#3e2716');
 const IRON = hex('#3b3b3f'), IRONL = hex('#6a6a70'), BRASS = hex('#caa24a'), CLOTH = hex('#efe7d6');
@@ -282,30 +282,39 @@ const FIX = {
     b.box(0.6, 0.6, 0, 0.55, 0.12, 0.28, IRON).box(0.6, 0.72, 0, 0.75, 0.16, 0.3, IRONL).cone(0.98, 0.74, 0, 0.12, 0.25, IRONL, 6);
     b.barrel ? b.barrel(1.1, 0, 0.5, 0.8) : 0;
   },
-  counter(b) {
-    b.box(0, 0, 0, 6.4, 0.95, 0.9, WOOD);
-    b.box(0, 0.95, 0, 6.5, 0.06, 1.0, WOODL);
-    for (let i = 0; i < 8; i++) b.box(-2.8 + i * 0.8, 0.1, 0.46, 0.66, 0.7, 0.02, WOODL);
-    b.box(-2.4, 1.01, 0, 0.3, 0.22, 0.2, BRASS);                     // 계산대 저울
-    b.cyl(2.3, 1.01, 0.1, 0.18, 0.2, hex('#c9a56a'), 10, 0.15);      // 빵 바구니
-    for (let i = 0; i < 4; i++) b.sphere(2.2 + (i % 2) * 0.15, 1.25, 0.05 + (i > 1 ? 0.12 : 0), 0.08, hex('#d99b52'), { sy: 0.7 });
-    // 뒤쪽 진열장
-    b.box(0, 0, -2.85, 6.0, 2.5, 0.4, WOODD);
+  counter(b, q) {
+    const w = (q && q.w) || 6.4, n = Math.max(2, Math.round(w / 0.8));
+    b.box(0, 0, 0, w, 0.95, 0.9, WOOD);
+    b.box(0, 0.95, 0, w + 0.1, 0.06, 1.0, WOODL);
+    for (let i = 0; i < n; i++) b.box(-w / 2 + (i + 0.5) * w / n, 0.1, 0.46, w / n - 0.14, 0.7, 0.02, WOODL);
+    b.box(-w / 2 + 0.4, 1.01, 0, 0.3, 0.22, 0.2, BRASS);              // 저울
+    b.cyl(w / 2 - 0.4, 1.01, 0.1, 0.18, 0.2, hex('#c9a56a'), 10, 0.15); // 빵 바구니
+    for (let i = 0; i < 4; i++) b.sphere(w / 2 - 0.5 + (i % 2) * 0.15, 1.25, 0.05 + (i > 1 ? 0.12 : 0), 0.08, hex('#d99b52'), { sy: 0.7 });
+  },
+  shopshelf(b, q) {
+    const w = (q && q.w) || 6, n = Math.max(3, Math.floor(w / 0.48));
+    b.box(0, 0, 0, w, 2.5, 0.4, WOODD);
     for (const y of [0.6, 1.2, 1.8]) {
-      b.box(0, y, -2.6, 5.9, 0.05, 0.5, WOODL);
-      for (let i = 0; i < 12; i++) b.box(-2.7 + i * 0.48, y + 0.05, -2.6, 0.3, 0.2 + rnd() * 0.15, 0.3, [RED, BLUE, GREEN, CREAM, hex('#c08a3e')][i % 5]);
+      b.box(0, y, 0.1, w - 0.1, 0.05, 0.5, WOODL);
+      for (let i = 0; i < n; i++) b.box(-w / 2 + 0.3 + i * (w - 0.6) / Math.max(1, n - 1), y + 0.05, 0.12, 0.3, 0.2 + rnd() * 0.15, 0.3, [RED, BLUE, GREEN, CREAM, hex('#c08a3e')][i % 5]);
     }
   },
-  bar(b) {
-    b.box(0, 0, 0, 7.4, 1.0, 1.0, WOODD);
-    b.box(0, 1.0, 0, 7.5, 0.07, 1.1, WOODL);
-    b.box(0, 0.05, 0.52, 7.4, 0.06, 0.08, BRASS);                    // 발받침
+  bar(b, q) {
+    const w = (q && q.w) || 7.4;
+    b.box(0, 0, 0, w, 1.0, 1.0, WOODD);
+    b.box(0, 1.0, 0, w + 0.1, 0.07, 1.1, WOODL);
+    b.box(0, 0.05, 0.52, w, 0.06, 0.08, BRASS);                      // 발받침
     for (const x of [-0.6, 0, 0.6]) { b.cyl(x, 1.07, -0.3, 0.03, 0.3, BRASS, 6); b.box(x, 1.37, -0.3, 0.05, 0.12, 0.05, WOODX); }
-    for (let i = 0; i < 5; i++) b.cyl(-3 + i * 0.35, 1.07, 0.1, 0.05, 0.16, hex('#e7c46a'), 8, 0.055);   // 맥주잔
-    // 뒤쪽 술통과 술병 선반
-    for (let i = 0; i < 4; i++) b.hcyl(-2.4 + i * 1.6, 0.45, -2.7, 0.42, 0.9, WOOD, Math.PI / 2, 12).hcyl(-2.4 + i * 1.6, 0.45, -2.25, 0.08, 0.1, BRASS, Math.PI / 2, 6);
-    b.box(0, 1.5, -2.9, 7.0, 0.05, 0.4, WOODL).box(0, 2.1, -2.9, 7.0, 0.05, 0.4, WOODL);
-    for (let i = 0; i < 26; i++) b.cyl(-3.3 + i * 0.26, i < 13 ? 1.55 : 2.15, -2.9, 0.05, 0.28, [hex('#3d6b3a'), hex('#6b2a22'), hex('#c9a046'), hex('#2f4a6e')][i % 4], 8, 0.03);
+    const n = Math.max(2, Math.floor(w / 1.4));
+    for (let i = 0; i < n; i++) b.cyl(-w / 2 + 0.4 + i * 0.35, 1.07, 0.1, 0.05, 0.16, hex('#e7c46a'), 8, 0.055);   // 맥주잔
+  },
+  backbar(b, q) {
+    const w = (q && q.w) || 7;
+    const nb = Math.max(1, Math.floor(w / 1.6));
+    for (let i = 0; i < nb; i++) b.hcyl(-w / 2 + 0.8 + i * (w - 1.6) / Math.max(1, nb - 1), 0.36, 0.05, 0.34, 0.7, WOOD, Math.PI / 2, 12).hcyl(-w / 2 + 0.8 + i * (w - 1.6) / Math.max(1, nb - 1), 0.36, 0.42, 0.07, 0.08, BRASS, Math.PI / 2, 6);
+    b.box(0, 1.5, -0.15, w, 0.05, 0.4, WOODL).box(0, 2.1, -0.15, w, 0.05, 0.4, WOODL);
+    const n = Math.floor(w / 0.26);
+    for (let i = 0; i < n * 2; i++) b.cyl(-w / 2 + 0.15 + (i % n) * 0.26, i < n ? 1.55 : 2.15, -0.15, 0.05, 0.28, [hex('#3d6b3a'), hex('#6b2a22'), hex('#c9a046'), hex('#2f4a6e')][i % 4], 8, 0.03);
   },
   throne(b) {
     b.box(0, 0, 0.2, 2.4, 0.3, 1.6, STONE);
@@ -382,6 +391,17 @@ function floorSurface(b, W, D, y, kind, hole) {
   }
 }
 
+// 벽 위의 한 점 기준 상자 놓기. p: 벽을 따라 위치, along: 거기서 더 옆으로, inward: 방 안쪽으로(음수면 바깥)
+export function wallOf(R, side) {
+  if (side === 'f') return { px: 0, pz: R.D / 2, nx: 0, nz: -1, ax: 1, az: 0, rot: 0 };
+  if (side === 'b') return { px: 0, pz: -R.D / 2, nx: 0, nz: 1, ax: 1, az: 0, rot: 0 };
+  if (side === 'l') return { px: -R.W / 2, pz: 0, nx: 1, nz: 0, ax: 0, az: 1, rot: Math.PI / 2 };
+  return { px: R.W / 2, pz: 0, nx: -1, nz: 0, ax: 0, az: 1, rot: Math.PI / 2 };
+}
+function wb(b, w, p, along, inward, y, sx, sy, sz, col) {
+  b.box(w.px + w.ax * (p + along) + w.nx * inward, y, w.pz + w.az * (p + along) + w.nz * inward, sx, sy, sz, col, w.rot);
+}
+
 // 방 전체 지오메트리. 층마다 따로 (꾸미기에서 위층을 숨길 수 있게)
 // 반환: { levels: [Float32Array], glass: [Float32Array], ceil: Float32Array }
 export function buildRoom(kind, xs) {
@@ -445,20 +465,22 @@ export function buildRoom(kind, xs) {
       b.box(0, dh, zf - 0.02, dw + 0.28, 0.14, T + 0.1, WOODD);
       b.box(-dw / 2 + 0.05, 0, D / 2 - 0.45, 0.07, dh - 0.05, 0.9, WOOD, 0.25);
       b.box(0, 0, D / 2 + 0.05, dw, 0.03, 0.5, STONE);                // 문턱
-      // 문 밖 풍경 (빛)
-      g.box(0, 0.9, D / 2 + 1.2, dw + 0.6, dh + 0.6, 0.05, TEAM);
-      b.P(8).box(0, -0.1, D / 2 + 1.1, dw + 0.6, 1.0, 0.04, hex('#86a960')).box(0, 0.2, D / 2 + 1.15, 0.8, 0.5, 0.03, hex('#6e8f52')).P(0);
+      // 문 밖 풍경 (옛 방식 실내만. 걸어 들어가는 건물은 진짜 바깥이 보인다)
+      if (!(xs && xs.sz)) {
+        g.box(0, 0.9, D / 2 + 1.2, dw + 0.6, dh + 0.6, 0.05, TEAM);
+        b.P(8).box(0, -0.1, D / 2 + 1.1, dw + 0.6, 1.0, 0.04, hex('#86a960')).box(0, 0.2, D / 2 + 1.15, 0.8, 0.5, 0.03, hex('#6e8f52')).P(0);
+      }
     } else wall(0, zf, W + 2 * T, T, 0, -1, -W / 2, W / 2);
-    // 기본 창문 (앞벽 문 양옆, 위층은 앞벽 가운데)
-    const wins = f === 0 ? [-(INTERIOR.doorW / 2 + Math.min(1.3, (W - INTERIOR.doorW) / 4)), INTERIOR.doorW / 2 + Math.min(1.3, (W - INTERIOR.doorW) / 4)] : [-W / 4, W / 4];
-    for (const wx of wins) {
-      const wy = y0 + 1.0, wh = 1.3, ww = 0.95, z = D / 2 - 0.03;
-      g.box(wx, wy, z - 0.01, ww, wh, 0.02, TEAM);
-      b.box(wx, wy - 0.08, z - 0.1, ww + 0.2, 0.08, 0.2, WOODL);
-      b.box(wx, wy + wh, z - 0.06, ww + 0.16, 0.08, 0.1, WOOD);
-      for (const s of [-1, 1]) b.box(wx + s * (ww / 2 + 0.04), wy, z - 0.06, 0.08, wh, 0.1, WOOD);
-      b.box(wx, wy, z - 0.05, 0.04, wh, 0.06, WOOD).box(wx, wy + wh / 2, z - 0.05, ww, 0.04, 0.06, WOOD);
-      for (const s of [-1, 1]) b.box(wx + s * (ww / 2 + 0.2), wy - 0.1, z - 0.06, 0.24, wh + 0.35, 0.03, TEAM);   // 커튼
+    // 창문 (밖에서 보이는 자리와 같은 곳)
+    for (const wn of windowsOf(R, f)) {
+      const w = wallOf(R, wn.side), wy = y0 + 1.0, wh = 1.3, ww = 0.95;
+      wb(g, w, wn.p, 0, 0.015, wy, ww, wh, 0.02, TEAM);
+      wb(b, w, wn.p, 0, 0.1, wy - 0.08, ww + 0.2, 0.08, 0.2, WOODL);
+      wb(b, w, wn.p, 0, 0.05, wy + wh, ww + 0.16, 0.08, 0.1, WOOD);
+      for (const sd of [-1, 1]) wb(b, w, wn.p, sd * (ww / 2 + 0.04), 0.05, wy, 0.08, wh, 0.1, WOOD);
+      wb(b, w, wn.p, 0, 0.04, wy, 0.04, wh, 0.06, WOOD);
+      wb(b, w, wn.p, 0, 0.04, wy + wh / 2, ww, 0.04, 0.06, WOOD);
+      for (const sd of [-1, 1]) wb(b, w, wn.p, sd * (ww / 2 + 0.2), 0.06, wy - 0.1, 0.24, wh + 0.35, 0.03, TEAM);   // 커튼
     }
     // 천장 등 (층마다) — 꾸미기 화면에서는 숨김
     const lampAt = [[0, 0]];
@@ -490,9 +512,9 @@ export function buildRoom(kind, xs) {
       for (let i = 0; i <= 7; i++) { const t = i / 7; b.box(inner, y0 + H * t, up.zb - up.d * t, 0.04, 0.9, 0.04, WOODD); }
     }
     // 고정 설치물
-    if (f === 0) for (const q of INTERIOR.fixed[kind] || []) {
+    if (f === 0) for (const q of fixedOf(kind, xs)) {
       const fb = new B();
-      FIX[q.k](fb);
+      FIX[q.k](fb, q);
       const v = fb.done();
       for (let i = 0; i < v.length; i += 10) { b.v.push(v[i] + q.x, v[i + 1], v[i + 2] + q.z, v[i + 3], v[i + 4], v[i + 5], v[i + 6], v[i + 7], v[i + 8], v[i + 9]); }
     }
@@ -515,4 +537,111 @@ export function footGeo(w, d, col) {
   b.box(-w / 2 + t / 2, 0.02, 0, t, 0.02, d, col).box(w / 2 - t / 2, 0.02, 0, t, 0.02, d, col);
   b.P(0);
   return b.done();
+}
+
+// ---------- 바깥 모양 (안과 똑같은 크기) ----------
+// 안 단위로 만들고 세상에는 WALKIN.scale 로 줄여 놓는다. 원점 = 1층 바닥 가운데.
+const PLASTER_X = hex('#efe3c8'), PLASTER_Y = hex('#e2d2b2'), TIMBER = hex('#4a2d1a'), STONE_X = hex('#9a948a'), STONE_Y = hex('#7f7a72');
+const GLASS_X = hex('#33475a');
+export function shellGeo(kind, xs, lv) {
+  SEED = 23 + (lv || 1);
+  const R = roomDims(kind, xs), { W, D, H, floors } = R;
+  const T = 0.36, ow = W / 2 + T, od = D / 2 + T, top = floors * H;
+  const b = new B();
+  const stoneBase = kind === 'tavern' ? H : 0.7;
+  // 기단
+  b.box(0, -0.6, 0, 2 * ow + 0.3, 0.62, 2 * od + 0.3, [STONE_Y, STONE_X]);
+  // 바깥벽: 아래는 돌, 위는 회벽 (문 구멍은 비움)
+  const dw = INTERIOR.doorW, dh = 2.45;
+  const wallPiece = (side, y, h, col) => {
+    const w = wallOf(R, side), len = side === 'f' || side === 'b' ? 2 * ow : 2 * D / 2 * 1 + 0.001;
+    if (side === 'f' && y < dh) {
+      // 문 양옆
+      const sideLen = (2 * ow - dw) / 2, hh = Math.min(h, dh - y);
+      for (const sd of [-1, 1]) wb(b, w, sd * (dw / 2 + sideLen / 2), 0, -(T - 0.03), y, sideLen, hh, 0.06, col);
+      if (h > hh) wb(b, w, 0, 0, -(T - 0.03), y + hh, 2 * ow, h - hh, 0.06, col);
+      return;
+    }
+    wb(b, w, 0, 0, -(T - 0.03), y, side === 'f' || side === 'b' ? 2 * ow : 2 * od, h, 0.06, col);
+    void len;
+  };
+  for (const side of ['f', 'b', 'l', 'r']) {
+    wallPiece(side, 0, stoneBase, STONE_X);
+    wallPiece(side, stoneBase, top - stoneBase, PLASTER_X);
+  }
+  // 반목조: 기둥·층 들보·가새 (돌벽 위 회벽에만)
+  const beam = 0.16;
+  for (const side of ['f', 'b', 'l', 'r']) {
+    const w = wallOf(R, side), L = side === 'f' || side === 'b' ? 2 * ow : 2 * od;
+    const out = -(T + 0.04);
+    for (let f = 0; f <= floors; f++) { const y = Math.max(stoneBase, f * H) - (f === floors ? beam : 0); if (y >= stoneBase - 0.01) wb(b, w, 0, 0, out, y, L + 0.02, beam, 0.06, TIMBER); }
+    const n = Math.max(2, Math.round(L / 1.9));
+    for (let i = 0; i <= n; i++) {
+      const p = -L / 2 + (i * L) / n;
+      if (side === 'f' && Math.abs(p) < dw / 2 + 0.25) continue;
+      wb(b, w, p, 0, out, stoneBase, beam, top - stoneBase, 0.06, TIMBER);
+    }
+  }
+  // 모서리 기둥
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * (ow + 0.02), -0.05, sz * (od + 0.02), 0.26, top + 0.05, 0.26, TIMBER);
+  // 창문 (안과 같은 자리)
+  for (let f = 0; f < floors; f++) for (const wn of windowsOf(R, f)) {
+    const w = wallOf(R, wn.side), wy = f * H + 1.0, wh = 1.3, ww = 0.95, o = -(T + 0.02);
+    b.P(9); wb(b, w, wn.p, 0, o, wy, ww, wh, 0.03, GLASS_X); b.P(0);
+    wb(b, w, wn.p, 0, o - 0.04, wy - 0.12, ww + 0.3, 0.12, 0.22, STONE_X);                 // 창턱
+    wb(b, w, wn.p, 0, o - 0.03, wy + wh, ww + 0.24, 0.12, 0.1, TIMBER);
+    for (const sd of [-1, 1]) wb(b, w, wn.p, sd * (ww / 2 + 0.05), o - 0.03, wy, 0.1, wh, 0.08, TIMBER);
+    wb(b, w, wn.p, 0, o - 0.02, wy, 0.05, wh, 0.05, TIMBER);
+    wb(b, w, wn.p, 0, o - 0.02, wy + wh / 2, ww, 0.05, 0.05, TIMBER);
+    for (const sd of [-1, 1]) wb(b, w, wn.p, sd * (ww / 2 + 0.33), o - 0.03, wy - 0.02, 0.5, wh + 0.04, 0.05, TEAMD);  // 덧문 (나라 색)
+    if ((lv || 1) >= 2) {   // 꽃 상자
+      wb(b, w, wn.p, 0, o - 0.2, wy - 0.38, ww + 0.1, 0.26, 0.24, WOODD);
+      for (let k = 0; k < 4; k++) { const fl = [RED, hex('#f2c94c'), CREAM, hex('#e06aa0')][k]; const pw = wallOf(R, wn.side); b.sphere(pw.px + pw.ax * (wn.p - 0.36 + k * 0.24) + pw.nx * (o - 0.2), wy - 0.06, pw.pz + pw.az * (wn.p - 0.36 + k * 0.24) + pw.nz * (o - 0.2), 0.1, k % 2 ? LEAF : fl, { sub: 1, jit: 0.2, seed: k + 3 }); }
+    }
+  }
+  // 문: 문틀·닫힌 문짝·계단·등
+  const zf = od;
+  for (const sd of [-1, 1]) b.box(sd * (dw / 2 + 0.1), 0, zf + 0.02, 0.2, dh + 0.1, 0.16, TIMBER);
+  b.box(0, dh, zf + 0.02, dw + 0.5, 0.22, 0.18, TIMBER);
+  b.box(0, dh + 0.22, zf + 0.04, dw + 0.8, 0.08, 0.5, TEAM);              // 작은 차양
+  b.box(0, 0, D / 2 + 0.15, dw, dh, 0.08, WOOD);                          // 닫힌 문짝 (벽 안쪽에)
+  for (let i = 0; i < 4; i++) b.box(-dw / 2 + (i + 0.5) * dw / 4, 0.15, D / 2 + 0.2, 0.03, dh - 0.3, 0.02, WOODD);
+  b.sphere(dw / 2 - 0.25, 1.15, D / 2 + 0.22, 0.05, BRASS);
+  b.box(0, -0.36, zf + 0.25, dw + 0.4, 0.36, 0.5, STONE_X).box(0, -0.6, zf + 0.6, dw + 0.6, 0.3, 0.5, STONE_Y);
+  for (const sd of [-1, 1]) {
+    b.box(sd * (dw / 2 + 0.55), 1.8, zf + 0.08, 0.06, 0.06, 0.3, IRON);
+    b.P(8).box(sd * (dw / 2 + 0.55), 1.6, zf + 0.26, 0.16, 0.24, 0.16, WARM).P(0);
+    b.box(sd * (dw / 2 + 0.55), 1.84, zf + 0.26, 0.2, 0.05, 0.2, IRON);
+  }
+  // 지붕: 긴 쪽으로 용마루
+  const along = W >= D, rx = along ? 2 * ow : 2 * od, rz = along ? 2 * od : 2 * ow, rh = Math.max(1.4, rz * 0.42), rot = along ? 0 : Math.PI / 2;
+  b.gable(0, top, 0, rx, rh, rz, PLASTER_Y, rot);
+  b.shingles(0, top, 0, rx, rh, rz, TEAM, Math.max(5, Math.round(rh * 3)), rot, 0.35);
+  b.box(0, top - 0.05, 0, along ? rx + 0.1 : 2 * ow + 0.1, 0.18, along ? 2 * od + 0.1 : rx + 0.1, TIMBER);   // 처마 들보
+  // 굴뚝
+  const cxp = along ? ow - 1.0 : 0.6, czp = along ? -0.5 : -(od - 1.0);
+  b.box(cxp, top, czp, 0.7, rh + 0.9, 0.7, [STONE_X, STONE_Y]).box(cxp, top + rh + 0.9, czp, 0.86, 0.14, 0.86, STONE_Y);
+  // 가게 표시
+  if (kind === 'shop') {
+    const n = Math.max(4, Math.round(2 * ow / 0.6)), aw = (2 * ow) / n;
+    for (let i = 0; i < n; i++) b.box(-ow + (i + 0.5) * aw, 2.65, zf + 0.6, aw * 0.98, 0.05, 1.1, i % 2 ? CREAM : TEAM, 0, -0.32);
+    b.box(-dw / 2 - 1.0, 2.0, zf + 0.5, 0.06, 0.06, 0.8, IRON).box(-dw / 2 - 1.0, 1.3, zf + 0.85, 0.06, 0.6, 0.6, WOODL).box(-dw / 2 - 1.0, 1.5, zf + 0.85, 0.08, 0.16, 0.3, BRASS);
+    for (let i = 0; i < 2; i++) b.box(dw / 2 + 0.9 + i * 0.6, -0.04, zf + 0.6, 0.45, 0.45, 0.45, WOODL, 0.2 * i);
+  }
+  if (kind === 'tavern') {
+    b.box(dw / 2 + 0.8, 2.4, zf + 0.4, 0.06, 0.06, 0.9, IRON);
+    b.hcyl(dw / 2 + 0.8, 1.85, zf + 0.85, 0.36, 0.1, WOODL, 0, 12).hcyl(dw / 2 + 0.8, 1.85, zf + 0.85, 0.1, 0.12, BRASS, 0, 8);
+    for (let i = 0; i < 2; i++) b.hcyl(-dw / 2 - 0.8 - i * 0.8, 0.0, zf + 0.6, 0.34, 0.75, WOOD, Math.PI / 2, 12);
+  }
+  if ((lv || 1) >= 3) {   // 풍향계
+    b.cyl(along ? -ow + 0.8 : 0, top + rh, along ? 0 : od - 0.8, 0.03, 0.9, IRON, 6);
+    b.box(along ? -ow + 0.8 : 0, top + rh + 0.8, along ? 0 : od - 0.8, 0.6, 0.12, 0.03, BRASS);
+  }
+  return b.done();
+}
+// 바깥 모양의 굴뚝 꼭대기 (연기용, 안 단위)
+export function shellChimney(kind, xs) {
+  const R = roomDims(kind, xs), T = 0.36, ow = R.W / 2 + T, od = R.D / 2 + T, top = R.floors * R.H;
+  const along = R.W >= R.D, rz = along ? 2 * od : 2 * ow, rh = Math.max(1.4, rz * 0.42);
+  return { x: along ? ow - 1.0 : 0.6, y: top + rh + 1.1, z: along ? -0.5 : -(od - 1.0) };
 }

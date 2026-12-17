@@ -1,6 +1,6 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
 import {
-  levelCost, FREEBUILD, WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
+  levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
 import {
@@ -415,7 +415,8 @@ export class UI {
       const cur = v.au.by ? `현재가 ${v.au.bid}골드 (${esc(v.au.bn || '?')})` : `시작가 ${v.au.st}골드`;
       head += `<div class="desc">${cur} · 남은 시간 <span class="cd" data-end="${v.au.end}"></span></div><div class="row"><button class="btn primary" data-a="open" data-p="auction">${v.au.s === S.you ? '경매 현황' : '입찰하기'}</button></div>`;
     }
-    const b = sel.slot != null ? v.b[sel.slot] : null;
+    let b = sel.slot != null ? v.b[sel.slot] : null;
+    if (b && (b.k === 'part' || (b.k === 'custom' && !b.cb))) b = v.b[b.ref];   // 여러 칸 건물은 머리 칸 정보로
     let body = natLandHtml(v);
     if (b) {
       const def = BUILDINGS[b.k];
@@ -445,7 +446,7 @@ export class UI {
         const head = b.cb ? b : v.b[b.ref];
         const canEdit = head && (head.own ? head.own === S.you : isOurs && !v.h && (n.emp === S.you || rankOf(me.fame) >= NATION.buildRankMin));
         body += `<div class="row">${canEdit ? '<button class="btn primary" data-a="fbedit">🧱 고쳐 짓기</button><button class="btn small danger" data-a="demolish">철거 (재료 돌려받기)</button>' : ''}</div>`;
-      } else if (!building && b.k !== 'wall') body += `<div class="row"><button class="btn primary" data-a="enter">🚪 들어가기</button></div>`;
+      } else if (!building && b.k !== 'wall') body += `<div class="row"><button class="btn primary" data-a="enter">🚪 들어가기</button>${def.walkin && b.x && b.x.sz ? '<small class="desc" style="align-self:center">문으로 걸어 들어가도 돼요</small>' : ''}</div>`;
       if (b.k === 'capital' && owner) body += `<div class="row"><button class="btn" data-a="open" data-p="nation">나라 보기</button></div>`;
       if ((b.k === 'capital' || b.k === 'warehouse') && isOurs) body += `<div class="row"><button class="btn primary" data-a="open" data-p="bag">${this.nearDepot() ? '국고에 기부하기' : '기부하려면 더 가까이 가세요'}</button></div>`;
     } else if (isMine || isOurs) {
@@ -598,6 +599,14 @@ export class UI {
       const def = BUILDINGS[k];
       const mineB = held || (def.personal && !isOurs);   // 나라 땅의 집은 국고로 짓고 임대한다
       const src = mineB ? me.bag : (S.nx ? S.nx.stock : {});
+      if (def.walkin) {
+        // 걸어 들어가는 건물: 땅 크기를 고른다 (밖 모양 = 안 모양, 크게 지을수록 방이 넓음)
+        const opts = fbSizesFor(v, sel.slot);
+        h += `<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="name">${def.name} <small>${mineB ? '내 가방' : '국고'} · 걸어 들어가는 건물</small></div>
+          <div class="cost">${this.costHtml(def.cost, src)} <small>× 크기</small></div><small>${this.kindDesc(k)}</small></div>
+          <div class="row" style="width:100%;display:flex;gap:5px;flex-wrap:wrap">${opts.map((o) => `<button class="btn small ${o.sz === '1' ? 'primary' : ''}" data-s="build" data-k="${k}" data-z="${o.sz}" data-s0="${o.s0}" ${o.ok ? '' : 'disabled'}>${FREEBUILD.sizes[o.sz].name.replace(/ \(.*\)/, '')} ×${WALKIN.costMult[o.sz]}</button>`).join('')}</div></div>`;
+        continue;
+      }
       h += `<div class="item"><div class="grow"><div class="name">${def.name} <small>${mineB ? '내 가방' : '국고'} · ${def.time}초</small></div>
         <div class="cost">${this.costHtml(def.cost, src)}</div><small>${this.kindDesc(k)}</small></div>
         <button class="btn small primary" data-s="build" data-k="${k}">짓기</button></div>`;
@@ -1000,9 +1009,10 @@ export class UI {
       case 'chat': this.sendChat(); break;
       case 'build': {
         const sel = this.sel; if (!sel || sel.type !== 'parcel') break;
-        const c = slotCenter(sel.i, sel.slot), k = d.k;
+        const s0 = d.s0 != null ? +d.s0 : sel.slot;
+        const c = slotCenter(sel.i, s0), k = d.k;
         this.close();
-        this.walkThen(c.x, c.y, PLAYER.interactRange + 1, () => this.send({ t: 'build', i: sel.i, s: sel.slot, k }));
+        this.walkThen(c.x, c.y, PLAYER.interactRange + 1 + (d.z && d.z !== '1' ? 4 : 0), () => this.send({ t: 'build', i: sel.i, s: s0, k, size: d.z }));
         break;
       }
       case 'found': {
@@ -1101,8 +1111,9 @@ export class UI {
       el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -100%)`;
     };
     for (const p of S.players.values()) {
-      if (p.sx === undefined) continue;
+      if (p.sx === undefined || p.in) continue;
       const me = p.id === S.you;
+      if (me && this.scene.hideMe) continue;   // 1인칭일 때 내 이름표는 숨김
       let h = esc(p.name);
       if (p.say && performance.now() - p.sayT < 5000) h = `${esc(p.name)}: ${esc(p.say)}`;
       put('p' + p.id, p.sx, (p.wy || 0) + 1.55, p.sy, h, me ? 'lbl me' : 'lbl');

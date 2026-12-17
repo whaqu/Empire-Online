@@ -147,6 +147,17 @@ export function buildingAt(x, y) {
   const c = slotCenter(i, slot), h = WORLD.buildHalf;
   return Math.abs(x - c.x) <= h && Math.abs(y - c.y) <= h;
 }
+// 그 자리에 건물이 지어져 있나 (자유 건축은 땅 전체) — 풀·나무 장식을 숨길 때 쓴다
+export function builtAt(x, y) {
+  if (buildingAt(x, y)) return true;
+  if (!blockerMap || x < 0 || y < 0 || x >= S || y >= S) return false;
+  const i = parcelIndex(x, y), v = blockerMap.get(i);
+  if (!v) return false;
+  const o = parcelOrigin(i);
+  const slot = Math.min(1, Math.floor((x - o.x) / (P / 2))) + 2 * Math.min(1, Math.floor((y - o.y) / (P / 2)));
+  const b = v.b[slot];
+  return !!(b && b.k === 'custom' && (b.cb ? b.cb.v.length : (v.b[b.ref] && v.b[b.ref].cb && v.b[b.ref].cb.v.length)));
+}
 export function walkable(x, y) {
   return tileAt(x, y) !== T.WATER && !buildingAt(x, y);
 }

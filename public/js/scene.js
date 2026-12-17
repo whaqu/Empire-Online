@@ -2,7 +2,9 @@
 import { NODES, FREEBUILD } from '../shared/data.js';
 import { unpackBlock, regionOrigin, regionDims } from '../shared/freebuild.js';
 import { BLOCK_KEYS } from './blocks.js';
-import { chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
+import { isWalkin, walkinGeo } from '../shared/interior.js';
+import { shellGeo, shellChimney } from './furniture.js';
+import { buildingAt, builtAt, chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
 import { buildModels, hex } from './models.js';
 import { chunkGeometry, waterGeometry, chunksAround, groundH, decorations } from './terrain.js';
 import { S, now, nodeAmount } from './state.js';
@@ -17,6 +19,7 @@ function hid(id, k) { let h = Math.imul(id ^ Math.imul(k, 0x9e3779b1), 265443576
 
 // 화면에 보이는 땅 영역(볼록 사각형)을 margin 만큼 넓힌 것. 밖에 있는 물체는 그리지 않는다.
 export function viewPoly(cam, margin) {
+  if (cam.box) { const R = cam.box + margin; return [[cam.tx - R, cam.tz - R], [cam.tx + R, cam.tz - R], [cam.tx + R, cam.tz + R], [cam.tx - R, cam.tz + R]]; }
   const pts = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => cam.pick(x, y, 1, 1, cam.ty || 0));
   const cx = pts.reduce((a, p) => a + p.x, 0) / 4, cz = pts.reduce((a, p) => a + p.z, 0) / 4;
   return pts.map((p) => {
@@ -70,6 +73,13 @@ const matCols = [];
 export const ROOF = hex('#9a4b35');   // 개인 땅 자유 건축의 기와 색
 export function matColor(k) { return matCols[k] || (matCols[k] = hex(FREEBUILD.mats[k].col || '#888888')); }
 
+// 걸어 들어가는 건물의 1층 바닥 높이 (네 모서리 중 가장 높은 땅 위)
+export function walkinFloorY(g) {
+  let y = -1e9;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) y = Math.max(y, groundH(g.cx + sx * g.hw, g.cy + sz * g.hd));
+  return y + 0.06;
+}
+
 export class Scene {
   constructor(r) {
     this.r = r;
@@ -103,6 +113,7 @@ export class Scene {
     this.marker = null;
     r.begin(this.m.town); r.add(this.m.town, CENTER.x, 0.0, CENTER.y, 0, 1, 1, 1, 1); r.upload(this.m.town);
     this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|tower|wall)\d$/.test(k));
+    this.shells = new Map();   // 걸어 들어가는 건물 바깥 모양 (종류·크기·층·단계별 메시)
     this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, ...BLOCK_KEYS, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'flag', 'bush', 'bush2', 'post'];
   }
 
@@ -130,7 +141,7 @@ export class Scene {
     }
     const step = this.balance ? 2 : 4;
     const cell = Math.floor(cam.tx / step) + '_' + Math.floor(cam.tz / step) + '_' + Math.round(cam.zoom * 2);
-    const key = [...keep].filter((k) => this.chunks.has(k)).join(',') + '|' + cell;
+    const key = [...keep].filter((k) => this.chunks.has(k)).join(',') + '|' + cell + '|' + S.parcelVer;
     // 키 큰 나무·건물이 화면 가장자리에서 잘리지 않게 여유를 둔다
     const vp = viewPoly(cam, (this.balance ? 3 : 6) + step);
     this.view = vp;
@@ -142,8 +153,9 @@ export class Scene {
       for (const k of keep) {
         const ch = this.chunks.get(k);
         if (!ch) continue;
-        for (const n of chunk(ch.cx, ch.cy).nodes) if (inPoly(vp, n.x, n.y)) this.nodeList.push(n);
-        for (const [kind, x, y, rot, s] of ch.decor) if (inPoly(vp, x, y)) r.add(m[kind], x, groundH(x, y) - 0.02, y, rot, 1, 1, 1, s);
+        for (const n of chunk(ch.cx, ch.cy).nodes) if (inPoly(vp, n.x, n.y) && !buildingAt(n.x, n.y)) this.nodeList.push(n);
+        // 건물 안(바닥·벽)으로 풀·나무가 뚫고 나오지 않게
+        for (const [kind, x, y, rot, s] of ch.decor) if (inPoly(vp, x, y) && !builtAt(x, y)) r.add(m[kind], x, groundH(x, y) - 0.02, y, rot, 1, 1, 1, s);
       }
       for (const d of DECOR) r.upload(m[d]);
       this.nodeVer = -1;
@@ -209,6 +221,7 @@ export class Scene {
     const r = this.r, m = this.m;
     for (const k of this.buildingKeys) r.begin(m[k]);
     for (const k of BLOCK_KEYS) r.begin(m[k]);
+    for (const sm of this.shells.values()) r.begin(sm);
     for (const k of ['post', 'site', 'fort', 'ruin']) r.begin(m[k]);
     const borders = [];
     this.emitters = [];
@@ -225,6 +238,19 @@ export class Scene {
         const y = groundH(c.x, c.y) - 0.02;
         if (b.done > tn) { r.add(m.site, c.x, y, c.y, 0, col[0], col[1], col[2], 1); return; }
         if (b.k === 'custom') { if (b.cb) addBlocks(r, m, i, s, b.cb, v.o.startsWith('n:') ? col : ROOF); return; }
+        if (b.k === 'part') return;
+        if (isWalkin(b)) {
+          const g = walkinGeo(i, s, b), gy = walkinFloorY(g);
+          if (b.done > tn) { r.add(m.site, g.cx, gy - 0.05, g.cy, 0, col[0], col[1], col[2], 1.4); return; }
+          if (S.inside && S.inside.i === i && S.inside.s === s) return;   // 내가 들어간 건물은 바깥벽을 그리지 않는다
+          const key = `${b.k}|${b.x.sz}|${b.x.fl || 1}|${Math.min(3, b.lv)}`;
+          let sm = this.shells.get(key);
+          if (!sm) { sm = r.mesh(shellGeo(b.k, b.x, b.lv), 4); this.shells.set(key, sm); r.begin(sm); }
+          const tc = v.o.startsWith('n:') ? col : ROOF;
+          r.add(sm, g.cx, gy, g.cy, 0, tc[0], tc[1], tc[2], g.K);
+          if (b.k === 'house' || b.k === 'tavern') { const ch = shellChimney(b.k, b.x); this.emitters.push([g.cx + ch.x * g.K, gy + ch.y * g.K, g.cy + ch.z * g.K, 0.6, 0.75]); }
+          return;
+        }
         const key = b.k + Math.min(3, b.lv);
         if (m[key]) r.add(m[key], c.x, y, c.y, 0, col[0], col[1], col[2], 1);
         if (b.k === 'smelter') this.emitters.push([c.x - 1.1, y + 3.1 + b.lv * 0.35, c.y - 0.7, 1.2, 0.5]);
@@ -242,6 +268,7 @@ export class Scene {
     }
     for (const k of this.buildingKeys) r.upload(m[k]);
     for (const k of BLOCK_KEYS) r.upload(m[k]);
+    for (const sm of this.shells.values()) r.upload(sm);
     for (const k of ['post', 'site', 'fort', 'ruin']) r.upload(m[k]);
     if (this.borderMesh) { r.free(this.borderMesh); this.borderMesh = null; }
     if (borders.length) { this.borderMesh = r.mesh(stripGeo(borders, 0.14, 0.05), 1); r.single(this.borderMesh); }
@@ -275,6 +302,7 @@ export class Scene {
       p.rot = (p.rot || 0) + dr * Math.min(1, dt * 12);
       p.wy = groundH(p.sx, p.sy);
       if (p.in) continue;   // 건물 안에 있는 사람은 밖에서 보이지 않는다
+      if (this.hideMe && p.id === S.you) continue;   // 1인칭일 때 내 몸은 안 그림
       if (this.view && !inPoly(this.view, p.sx, p.sy)) continue;
       const y = p.wy;
       const col = p.n ? this.colorOf(p.n) : hex('#8f7f62');
@@ -383,6 +411,7 @@ export class Scene {
       this.shadowCam = this.visKey;
       r.shadowBegin(cam, t);
       for (const k of this.casters) r.shadowDraw(m[k]);
+      for (const sm of this.shells.values()) r.shadowDraw(sm);
       for (const k in this.dm) r.shadowDraw(this.dm[k]);
       r.shadowEnd();
     }
@@ -402,6 +431,7 @@ export class Scene {
     r.draw(m.town);
     for (const k of this.buildingKeys) r.draw(m[k]);
     for (const k of BLOCK_KEYS) r.draw(m[k]);
+    for (const sm of this.shells.values()) r.draw(sm);
     for (const k of [...ROCKS, 'stump', 'post', 'site', 'fort', 'ruin', 'person', 'personTool', 'soldier', 'pebbles', 'mushroom', 'chip', 'arrow']) r.draw(m[k]);
     for (const k in this.dm) r.draw(this.dm[k], 0, 1, k.startsWith('pine') || k.startsWith('oak') || k === 'birch' ? false : true);
     if (this.borderMesh) r.draw(this.borderMesh, 0, 1, false);

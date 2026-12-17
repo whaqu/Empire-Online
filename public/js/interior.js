@@ -1,8 +1,10 @@
 // 건물 내부: 1인칭으로 걷기, 꾸미기(가구 배치·마감·증축), 작업, 가게 점원·손님, 침대 리스폰.
 // 판정은 서버. 여기서는 보여주고 명령만 보낸다.
 import { lookAt, mul } from './gl.js';
-import { INTERIOR, FURNITURE, FURN_KEYS, FURN_CATS, FURN_COLORS, WORK, SERVICE, BUILDINGS, HOUSING } from '../shared/data.js';
-import { roomDims, stairsOf, checkLayout, walkBlocks, surfaceY, footprint } from '../shared/interior.js';
+import { INTERIOR, FURNITURE, FURN_KEYS, FURN_CATS, FURN_COLORS, WORK, SERVICE, BUILDINGS, HOUSING, FREEBUILD } from '../shared/data.js';
+import { roomDims, stairsOf, checkLayout, walkBlocks, surfaceY, footprint, fixedOf, clerkSpotOf, walkinGeo, isWalkin, growOptions } from '../shared/interior.js';
+import { walkinFloorY } from './scene.js';
+import { groundH } from './terrain.js';
 import { furnGeo, buildRoom, footGeo } from './furniture.js';
 import { S } from './state.js';
 import { hex } from './models.js';
@@ -35,8 +37,10 @@ export class Interior {
     this.ppos = new Map();
     this.fm = {};            // 가구 종류별 메시 (한 번 만들어 계속 씀)
     this.foot = new Map();   // 꾸미기 표시용 테두리 메시
-    this.cam = { vp: new Float32Array(16), tx: 0, tz: 0, fogR: 500, dv: [0, 0, 1], dir() { return this.dv; } };
+    this.cam = { vp: new Float32Array(16), tx: 0, tz: 0, ty: 0, fogR: 500, zoom: 9, box: 0, dv: [0, 0, 1], dir() { return this.dv; } };
     this.proj = new Float32Array(16);
+    this.outLight = r.light;   // 바깥 빛 (main 의 lighting 이 계속 고친다)
+    this.T = { x: 0, y: 0, z: 0, K: 1 };
     this.light = { sun: [0.3, 0.88, 0.37], sunCol: [0.5, 0.44, 0.36], sky: [0.68, 0.62, 0.54], ground: [0.42, 0.35, 0.28], fog: [0.1, 0.08, 0.07], clear: [0.1, 0.08, 0.07], night: 0 };
     const l = Math.hypot(...this.light.sun); this.light.sun = this.light.sun.map((v) => v / l);
     this.buildHud();
@@ -48,7 +52,7 @@ export class Interior {
   onMsg(m) {
     if (m.t === 'resoffer') return this.showOffer(m.o);
     if (m.t === 'in') this.open(m);
-    else if (m.t === 'out') this.close();
+    else if (m.t === 'out') { if (this.anim && this.anim.dir === 'out') this.anim.done = true; else this.close(); }
     else if (!this.st) return;
     else if (m.t === 'ifurn' && m.i === this.st.i && m.s === this.st.s) {
       const sizeChanged = JSON.stringify(m.x) !== JSON.stringify(this.st.x);
@@ -76,20 +80,34 @@ export class Interior {
   }
 
   open(m) {
+    // 증축으로 방이 넓어진 경우: 그 자리 그대로 이어서
+    if (this.st && m.shift && this.st.i === m.i && this.st.s === m.s) {
+      Object.assign(this.st, { f: m.f || [], x: m.x || {}, lv: m.lv });
+      this.pl.x += m.shift.dx; this.pl.z += m.shift.dz;
+      this.setPlace(); this.rebuildRoom();
+      this.blocks = walkBlocks(this.st.k, this.st.x, this.st.f);
+      this.dirty = true; this.renderHud(true);
+      return;
+    }
+    const fromCam = !this.st && !m.spawn ? this.isoPose() : null;
     if (this.st) this.freeRoom();
     this.st = { i: m.i, s: m.s, k: m.k, lv: m.lv, f: m.f || [], x: m.x || {}, edit: m.edit, who: m.who || [], home: m.home, own: m.own, owner: m.owner, rs: m.rs || [] };
     this.ppos = new Map();
     for (const w of this.st.who) if (w.ip && w.id !== S.you) this.ppos.set(w.id, { ...w.ip, dx: w.ip.x, dz: w.ip.z, dy: w.ip.y, walk: 0, amp: 0 });
     this.lastSent = null;
     S.inside = this.st;
-    this.outLight = this.outLight || this.r.light;
+    this.setPlace();
     this.light.night = this.outLight.night || 0;
     this.prevShadows = this.r.shadows;
-    this.r.shadows = false;
+    if (!this.world) this.r.shadows = false;   // 옛 방식 실내는 바깥을 안 그림
+    S.parcelVer++;                               // 내가 들어간 건물 바깥벽을 숨기게
+    this.scene.hideMe = true;
     this.rebuildRoom();
     this.blocks = walkBlocks(this.st.k, this.st.x, this.st.f);
     const R = this.R;
-    this.pl = { x: 0, z: R.D / 2 - 1.1, fl: 0, on: null, yaw: 0, pitch: -0.05, bob: 0 };
+    this.pl = { x: 0, z: R.D / 2 - (this.world ? 0.6 : 1.1), fl: 0, on: null, yaw: 0, pitch: -0.05, bob: 0 };
+    // 문으로 걸어 들어온 경우: 위에서 보던 화면에서 눈높이로 그대로 내려온다
+    this.anim = this.world && fromCam ? { dir: 'in', t0: performance.now(), dur: 750, from: fromCam } : null;
     if (m.spawn) {
       const sp = m.spawn;
       const side = sp.x > 0 ? -1 : 1;
@@ -107,15 +125,47 @@ export class Interior {
   close() {
     if (!this.st) return;
     this.freeRoom();
-    if (this.outLight) { this.r.light = this.outLight; this.outLight = null; }
+    this.r.light = this.outLight;
     this.r.shadows = this.prevShadows !== undefined ? this.prevShadows : true;
-    this.st = null; this.ed = null; this.work = null; this.menu = null;
+    this.st = null; this.ed = null; this.work = null; this.menu = null; this.anim = null;
     S.inside = null;
+    S.parcelVer++;
+    this.scene.hideMe = false;
+    this.world = false; this.T = { x: 0, y: 0, z: 0, K: 1 };
     document.body.classList.remove('inside', 'iedit');
     $('inview').classList.add('hidden');
     $('ilabels').innerHTML = '';
   }
-  exit() { if (this.st && !this.leaving) { this.leaving = true; this.net.send({ t: 'exit' }); setTimeout(() => { this.leaving = false; }, 2000); } }
+  exit() {
+    if (!this.st || this.leaving) return;
+    this.leaving = true;
+    this.net.send({ t: 'exit' });
+    setTimeout(() => { this.leaving = false; }, 2000);
+    if (this.world) {
+      // 눈높이에서 위에서 보는 화면으로 그대로 올라간다 (문 앞에 선 모습)
+      const d = this.T.door, gy = groundH(d.x, d.y + 0.45);
+      this.anim = { dir: 'out', t0: performance.now(), dur: 700, from: this.curPose, to: this.isoPose({ x: d.x, y: gy, z: d.y + 0.45 }) };
+      this.ed = null; this.menu = null; this.work = null;
+    }
+  }
+  // 이 건물이 세상 어디에 있는지 (걸어 들어가는 건물이면 세상 안에서 그린다)
+  setPlace() {
+    const st = this.st;
+    const b = { k: st.k, x: st.x, lv: st.lv };
+    this.world = isWalkin(b);
+    if (this.world) {
+      const g = walkinGeo(st.i, st.s, b);
+      this.T = { x: g.cx, y: walkinFloorY(g), z: g.cy, K: g.K, door: g.door };
+    } else this.T = { x: 0, y: 0, z: 0, K: 1 };
+  }
+  // 바깥 화면(등각) 카메라와 같은 모양의 원근 카메라 자세
+  isoPose(at) {
+    const c = this.ui.cam, d = c.dir(), D0 = 70;
+    const tgt = at ? [at.x, at.y, at.z] : [c.tx, c.ty || 0, c.tz];
+    return { eye: [tgt[0] + d[0] * D0, tgt[1] + d[1] * D0, tgt[2] + d[2] * D0], tgt, fov: 2 * Math.atan((c.zoom || 9) / D0) };
+  }
+  // 안 좌표 → 세상 좌표
+  W(x, y, z) { const T = this.T; return [T.x + x * T.K, T.y + y * T.K, T.z + z * T.K]; }
 
   rebuildRoom() {
     this.freeRoom();
@@ -123,10 +173,11 @@ export class Interior {
     const r = this.r;
     this.R = g.R;
     const tc = this.teamColor();
-    this.room = g.levels.map((v) => { const m = r.mesh(v, 1); r.begin(m); r.add(m, 0, 0, 0, 0, tc[0], tc[1], tc[2], 1); r.upload(m); return m; });
+    const T = this.T, put = (m, c) => { r.begin(m); r.add(m, T.x, T.y, T.z, 0, c[0], c[1], c[2], T.K); r.upload(m); return m; };
+    this.room = g.levels.map((v) => put(r.mesh(v, 1), tc));
     this.glass = g.glass.map((v) => r.mesh(v, 1));
-    this.ceil = r.mesh(g.ceil, 1); r.single(this.ceil);
-    this.tops = g.tops.map((v) => { const m = r.mesh(v, 1); r.single(m); return m; });
+    this.ceil = put(r.mesh(g.ceil, 1), [1, 1, 1]);
+    this.tops = g.tops.map((v) => put(r.mesh(v, 1), [1, 1, 1]));
   }
   freeRoom() {
     const r = this.r;
@@ -152,28 +203,60 @@ export class Interior {
   // ---------- 매 프레임 ----------
   frame(dt, t) {
     if (!this.st) return;
-    const r = this.r, R = this.R;
-    if (this.ed) this.editCamera(); else { this.walk(dt); this.walkCamera(t); this.sharePos(); }
-    r.light = this.light;
-    r.frame(this.cam, t);
+    const r = this.r, R = this.R, T = this.T;
+    let pose;
+    if (this.anim && this.anim.dir === 'out') pose = this.anim.from;
+    else if (this.ed) pose = this.editPose();
+    else { if (!this.anim) this.walk(dt); pose = this.walkPose(); this.sharePos(); }
+    // 안 좌표 자세 → 세상 자세
+    if (!pose.world) pose = { eye: this.W(...pose.eye), tgt: this.W(...pose.tgt), fov: pose.fov, up: pose.up, near: pose.near * T.K, world: true };
+    this.curPose = pose;
+    // 들어오고 나가는 연출: 두 자세 사이를 부드럽게
+    if (this.anim) {
+      const a = this.anim, k = Math.min(1, (performance.now() - a.t0) / a.dur), e = k * k * (3 - 2 * k);
+      const A = a.dir === 'in' ? a.from : pose, B = a.dir === 'in' ? pose : a.to;
+      const L = (u, v) => [u[0] + (v[0] - u[0]) * e, u[1] + (v[1] - u[1]) * e, u[2] + (v[2] - u[2]) * e];
+      pose = { eye: L(A.eye, B.eye), tgt: L(A.tgt, B.tgt), fov: A.fov + (B.fov - A.fov) * e, near: 0.03 };
+      if (k >= 1) {
+        if (a.dir === 'in') this.anim = null;
+        else if (a.done) { this.close(); return; }
+      }
+    }
+    this.setCam(pose);
+    const n = this.outLight.night || 0;
+    this.light.night = n;
+    if (this.world) {
+      // 바깥 세상을 먼저 그리고 (문·창 너머로 보이게), 그 위에 실내를 실내 빛으로
+      r.light = this.outLight;
+      this.scene.render(this.cam, t, dt);
+      r.useLight(this.light, this.cam, false);
+    } else {
+      r.light = this.light;
+      r.frame(this.cam, t);
+    }
     const showTo = this.ed ? this.ed.fl : R.floors - 1;
     for (let f = 0; f <= showTo; f++) r.draw(this.room[f]);
     if (!this.ed) { r.draw(this.ceil); for (const m of this.tops) r.draw(m); }
-    // 창 밖 하늘색 (낮·밤)
-    const n = this.light.night;
+    // 창 안쪽 유리: 하늘색 (낮·밤)
     const sky = [0.78 - 0.62 * n, 0.9 - 0.7 * n, 1.0 - 0.62 * n];
-    for (let f = 0; f <= showTo; f++) { const g = this.glass[f]; r.begin(g); r.add(g, 0, 0, 0, 0, sky[0], sky[1], sky[2], 1); r.upload(g); r.draw(g); }
-    // 가구
+    for (let f = 0; f <= showTo; f++) { const g = this.glass[f]; r.begin(g); r.add(g, T.x, T.y, T.z, 0, sky[0], sky[1], sky[2], T.K); r.upload(g); r.draw(g); }
     if (this.dirty) this.fillFurniture();
     for (const k in this.fm) r.draw(this.fm[k]);
-    // 사람들
     this.drawPeople(t);
-    // 꾸미기 표시
     if (this.ed) this.drawEditMarks();
     this.updateLabels();
     if (this.work) this.tickWork(dt);
     this.hudTimer = (this.hudTimer || 0) + dt;
     if (this.hudTimer > 0.15) { this.hudTimer = 0; this.renderHud(false); }
+  }
+  setCam(p) {
+    const w = innerWidth, h = innerHeight, c = this.cam;
+    persp(this.proj, p.fov, w / h, p.near || 0.04, 260);
+    mul(c.vp, this.proj, lookAt(p.eye, p.tgt, p.up || [0, 1, 0]));
+    const d = [p.eye[0] - p.tgt[0], p.eye[1] - p.tgt[1], p.eye[2] - p.tgt[2]], l = Math.hypot(...d) || 1;
+    c.dv = [d[0] / l, d[1] / l, d[2] / l];
+    c.tx = p.eye[0]; c.tz = p.eye[2]; c.ty = p.eye[1];
+    c.fogR = this.world ? 44 : 500; c.box = this.world ? 44 : 0;
   }
 
   items() { return this.ed ? this.ed.items : this.st.f.map(norm); }
@@ -186,20 +269,21 @@ export class Interior {
       if (!FURNITURE[it.k] || it.fl > maxF) return;
       const m = this.fmesh(it.k);
       const c = it.c ? hex(FURN_COLORS[it.c]) : team;
-      const y = it.fl * H + (FURNITURE[it.k].small ? surfaceY(this.st.k, list, idx) : 0);
-      r.add(m, it.x, y, it.z, it.r * Math.PI / 2, c[0], c[1], c[2], 1);
+      const y = it.fl * H + (FURNITURE[it.k].small ? surfaceY(this.st.k, list, idx, this.st.x) : 0);
+      const wp = this.W(it.x, y, it.z);
+      r.add(m, wp[0], wp[1], wp[2], it.r * Math.PI / 2, c[0], c[1], c[2], this.T.K);
     });
     for (const k in this.fm) r.upload(this.fm[k]);
   }
 
   // 함께 있는 사람: 점원은 카운터 뒤, 손님은 카운터 앞, 그 밖엔 문 근처에 나란히
   peopleSpots() {
-    const out = [], R = this.R, cs = INTERIOR.clerkSpot[this.st.k];
+    const out = [], R = this.R, cs = clerkSpotOf(this.st.k, this.st.x);
     let n = 0;
     for (const w of this.st.who) {
       if (w.id === S.you) continue;
       if (w.clerk && cs) { out.push({ w, x: cs[0], z: cs[1], rot: 0 }); continue; }
-      const fx = INTERIOR.fixed[this.st.k] && INTERIOR.fixed[this.st.k][0];
+      const fx = fixedOf(this.st.k, this.st.x)[0];
       const z = cs && fx ? fx.z + fx.d / 2 + 0.7 : R.D / 2 - 2.2;
       const x = (n % 2 ? 1 : -1) * (1.0 + Math.floor(n / 2) * 1.1) + (cs ? 0 : 1.6);
       n++;
@@ -228,7 +312,8 @@ export class Interior {
       const pl = S.players.get(p.w.id);
       const n = pl && pl.n && S.nations.get(pl.n);
       const col = n ? hex(n.color) : hex('#8f7f62');
-      r.add(m, p.x, p.y + Math.abs(Math.sin(p.walk || 0)) * 0.04 * (p.amp || 0), p.z, p.rot, col[0], col[1], col[2], 1.25, p.walk || 0, p.amp || 0, 0);
+      const wp = this.W(p.x, p.y + Math.abs(Math.sin(p.walk || 0)) * 0.04 * (p.amp || 0), p.z);
+      r.add(m, wp[0], wp[1], wp[2], p.rot, col[0], col[1], col[2], 1.25 * this.T.K, p.walk || 0, p.amp || 0, 0);
     }
     r.upload(m);
     r.draw(m);
@@ -245,7 +330,8 @@ export class Interior {
     this.sentAt = nowMs; this.lastSent = cur;
     this.net.send({ t: 'ipos', ...cur });
   }
-  project(x, y, z) {
+  project(x0, y0, z0) {
+    const [x, y, z] = this.W(x0, y0, z0);
     const m = this.cam.vp, w = innerWidth, h = innerHeight;
     const cx = m[0] * x + m[4] * y + m[8] * z + m[12], cy = m[1] * x + m[5] * y + m[9] * z + m[13], cw = m[3] * x + m[7] * y + m[11] * z + m[15];
     if (cw <= 0.05) return null;
@@ -329,20 +415,17 @@ export class Interior {
     for (const q of (this.blocks && this.blocks[fl]) || []) if (inRect(q, x, z, RAD)) return false;
     return true;
   }
-  walkCamera(t) {
-    const p = this.pl, w = innerWidth, h = innerHeight;
+  walkPose() {
+    const p = this.pl;
     const y = this.feetY() + EYE + Math.sin(p.bob) * 0.025;
     // 일어나는 연출 (침대에서 시작)
     let pitch = p.pitch;
     if (this.wake) { const k = (performance.now() - this.wake) / 1600; if (k >= 1) this.wake = null; else pitch = -1.1 + (p.pitch + 1.1) * (1 - Math.pow(1 - k, 3)); }
     const cp = Math.cos(pitch);
     const f = [Math.sin(p.yaw) * cp, Math.sin(pitch), -Math.cos(p.yaw) * cp];
-    const eye = [p.x, y, p.z];
-    persp(this.proj, FOV, w / h, 0.05, 80);
-    mul(this.cam.vp, this.proj, lookAt(eye, [eye[0] + f[0], eye[1] + f[1], eye[2] + f[2]], [0, 1, 0]));
-    this.cam.tx = p.x; this.cam.tz = p.z; this.cam.dv = [-f[0], -f[1], -f[2]];
+    return { eye: [p.x, y, p.z], tgt: [p.x + f[0], y + f[1], p.z + f[2]], fov: FOV, near: 0.05 };
   }
-  editCamera() {
+  editPose() {
     const R = this.R, w = innerWidth, h = innerHeight, ed = this.ed;
     const tanH = Math.tan(FOV / 2), aspect = w / h;
     // 아래쪽 꾸미기 판을 피해 방 전체가 보이게
@@ -351,10 +434,10 @@ export class Interior {
     const y0 = ed.fl * INTERIOR.height;
     const cz = (1 - usable) * tanH * hgt;   // 화면 위쪽으로 방을 올림
     ed.view = { hgt, tanH, aspect, cz };
-    persp(this.proj, FOV, aspect, 0.1, 200);
-    mul(this.cam.vp, this.proj, lookAt([0, y0 + hgt, cz + 0.001], [0, y0, cz], [0, 0, -1]));
-    this.cam.tx = 0; this.cam.tz = 0; this.cam.dv = [0, 1, 0];
+    return { eye: [0, y0 + hgt, cz + 0.001], tgt: [0, y0, cz], fov: FOV, up: [0, 0, -1], near: 0.1 };
   }
+  // 예전 이름 (테스트 스크립트 호환)
+  editCamera() { this.setCam((({ eye, tgt, fov, up }) => ({ eye: this.W(...eye), tgt: this.W(...tgt), fov, up, near: 0.1 }))(this.editPose())); }
   // 꾸미기 화면에서 화면 좌표 → 바닥 좌표
   pickFloor(cx, cy) {
     const v = this.ed.view, w = innerWidth, h = innerHeight;
@@ -385,7 +468,7 @@ export class Interior {
     if (p.fl === 0) {
       const ws = INTERIOR.workSpot[st.k];
       if (ws && WORK.names[st.k]) consider(ws[0], ws[1] - 0.6, 2.0, { kind: 'work' });
-      const fx = INTERIOR.fixed[st.k] && INTERIOR.fixed[st.k][0];
+      const fx = fixedOf(st.k, st.x)[0];
       if (SERVICE[st.k] && fx) consider(clamp(p.x, fx.x - fx.w / 2, fx.x + fx.w / 2), fx.z, 1.9, { kind: 'counter' });
       if (st.k === 'capital' && fx) consider(fx.x, fx.z, 2.4, { kind: 'throne' });
       consider(0, R.D / 2 - 0.2, 1.6, { kind: 'door' });
@@ -439,7 +522,7 @@ export class Interior {
       case 'throne': this.flash('나라의 옥좌예요. 황제만 앉을 수 있다는 소문이…'); break;
       case 'work': this.startWork(); break;
       case 'menu': this.menu = this.menu ? null : 'order'; break;
-      case 'clerkon': this.net.send({ t: 'clerk', on: true }); { const cs = INTERIOR.clerkSpot[st.k]; if (cs) { this.pl.x = cs[0]; this.pl.z = cs[1]; this.pl.yaw = Math.PI; } } break;
+      case 'clerkon': this.net.send({ t: 'clerk', on: true }); { const cs = clerkSpotOf(st.k, st.x); if (cs) { this.pl.x = cs[0]; this.pl.z = cs[1]; this.pl.yaw = Math.PI; } } break;
       case 'clerkoff': this.net.send({ t: 'clerk', on: false }); break;
       case 'order': this.net.send({ t: 'order', item: arg }); break;
     }
@@ -545,7 +628,8 @@ export class Interior {
       const m = this.footMesh(w + 0.06, d + 0.06, col);
       if (!used.has(m)) { r.begin(m); used.add(m); }
       const y = ed.fl * H + (FURNITURE[it.k].wall ? 0.02 : 0.01);
-      r.add(m, it.x, y, it.z, 0, 1, 1, 1, 1);
+      const wp = this.W(it.x, y, it.z);
+      r.add(m, wp[0], wp[1], wp[2], 0, 1, 1, 1, this.T.K);
     };
     const bad = ed.chk.err ? ed.chk.bad : -1;
     ed.items.forEach((it, i) => {
@@ -652,8 +736,9 @@ export class Interior {
     else if (a === 'wc') this.net.send({ t: 'style', wc: +v, fc: st.x.fc != null ? st.x.fc : this.defaultFloor() });
     else if (a === 'fc') this.net.send({ t: 'style', wc: st.x.wc || 0, fc: +v });
     else if (a === 'expand') {
-      if (!confirm(v === 'floor' ? '한 층을 더 올릴까요? (증축은 되돌릴 수 없어요)' : '방을 양옆으로 넓힐까요? (증축은 되돌릴 수 없어요)')) return;
-      this.net.send({ t: 'expand', kind: v });
+      if (!confirm(v === 'floor' ? '한 층을 더 올릴까요? (증축은 되돌릴 수 없어요)' : '방을 넓힐까요? (증축은 되돌릴 수 없어요)')) return;
+      const [kind, to] = v.split(':');
+      this.net.send({ t: 'expand', kind, to });
     }
     this.dirty = true;
     this.renderHud(true);
@@ -758,11 +843,13 @@ export class Interior {
       body = `<div class="desc">벽 색</div><div class="ipal">${INTERIOR.wallColors.map((c, i) => `<button class="sw ${wc === i ? 'on' : ''}" style="background:${c}" data-i="wc" data-v="${i}"></button>`).join('')}</div>
         <div class="desc">바닥</div><div class="ipal">${INTERIOR.floorKinds.map((n, i) => `<button class="pal ${fc === i ? 'on' : ''}" data-i="fc" data-v="${i}">${n}</button>`).join('')}</div><small class="desc">마감은 무료이고 바로 바뀌어요.</small>`;
     } else {
-      const used = (R.floors - 1) + (st.x.ext || 0), slots = INTERIOR.slotsFor(st.lv);
+      const used = (R.floors - 1) + (st.x.ext || 0) + (st.x.grow || 0), slots = INTERIOR.slotsFor(st.lv);
       const left = slots - used;
       body = `<div class="desc">건물 레벨마다 한 번 증축할 수 있어요. 남은 증축 <b>${left}</b>번 (Lv${st.lv})</div>
         <div class="row"><button class="btn primary" data-i="expand" data-v="floor" ${left > 0 && R.floors < INTERIOR.maxFloors ? '' : 'disabled'}>⬆ ${R.floors + 1}층 올리기</button>
-        <button class="btn primary" data-i="expand" data-v="room" ${left > 0 ? '' : 'disabled'}>↔ 방 넓히기 (+${INTERIOR.extW}칸)</button></div>
+        ${this.world ? growOptions(S.parcels.get(st.i) || { b: [] }, st.s, st.x.sz).map((z) => `<button class="btn primary" data-i="expand" data-v="room:${z}" ${left > 0 ? '' : 'disabled'}>↔ ${FREEBUILD.sizes[z].name}로 넓히기</button>`).join('') || '<small class="desc">옆 칸이 비어 있으면 땅을 더 써서 넓힐 수 있어요.</small>'
+          : `<button class="btn primary" data-i="expand" data-v="room" ${left > 0 ? '' : 'disabled'}>↔ 방 넓히기 (+${INTERIOR.extW}칸)</button>`}</div>
+        ${this.world ? '<small class="desc">넓히거나 층을 올리면 밖에서 보는 집 모양도 똑같이 바뀌어요.</small>' : ''}
         ${left > 0 ? '' : '<small class="desc">밖에서 건물을 업그레이드하면 증축할 수 있어요.</small>'}
         ${st.k === 'house' ? '<small class="desc">집에 층을 올리면 새 층에 침대가 하나 생겨요.</small>' : ''}`;
     }

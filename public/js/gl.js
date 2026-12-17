@@ -366,6 +366,19 @@ export class Renderer {
     gl.uniform1i(this.u.uShadow, 0);
   }
 
+  // 같은 화면 안에서 빛만 바꾸기 (바깥을 그린 뒤 건물 안을 실내 빛으로)
+  useLight(L, cam, shadows) {
+    const gl = this.gl;
+    gl.uniform3fv(this.u.uSun, L.sun);
+    gl.uniform3fv(this.u.uSunCol, L.sunCol);
+    gl.uniform3fv(this.u.uSky, L.sky);
+    gl.uniform3fv(this.u.uGround, L.ground);
+    gl.uniform3fv(this.u.uFog, L.fog);
+    gl.uniform1f(this.u.uNight, L.night || 0);
+    gl.uniform1i(this.u.uShadows, shadows ? 1 : 0);
+    if (cam) { gl.uniform3f(this.u.uCam, cam.tx, 0, cam.tz); gl.uniform1f(this.u.uFogR, cam.fogR); }
+  }
+
   draw(m, mode = 0, alpha = 1, cull = true) {
     if (!m || !m.count) return;
     const gl = this.gl;
