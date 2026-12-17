@@ -23,9 +23,9 @@ function persp(out, fov, aspect, near, far) {
 function gridGeo(W, D) {
   const b = new B();
   b.P(8);
-  const col = [1, 1, 1], t = 0.012;
-  for (let x = 0; x <= W; x++) b.box(x * C, 0.01, D * C / 2, t * (x % 8 ? 1 : 3), 0.005, D * C, col);
-  for (let z = 0; z <= D; z++) b.box(W * C / 2, 0.01, z * C, W * C, 0.005, t * (z % 8 ? 1 : 3), col);
+  const col = [1, 1, 1], t = 0.045;
+  for (let x = 0; x <= W; x++) b.box(x * C, 0.02, D * C / 2, t * (x % 8 ? 1 : 2.5), 0.02, D * C, col);
+  for (let z = 0; z <= D; z++) b.box(W * C / 2, 0.02, z * C, W * C, 0.02, t * (z % 8 ? 1 : 2.5), col);
   return b.done();
 }
 function cursorGeo(col) {
@@ -125,7 +125,7 @@ export class FreeBuild {
     // 내 블록 (편집 중인 것) + 다른 자유 건축
     if (this.dirty) this.fill();
     for (const k of Object.keys(m)) if (k.startsWith('blk')) r.draw(m[k]);
-    r.draw(this.grid, 0, 0.35, false);
+    r.draw(this.grid, 0, 0.85, false);
     // 커서: 쌓기는 실제 블록 모양 미리보기, 지우기·칠하기는 테두리
     if (this.hover) {
       const hv = this.hover, add = this.tool === 'add', q = add ? hv.place : hv.hit;

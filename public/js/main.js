@@ -306,6 +306,13 @@ document.body.appendChild(doorBtn);
 const goIn = () => { if (doorAt && performance.now() > enterWait) { net.send({ t: 'enter', i: doorAt.i, s: doorAt.s }); enterWait = performance.now() + 1500; } };
 doorBtn.addEventListener('click', goIn);
 window.addEventListener('keydown', (e) => { if ((e.key === 'e' || e.key === 'E') && doorAt && !(inter && inter.active) && e.target.tagName !== 'INPUT') goIn(); });
+// ---------- 건물 밖에서도 1인칭 (👁 버튼 / V키) ----------
+const eyeBtn = document.createElement('button');
+eyeBtn.id = 'eyebtn'; eyeBtn.className = 'btn'; eyeBtn.textContent = '👁'; eyeBtn.title = '1인칭 보기 (V)';
+document.body.appendChild(eyeBtn);
+const toggleFp = () => { fp.manual = !fp.manual; eyeBtn.classList.toggle('on', fp.manual); ui.toast(fp.manual ? '1인칭 보기 (V로 되돌리기)' : '쿼터뷰로 돌아왔어요'); };
+eyeBtn.addEventListener('click', toggleFp);
+window.addEventListener('keydown', (e) => { if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.metaKey && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && !(inter && inter.active) && !fb.active) toggleFp(); });
 function doorPrompt() {
   let found = null;
   const me = S.players.get(S.you);
@@ -330,7 +337,7 @@ function doorPrompt() {
 }
 
 // ---------- 자유 건축 지붕 아래에서는 1인칭 ----------
-const fp = { k: 0, on: false, yaw: 0, pitch: -0.05, roofs: new WeakMap() };
+const fp = { k: 0, on: false, manual: false, yaw: 0, pitch: -0.05, roofs: new WeakMap() };
 const fpCam = { vp: new Float32Array(16), proj: new Float32Array(16), tx: 0, tz: 0, ty: 0, fogR: 44, zoom: 9, box: 44, dv: [0, 1, 0], dir() { return this.dv; } };
 function moveYaw() { return fp.on ? fp.yaw + Math.PI / 2 : cam.yaw; }
 function underRoof(x, y) {
@@ -348,11 +355,12 @@ function underRoof(x, y) {
 function fpFrame(dt, ts) {
   const me = S.players.get(S.you);
   if (!me || me.sx === undefined) { fp.on = false; fp.k = 0; return false; }
-  const want = underRoof(me.sx, me.sy);
+  const want = fp.manual || underRoof(me.sx, me.sy);
   if (want && !fp.on && fp.k === 0) {
     // 들어온 방향을 바라보며 시작
     const dx = me.mv.tx - me.mv.fx, dz = me.mv.ty - me.mv.fy;
     fp.yaw = dx || dz ? Math.atan2(dx, -dz) : -Math.PI / 4; fp.pitch = -0.05;
+    if (fp.manual) { const d = cam.dir(); fp.yaw = Math.atan2(-d[0], d[2]); }
   }
   fp.on = want;
   fp.k = Math.max(0, Math.min(1, fp.k + (want ? dt : -dt) * 1.6));
