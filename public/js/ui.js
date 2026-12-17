@@ -39,6 +39,7 @@ export class UI {
     document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => this.open(b.dataset.open)));
     $('sheet-close').addEventListener('click', () => this.close());
     $('ctx').addEventListener('click', (e) => this.onCtxClick(e));
+    $('ctxtab').addEventListener('click', () => { this.drawerOpen = true; this.lastCtx = ''; this.renderCtx(); });
     $('sheet-body').addEventListener('click', (e) => this.onSheetClick(e));
     $('sheet-body').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'chatin') this.sendChat(); e.stopPropagation(); });
     $('ctx').addEventListener('keydown', (e) => e.stopPropagation());
@@ -264,6 +265,7 @@ export class UI {
 
   select(sel) {
     this.sel = sel;
+    if (sel) this.drawerOpen = true;
     this.scene.selected = sel && sel.type === 'parcel' ? { parcel: sel.i, slot: S.parcels.has(sel.i) ? sel.slot : null } : null;
     if (sel && sel.type === 'parcel') this.scene.selKey = '';
     this.lastCtx = '';
@@ -309,7 +311,6 @@ export class UI {
     if (this.hereDismiss === key) return;
     if (this.sel && this.sel.auto && this.sel.key === key) { this.renderCtx(); return; }
     this.hereDismiss = null;
-    this.ctxOpen = false;
     this.sel = { ...want, auto: true, key };
     this.scene.selected = want.type === 'parcel' ? { parcel: want.i, slot: want.slot } : null;
     if (want.type === 'parcel') this.scene.selKey = '';
@@ -319,31 +320,46 @@ export class UI {
 
   // ---------- 하단 카드 ----------
   renderCtx() {
-    const el = $('ctx');
-    if (S.inside) { el.classList.add('hidden'); this.lastCtx = ''; return; }
+    const el = $('ctx'), tab = $('ctxtab');
+    if (S.inside) { el.classList.add('hidden'); tab.classList.add('hidden'); this.lastCtx = ''; return; }
     const me = this.meP();
-    let html = '';
+    let html = '', title = '', gathering = false;
     if (me && me.g != null && S.me) {
+      gathering = true;
       const nd = nodeById(me.g);
       const est = this.gatherEstimate(me.g);
       const cap = Math.max(1, Math.min(est.amt, est.space));
+      title = `${NODES[nd.kind].name} 채집 중`;
       html = `<h3>${NODES[nd.kind].name} 채집 중 <span class="tag">+${est.got}</span></h3>
         <div class="desc">${RES[est.def.res].name} +${est.got} · 가방 ${bagCount(S.me.bag) + est.got}/${this.bagCap()}</div>
         <div class="progress"><i style="width:${Math.min(100, (est.got / cap) * 100)}%"></i></div>
         <div class="row"><button class="btn primary" data-a="stop">그만 캐기</button></div>`;
     } else if (this.sel) {
       html = this.ctxFor(this.sel);
-      if (html && this.sel.auto && !this.ctxOpen) {
-        // 서 있는 자리 배너는 작은 알약으로만 보이고, 누르면 펼쳐진다 (화면을 가리지 않게)
+      if (html) {
         const m = html.match(/<h3>(.*?)<\/h3>/);
-        const title = m ? m[1].replace(/<[^>]*>/g, '') : '이 자리';
-        html = `<button class="ctxpill" data-a="expand">▴ ${title}</button>`;
-      } else if (html) html = '<button class="ctxx" data-a="close" aria-label="닫기">✕</button>' + html;
+        title = m ? m[1].replace(/<[^>]*>/g, '').trim() : '이 자리';
+        html = '<button class="ctxx" data-a="close" aria-label="접기">✕</button>' + html;
+      }
     }
-    if (html === this.lastCtx) return;
+    // 서랍: 기본은 접힘, 움직이면 접힘, 탭을 누르면 열림 (채집 중에는 진행 카드가 자동으로 나옴)
+    const moving = me && me.mv && posAt(me.mv, now()).moving;
+    if (moving) this.drawerOpen = false;
+    const open = !!html && (gathering || this.drawerOpen);
+    tab.classList.toggle('hidden', !html || open);
+    if (html) { const t = title.length > 9 ? title.slice(0, 9) + '…' : title; if (tab.dataset.t !== t) { tab.dataset.t = t; tab.textContent = '▸ ' + t; } }
+    const q = $('quest');
+    if (q && !q.classList.contains('hidden')) {
+      const r = q.getBoundingClientRect();
+      tab.style.top = r.top + 'px'; tab.style.left = (r.right + 6) + 'px';
+      el.style.top = (r.bottom + 8) + 'px';
+    }
+    el.classList.toggle('drawer-out', open);
+    const key = html + '|' + open;
+    if (key === this.lastCtx) return;
     // 입력 중이면 다시 그리지 않음
     if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    this.lastCtx = html;
+    this.lastCtx = key;
     el.innerHTML = html;
     this.tickCd();
     el.classList.toggle('hidden', !html);
@@ -507,8 +523,8 @@ export class UI {
     if (!b) return;
     const a = b.dataset.a, sel = this.sel;
     if (a === 'stop') { this.send({ t: 'stop' }); return; }
-    if (a === 'expand') { this.ctxOpen = true; this.lastCtx = ''; this.renderCtx(); return; }
-    if (a === 'close') { this.ctxOpen = false; if (sel && sel.auto) this.hereDismiss = sel.key; this.select(null); return; }
+    if (a === 'close') { this.drawerOpen = false; this.lastCtx = ''; this.renderCtx(); return; }
+    if (a === 'close_') { if (sel && sel.auto) this.hereDismiss = sel.key; this.select(null); return; }
     if (a === 'gather') { this.doGather(+b.dataset.id); return; }
     if (a === 'open') { this.open(b.dataset.p, b.dataset.n); return; }
     if (a === 'attackform') { this.open('army', null, { fort: b.dataset.fort }); return; }
