@@ -59,7 +59,7 @@ export class Interior {
     else if (!this.st) return;
     else if (m.t === 'ifurn' && m.i === this.st.i && m.s === this.st.s) {
       const sizeChanged = JSON.stringify(m.x) !== JSON.stringify(this.st.x);
-      this.st.f = m.f; this.st.x = m.x; if (m.rs) this.st.rs = m.rs;
+      this.st.f = m.f; this.st.x = m.x; if (m.rs) this.st.rs = m.rs; if (m.rq) this.st.rq = m.rq; this.st.rl = m.rl || null;
       if (sizeChanged) this.rebuildRoom();
       if (this.ed && this.ed.saving) this.endEdit();
       else if (this.ed && JSON.stringify(m.f) !== JSON.stringify(this.ed.base)) { this.ed.items = this.st.f.map(norm); this.ed.base = this.st.f; this.ed.sel = null; this.validate(); }
@@ -94,7 +94,7 @@ export class Interior {
     }
     const fromCam = !this.st && !m.spawn ? this.isoPose() : null;
     if (this.st) this.freeRoom();
-    this.st = { i: m.i, s: m.s, k: m.k, lv: m.lv, f: m.f || [], x: m.x || {}, edit: m.edit, who: m.who || [], home: m.home, own: m.own, owner: m.owner, rs: m.rs || [] };
+    this.st = { i: m.i, s: m.s, k: m.k, lv: m.lv, f: m.f || [], x: m.x || {}, edit: m.edit, who: m.who || [], home: m.home, own: m.own, owner: m.owner, rs: m.rs || [], rq: m.rq || [], rl: m.rl || null };
     this.ppos = new Map();
     for (const w of this.st.who) if (w.ip && w.id !== S.you) this.ppos.set(w.id, { ...w.ip, dx: w.ip.x, dz: w.ip.z, dy: w.ip.y, walk: 0, amp: 0 });
     this.lastSent = null;
@@ -840,7 +840,8 @@ export class Interior {
       <select id="rsper">${HOUSING.periodsDays.map((d) => `<option value="${d}">${per(d)}</option>`).join('')}</select>
       <button class="btn small primary" data-i="rsinvite">제안 보내기</button></div>
       <small>상대가 수락하면 같이 들어오고 꾸미고, 침대에서 「여기서 시작하기」를 할 수 있어요. 월세는 주기마다 자동으로 받아요 (못 내면 계약 끝).</small>` : '';
-    return `<div class="imenu"><h4>👪 같이 사는 사람 <small style="display:inline">(${st.rs.length}/${HOUSING.maxResidents})</small></h4>${rows}${form}
+    const reqs = st.owner && (st.rq || []).length ? `<h4 style="margin:10px 0 4px">📝 임대 신청</h4>${st.rq.map((q) => `<div class="item"><div class="grow">${esc(q.pn)}</div><button class="btn small primary" data-i="rsok" data-p="${q.p}">수락</button><button class="btn small" data-i="rsno" data-p="${q.p}">거절</button></div>`).join('')}` : '';
+    return `<div class="imenu">${reqs}<h4>👪 같이 사는 사람 <small style="display:inline">(${st.rs.length}/${HOUSING.maxResidents})</small></h4>${rows}${form}
       <button class="btn small" data-i="house">닫기</button></div>`;
   }
   houseAct(a, b) {
@@ -850,6 +851,8 @@ export class Interior {
       if (!name) return this.ui.toast('이름을 적어 주세요.', 'err');
       this.net.send({ t: 'resoffer', i: st.i, s: st.s, name, k, rent: +$('rsrent').value, per: +$('rsper').value });
     } else if (a === 'rskick') { if (confirm('이 사람과 같이 살기를 끝낼까요?')) this.net.send({ t: 'reskick', i: st.i, s: st.s, p: b.dataset.p }); }
+    else if (a === 'rsok') this.net.send({ t: 'rentok', i: st.i, s: st.s, p: b.dataset.p });
+    else if (a === 'rsno') this.net.send({ t: 'rentno', i: st.i, s: st.s, p: b.dataset.p });
     else if (a === 'rsleave') { if (confirm('이 집에서 나갈까요?')) this.net.send({ t: 'resleave', i: st.i, s: st.s }); }
   }
   // 같이 살기 제안 받기 (밖에 있어도)
