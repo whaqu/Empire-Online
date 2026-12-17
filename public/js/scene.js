@@ -84,7 +84,7 @@ export class Scene {
     this.selected = null;
     this.marker = null;
     r.begin(this.m.town); r.add(this.m.town, CENTER.x, 0.0, CENTER.y, 0, 1, 1, 1, 1); r.upload(this.m.town);
-    this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|tower|wall)\d$/.test(k));
+    this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|tower|wall)\d$/.test(k));
     this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'flag', 'bush', 'bush2', 'post'];
   }
 

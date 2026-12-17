@@ -98,6 +98,8 @@ export const BUILDINGS = {
   workshop:  { name: '공방',   cost: { plank: 40, iron: 20 }, time: 80, maxLevel: 3,
                recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 15 } },
   barracks:  { name: '병영',   cost: { plank: 40, stone: 60 }, time: 60, maxLevel: 3 },
+  shop:      { name: '상점',   cost: { plank: 30, stone: 30 }, time: 50, maxLevel: 3, enterable: true },
+  tavern:    { name: '주점',   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true },
   tower:     { name: '포탑',   cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18 },
   wall:      { name: '성벽',   cost: { stone: 120 }, time: 50, maxLevel: 3, hpBonus: 0.15 },
 };
@@ -198,4 +200,63 @@ export const RENT = {
   maxDays: 7,           // 한 번에 선불로 낼 수 있는 최대 기간
   maxRank: 1,           // 이 등급(시민)까지만 임대 가능. 기사 이상은 직접 땅을 사서 집을 지음
   bagBonus: 30,         // 입주 중 가방 칸 보너스 (집 단계 × 이 값)
+};
+
+// ---------- 건물 내부 ----------
+// 실내 좌표: 방 중앙이 (0,0), x는 오른쪽, z는 문(앞쪽 벽, +z) 방향. 단위는 타일(≈1m).
+export const INTERIOR = {
+  height: 3.2,
+  doorW: 2.2,          // 문 폭 (문 앞 1.6칸은 가구를 놓을 수 없음)
+  doorClear: 1.6,
+  maxItems: 28,        // 방 하나에 놓을 수 있는 가구 수
+  refund: 0.5,         // 가구를 치우면 값의 이 비율을 돌려받음
+  size: {
+    house: [8, 8], warehouse: [12, 10], sawmill: [12, 10], smelter: [12, 10], workshop: [12, 10],
+    barracks: [14, 10], tower: [7, 7], capital: [16, 12], shop: [10, 8], tavern: [12, 9],
+  },
+  // 고정 설치물 (작업대·카운터 등). 가구는 이 자리에 못 놓음.
+  fixed: {
+    sawmill:  [{ k: 'sawbench', x: 0, z: -3.2, w: 3.6, d: 1.5 }],
+    smelter:  [{ k: 'furnace', x: 0, z: -3.6, w: 2.8, d: 2.0 }],
+    workshop: [{ k: 'anvil', x: -2.2, z: -3.4, w: 2.6, d: 1.3 }],
+    shop:     [{ k: 'counter', x: 0, z: -0.9, w: 6.4, d: 0.9 }],
+    tavern:   [{ k: 'bar', x: 0, z: -1.6, w: 7.4, d: 1.0 }],
+    capital:  [{ k: 'throne', x: 0, z: -4.8, w: 2.4, d: 1.4 }],
+  },
+  // 작업 위치(작업대 앞)와 점원 자리
+  workSpot: { sawmill: [0, -1.7], smelter: [0, -1.9], workshop: [-2.2, -2.2] },
+  clerkSpot: { shop: [0, -2.4], tavern: [0, -3.2] },
+};
+export const FURNITURE = {
+  bed:      { name: '침대',   price: 60, w: 1.1, d: 2.1 },
+  table:    { name: '식탁',   price: 40, w: 1.7, d: 1.0 },
+  chair:    { name: '의자',   price: 15, w: 0.6, d: 0.6 },
+  stool:    { name: '술통 의자', price: 10, w: 0.5, d: 0.5 },
+  shelf:    { name: '책장',   price: 35, w: 1.4, d: 0.5 },
+  desk:     { name: '책상',   price: 45, w: 1.5, d: 0.8 },
+  sofa:     { name: '소파',   price: 80, w: 1.9, d: 0.9 },
+  chest:    { name: '궤짝',   price: 30, w: 0.9, d: 0.6 },
+  stove:    { name: '난로',   price: 70, w: 0.9, d: 0.9 },
+  lamp:     { name: '스탠드', price: 20, w: 0.4, d: 0.4 },
+  plant:    { name: '화분',   price: 12, w: 0.55, d: 0.55 },
+  rug:      { name: '양탄자', price: 25, w: 2.2, d: 1.5, flat: true },
+  painting: { name: '벽 그림', price: 25, w: 1.0, d: 0.12, wall: true },
+};
+export const FURN_KEYS = Object.keys(FURNITURE);
+
+// 생산 건물 안 작업대에서 직접 작업: 국고 재료로 한 번의 생산 주기를 바로 끝낸다.
+export const WORK = {
+  hits: 5,             // 작업 한 번에 두드리는 횟수 (브라우저 연출)
+  cooldownSec: 8,
+  xp: 6,
+  fame: 0.15,
+  dailyMax: 120,
+  names: { sawmill: '톱질하기', smelter: '쇳물 붓기', workshop: '망치질하기' },
+};
+// 상점·주점: 점원이 있어야 주문할 수 있고, 대금의 일부는 점원이, 나머지는 국고로 간다.
+export const SERVICE = {
+  clerkShare: 0.6,
+  perMinMax: 8,        // 한 사람이 분당 주문할 수 있는 최대 횟수
+  tavern: { items: { beer: { name: '맥주', price: 6, xp: 2 }, stew: { name: '스튜', price: 14, xp: 5 }, wine: { name: '포도주', price: 22, xp: 8 } } },
+  shop:   { items: { bread: { name: '빵', price: 5, xp: 2 }, polish: { name: '연장 손질', price: 20, xp: 6 }, map: { name: '지도', price: 30, xp: 9 } } },
 };

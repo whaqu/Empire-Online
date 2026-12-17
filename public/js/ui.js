@@ -457,6 +457,7 @@ export class UI {
     if (d.recipe) return `${Object.entries(d.recipe.in).map(([r, v]) => RES[r].name + v).join('+')} → ${Object.entries(d.recipe.out).map(([r, v]) => RES[r].name + v).join('')} (${d.recipe.cycle}초)`;
     return {
       house: `나라 인원 +${d.members}`, warehouse: `국고 +${d.storage}, 약탈 ${Math.round(d.protect * 100)}% 보호`, barracks: '군대 훈련',
+      shop: '들어가서 손님 응대·구경', tavern: '들어가서 점원·손님 역할',
       tower: `방어 공격 ${d.defense}/턴`, wall: `수비군 체력 +${Math.round(d.hpBonus * 100)}%`,
     }[k] || '';
   }

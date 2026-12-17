@@ -13,7 +13,7 @@ const shade = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 let SEED = 1;
 const rnd = () => { SEED = (SEED * 16807) % 2147483647; return SEED / 2147483647; };
 
-class B {
+export class B {
   constructor() { this.v = []; this.part = 0; }
   P(p) { this.part = p; return this; }
   vert(p, n, c) {
@@ -1109,6 +1109,67 @@ function stump() {
   return b.done();
 }
 
+function shop(lv) {
+  const b = new B();
+  const w = 2.6 + lv * 0.15, d = 2.0;
+  foundation(b, w + 0.4, d + 0.3);
+  b.box(0, 0.18, 0, w, 1.15, d, [PLASTER2, PLASTER2]);
+  b.box(0, 1.3, 0, w + 0.1, 0.07, d + 0.1, WOODD);
+  b.gable(0, 1.37, 0, w + 0.1, 0.8, d + 0.1, PLASTER2);
+  b.shingles(0, 1.37, 0, w + 0.1, 0.8, d + 0.1, TEAM, 6);
+  chimney(b, w / 2 - 0.4, 1.5, -0.4, 0.8);
+  // 큰 진열창 + 문
+  b.window(-0.55, 0.45, d / 2, 0.8, 0.55, 0, WOODD, WIN);
+  b.door(0.75, 0.18, d / 2, 0.42, 0.75, 0, hex('#8a3a2a'), WOODD);
+  // 줄무늬 차양
+  const n = 8, aw = (w - 0.1) / n;
+  for (let i = 0; i < n; i++) b.box(-w / 2 + 0.05 + (i + 0.5) * aw, 1.0, d / 2 + 0.34, aw * 0.98, 0.04, 0.62, i % 2 ? WHITE : TEAM, 0, -0.35);
+  b.box(0, 1.1, d / 2 + 0.04, w, 0.04, 0.05, WOODD);
+  // 간판 (매달린 판)
+  b.box(-w / 2 - 0.12, 1.55, d / 2 + 0.2, 0.04, 0.04, 0.55, IRON).box(-w / 2 - 0.12, 1.1, d / 2 + 0.4, 0.05, 0.4, 0.4, WOODL);
+  b.box(-w / 2 - 0.12, 1.26, d / 2 + 0.4, 0.07, 0.1, 0.22, GOLD);
+  // 진열 상자와 자루
+  b.crate(-w / 2 + 0.2, 0, d / 2 + 0.35, 0.38).crate(-w / 2 + 0.65, 0, d / 2 + 0.45, 0.3, 0.4);
+  b.sphere(w / 2 - 0.25, 0.14, d / 2 + 0.4, 0.2, hex('#cdb98a'), { sub: 1, jit: 0.1, sy: 0.9 });
+  b.sphere(w / 2 - 0.55, 0.12, d / 2 + 0.5, 0.17, hex('#bda878'), { sub: 1, jit: 0.1, sy: 0.9 });
+  b.barrel(w / 2 + 0.1, 0, 0.2, 0.9);
+  b.lamp(-w / 2 - 0.3, d / 2 + 0.3);
+  if (lv >= 2) b.box(0, 1.35, -d / 2 - 0.35, w * 0.5, 0.5, 0.5, PLASTER).shingles(0, 1.85, -d / 2 - 0.35, w * 0.5, 0.2, 0.5, TEAM, 2, Math.PI / 2, 0.06);
+  if (lv >= 3) { b.box(w / 2 + 0.55, 0, 0.5, 0.5, 0.45, 0.9, WOODL).box(w / 2 + 0.55, 0.45, 0.5, 0.56, 0.05, 0.96, WOODD); }
+  return b.done();
+}
+function tavern(lv) {
+  const b = new B();
+  const w = 3.0 + lv * 0.15, d = 2.2;
+  foundation(b, w + 0.4, d + 0.3);
+  b.box(0, 0.18, 0, w, 0.95, d, [STONE, STONE]);
+  timberWalls(b, 0, 1.13, 0, w, 0.9, d);
+  b.box(0, 1.08, 0, w + 0.1, 0.07, d + 0.1, WOODD);
+  b.gable(0, 2.03, 0, w + 0.1, 0.95, d + 0.1, PLASTER2);
+  b.shingles(0, 2.03, 0, w + 0.1, 0.95, d + 0.1, SLATE, 7);
+  chimney(b, -w / 2 + 0.5, 2.0, -0.5, 1.0);
+  b.door(0, 0.18, d / 2, 0.5, 0.85, 0, hex('#5a3320'), WOODD);
+  b.box(0, 1.08, d / 2 + 0.12, 0.9, 0.05, 0.25, WOODD);
+  for (const x of [-0.95, 0.95]) b.window(x, 0.5, d / 2, 0.4, 0.4, 0, WOODD, WIN, TEAM);
+  for (const x of [-0.95, 0, 0.95]) b.window(x, 1.4, d / 2, 0.34, 0.36, 0, WHITE, WIN);
+  b.window(w / 2, 0.5, 0.3, 0.34, 0.36, 1, WOODD, WIN); b.window(-w / 2, 0.5, 0.3, 0.34, 0.36, 3, WOODD, WIN);
+  // 술통 간판 (원형)
+  b.box(w / 2 + 0.25, 1.75, d / 2 + 0.3, 0.05, 0.05, 0.7, IRON);
+  b.hcyl(w / 2 + 0.25, 1.35, d / 2 + 0.62, 0.22, 0.07, WOODL, 0, 12);
+  b.hcyl(w / 2 + 0.25, 1.35, d / 2 + 0.62, 0.06, 0.09, GOLD, 0, 8);
+  // 입구 계단과 술통, 등불
+  b.box(0, 0, d / 2 + 0.25, 0.9, 0.1, 0.4, STONEL).box(0, 0.1, d / 2 + 0.15, 0.8, 0.08, 0.25, STONEL);
+  b.barrel(-w / 2 + 0.2, 0, d / 2 + 0.4, 1.0).barrel(-w / 2 + 0.55, 0, d / 2 + 0.5, 0.9);
+  b.barrel(-w / 2 + 0.38, 0.4, d / 2 + 0.44, 0.8);
+  b.box(0.95, 0, d / 2 + 0.55, 0.9, 0.05, 0.5, WOODL).box(0.95, 0.38, d / 2 + 0.55, 0.9, 0.06, 0.5, WOODD);
+  for (const x of [0.6, 1.3]) b.box(x, 0, d / 2 + 0.55, 0.06, 0.4, 0.4, WOODD);
+  b.lamp(-0.7, d / 2 + 0.55);
+  b.P(8); b.box(0.45, 0.95, d / 2 + 0.08, 0.1, 0.14, 0.1, LIGHT); b.P(0);
+  if (lv >= 2) b.box(w / 2 + 0.5, 0, -0.2, 0.9, 0.7, 1.2, WOODD).shingles(w / 2 + 0.5, 0.7, -0.2, 0.9, 0.3, 1.2, TEAM, 3, Math.PI / 2, 0.06);
+  if (lv >= 3) { b.box(0, 2.0, 0.2, 0.6, 0.5, 0.5, PLASTER).window(0, 2.15, 0.45, 0.26, 0.24, 0, WHITE, WIN); }
+  return b.done();
+}
+
 export function buildModels() {
   const M = {};
   const G = (a, b2, c) => [hex(a), hex(b2), c ? hex(c) : null];
@@ -1134,7 +1195,7 @@ export function buildModels() {
   M.chip = new B().box(0, -0.05, 0, 0.1, 0.1, 0.1, TEAM).done();
   M.leaf = new B().box(0, -0.01, 0, 0.16, 0.025, 0.1, TEAM).done();
   M.post = (() => { const b = new B(); b.box(0, 0, 0, 0.16, 0.5, 0.16, STONE).box(0, 0.5, 0, 0.21, 0.09, 0.21, TEAM); return b.done(); })();
-  for (const [k, fn] of Object.entries({ capital, house, warehouse, sawmill, smelter, workshop, barracks, tower, wall })) for (let lv = 1; lv <= 3; lv++) M[`${k}${lv}`] = fn(lv);
+  for (const [k, fn] of Object.entries({ capital, house, warehouse, sawmill, smelter, workshop, barracks, shop, tavern, tower, wall })) for (let lv = 1; lv <= 3; lv++) M[`${k}${lv}`] = fn(lv);
   M.site = site();
   M.fort = fort(); M.ruin = ruin(); M.town = town();
   M.smoke = new B().sphere(0, 0, 0, 0.28, [0.62, 0.62, 0.62], { sub: 1, jit: 0.15 }).done();

@@ -6,7 +6,7 @@
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
-  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT,
+  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, INTERIOR, FURNITURE, WORK, SERVICE,
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
@@ -274,6 +274,7 @@ export class Game {
     if (!pid || this.online.get(pid) !== conn) return;
     const p = this.players.get(pid);
     for (const [id, t] of this.trades) if (t.from === pid || t.to === pid) this.trades.delete(id);
+    this.leaveBuilding(p, conn);
     this.settleGather(p, conn, now);
     const pos = posAt(conn.att.mv, now);
     p.x = pos.x; p.y = pos.y;
@@ -293,7 +294,7 @@ export class Game {
   pubPlayer(pid) {
     const p = this.players.get(pid);
     const c = this.online.get(pid);
-    return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null };
+    return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in) };
   }
   me(p) {
     return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0 };
@@ -390,6 +391,7 @@ export class Game {
   }
 
   c_move(p, m, now, conn) {
+    if (conn.att.in) return;
     const last = conn.lastMove || 0;
     const minMs = this.usageLevel() >= 1 ? USAGE.moveMinMsSlow : USAGE.moveMinMs;
     if (!m.stop && now - last < minMs) return;
@@ -462,6 +464,7 @@ export class Game {
   }
 
   c_gather(p, m, now, conn) {
+    if (conn.att.in) return '건물 안에서는 채집할 수 없어요.';
     const id = m.node;
     const nd = nodeById(id);
     if (!nd) return '채집할 수 없는 곳이에요.';
@@ -552,6 +555,196 @@ export class Game {
     p.bag[res] = (p.bag[res] || 0) + n;
     this.mark('p:' + p.id);
     this.sendTo(p.id, this.me(p));
+  }
+
+  // ---------- 건물 내부 ----------
+  // 들어갈 수 있는 사람: 개인 집은 주인, 나라 집은 입주자·황제(빈 집은 나라 사람), 상점·주점은 누구나, 나머지 나라 건물은 나라 사람
+  canEnter(p, pc, b, now) {
+    const def = BUILDINGS[b.k];
+    if (b.k === 'wall' || !def) return false;
+    if (b.done > now) return false;
+    if (b.k === 'shop' || b.k === 'tavern') return true;
+    if (b.own) return b.own === p.id;
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || pc.o !== 'n:' + n.id) return false;
+    if (b.k === 'house' && b.t && b.t.until > now) return b.t.p === p.id || n.emperor === p.id;
+    return true;
+  }
+  // 가구를 놓을 수 있는 사람
+  canFurnish(p, pc, b, now) {
+    if (b.own) return b.own === p.id;
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || pc.o !== 'n:' + n.id) return false;
+    if (b.k === 'house' && b.t && b.t.until > now) return b.t.p === p.id;
+    return n.emperor === p.id || rankOf(p.fame) >= NATION.buildRankMin;
+  }
+  insideKey(a) { return a ? a.i + ':' + a.s : null; }
+  whoInside(i, s) {
+    const out = [];
+    for (const [pid, c] of this.online) {
+      if (c.att.in && c.att.in.i === i && c.att.in.s === s) { const q = this.players.get(pid); out.push({ id: pid, name: q.name, clerk: !!c.att.clerk }); }
+    }
+    return out;
+  }
+  tellInside(i, s) {
+    const who = this.whoInside(i, s);
+    for (const w of who) this.sendTo(w.id, { t: 'iwho', who });
+  }
+
+  c_enter(p, m, now, conn) {
+    const pc = this.parcels.get(m.i), b = pc && pc.b[m.s];
+    if (!b) return;
+    if (!this.canEnter(p, pc, b, now)) return '들어갈 수 없는 건물이에요.';
+    if (!this.near(p, slotCenter(m.i, m.s), WORLD.buildHalf + 3, now)) return '건물 앞으로 가까이 가야 해요.';
+    this.settleGather(p, conn, now);
+    const pos = posAt(conn.att.mv, now);
+    conn.att.mv = { fx: pos.x, fy: pos.y, tx: pos.x, ty: pos.y, t0: now, sp: PLAYER.speed };
+    conn.att.in = { i: m.i, s: m.s };
+    conn.att.clerk = false;
+    conn.saveAtt();
+    this.broadcast({ t: 'pl', p: this.pubPlayer(p.id) }, p.id);
+    conn.send({ t: 'in', i: m.i, s: m.s, k: b.k, lv: b.lv, f: b.f || [], edit: this.canFurnish(p, pc, b, now), who: this.whoInside(m.i, m.s) });
+    this.tellInside(m.i, m.s);
+  }
+
+  leaveBuilding(p, conn) {
+    const at = conn.att.in;
+    if (!at) return;
+    conn.att.in = null; conn.att.clerk = false;
+    conn.saveAtt();
+    this.tellInside(at.i, at.s);
+  }
+  c_exit(p, m, now, conn) {
+    if (!conn.att.in) return;
+    this.leaveBuilding(p, conn);
+    this.broadcast({ t: 'pl', p: this.pubPlayer(p.id) }, p.id);
+    conn.send({ t: 'out' });
+  }
+
+  insideBuilding(conn) {
+    const at = conn.att.in;
+    if (!at) return null;
+    const pc = this.parcels.get(at.i), b = pc && pc.b[at.s];
+    return b ? { pc, b, i: at.i, s: at.s } : null;
+  }
+
+  // 가구 배치 저장: 한 번에 전체 배치를 받아 검증한다 (쓰기 한도 절약)
+  c_furnish(p, m, now, conn) {
+    const at = this.insideBuilding(conn);
+    if (!at) return;
+    if (!this.canFurnish(p, at.pc, at.b, now)) return '이 건물은 꾸밀 권한이 없어요.';
+    const size = INTERIOR.size[at.b.k];
+    if (!size || !Array.isArray(m.items) || m.items.length > INTERIOR.maxItems) return `가구는 최대 ${INTERIOR.maxItems}개까지예요.`;
+    const [W, D] = size;
+    const fixed = INTERIOR.fixed[at.b.k] || [];
+    const clean = [], floor = fixed.map((f) => ({ x: f.x, z: f.z, w: f.w, d: f.d })), wall = [];
+    for (const it of m.items) {
+      const def = it && FURNITURE[it.k];
+      if (!def || !Number.isFinite(it.x) || !Number.isFinite(it.z)) return '가구 정보가 올바르지 않아요.';
+      const r = ((Math.floor(it.r) % 4) + 4) % 4;
+      const w = r % 2 ? def.d : def.w, d = r % 2 ? def.w : def.d;
+      const x = Math.round(it.x * 20) / 20, z = Math.round(it.z * 20) / 20;
+      if (Math.abs(x) + w / 2 > W / 2 + 1e-6 || Math.abs(z) + d / 2 > D / 2 + 1e-6) return '방 밖으로 나가는 가구가 있어요.';
+      const hit = (q) => Math.abs(x - q.x) < (w + q.w) / 2 - 0.01 && Math.abs(z - q.z) < (d + q.d) / 2 - 0.01;
+      if (def.wall) {
+        // 벽 그림: 벽에 붙어 있어야 하고, 문 자리는 피한다
+        const onWall = Math.abs(x) + w / 2 >= W / 2 - 0.2 || Math.abs(z) + d / 2 >= D / 2 - 0.2;
+        if (!onWall) return '벽 그림은 벽에 걸어야 해요.';
+        if (z + d / 2 > D / 2 - 0.2 && Math.abs(x) - w / 2 < INTERIOR.doorW / 2) return '문 자리에는 걸 수 없어요.';
+        for (const q of wall) if (hit(q)) return '그림이 서로 겹쳐요.';
+        wall.push({ x, z, w, d });
+      } else if (!def.flat) {
+        if (Math.abs(x) - w / 2 < INTERIOR.doorW / 2 && z + d / 2 > D / 2 - INTERIOR.doorClear) return '문 앞에는 가구를 놓을 수 없어요.';
+        for (const q of floor) if (hit(q)) return '가구가 서로 겹쳐요.';
+        floor.push({ x, z, w, d });
+      }
+      clean.push([it.k, x, z, r]);
+    }
+    // 값 계산: 늘어난 가구는 내가 사고, 줄어든 가구는 절반을 돌려받는다
+    const cnt = (arr) => { const c = {}; for (const a of arr) c[a[0]] = (c[a[0]] || 0) + 1; return c; };
+    const oldC = cnt(at.b.f || []), newC = cnt(clean);
+    let cost = 0, refund = 0;
+    for (const k of new Set([...Object.keys(oldC), ...Object.keys(newC)])) {
+      const dlt = (newC[k] || 0) - (oldC[k] || 0);
+      if (dlt > 0) cost += dlt * FURNITURE[k].price;
+      else if (dlt < 0) refund += Math.floor(-dlt * FURNITURE[k].price * INTERIOR.refund);
+    }
+    if (p.gold + refund < cost) return `골드가 부족해요 (가구 값 ${cost}골드).`;
+    p.gold += refund - cost;
+    at.b.f = clean;
+    this.mark('p:' + p.id); this.mark('pc:' + at.i);
+    this.sendTo(p.id, this.me(p));
+    this.broadcast({ t: 'ifurn', i: at.i, s: at.s, f: clean });
+    this.toast(p.id, cost || refund ? `꾸미기를 저장했어요 (${cost ? '-' + cost : ''}${refund ? ' +' + refund : ''}골드).` : '꾸미기를 저장했어요.');
+  }
+
+  // 작업대에서 직접 작업: 국고 재료로 생산 한 주기를 바로 끝낸다
+  c_work(p, m, now, conn) {
+    const at = this.insideBuilding(conn);
+    if (!at) return;
+    const def = BUILDINGS[at.b.k];
+    if (!def.recipe) return;
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || at.pc.o !== 'n:' + n.id) return '나라 건물에서만 일할 수 있어요.';
+    const wait = (conn.workAt || 0) + WORK.cooldownSec * 1000 - now;
+    if (wait > 0) return `손이 아직 쉬는 중이에요 (${Math.ceil(wait / 1000)}초).`;
+    const day = Math.floor(now / 86400000);
+    if (!p.wk || p.wk.d !== day) p.wk = { d: day, n: 0 };
+    if (p.wk.n >= WORK.dailyMax) return '오늘은 충분히 일했어요. 내일 다시 오세요.';
+    this.settleNation(n, now);
+    const cap = this.storageCap(n);
+    for (const [k, v] of Object.entries(def.recipe.in)) if ((n.stock[k] || 0) < v) return `국고에 ${RES[k].name}이(가) 부족해요 (${v}개).`;
+    for (const [k, v] of Object.entries(def.recipe.out)) if ((n.stock[k] || 0) + v > cap) return '국고가 가득 찼어요.';
+    for (const [k, v] of Object.entries(def.recipe.in)) n.stock[k] -= v;
+    for (const [k, v] of Object.entries(def.recipe.out)) n.stock[k] = (n.stock[k] || 0) + v;
+    conn.workAt = now;
+    p.wk.n++;
+    p.fame = Math.round((p.fame + WORK.fame) * 100) / 100;
+    this.addXp(p, WORK.xp);
+    this.mark('p:' + p.id); this.mark('n:' + n.id);
+    this.sendNation(n, now);
+    this.sendTo(p.id, this.me(p));
+    conn.send({ t: 'worked', out: def.recipe.out });
+  }
+
+  // 상점·주점: 점원 자리에 서기 / 손님 주문
+  c_clerk(p, m, now, conn) {
+    const at = this.insideBuilding(conn);
+    if (!at || !SERVICE[at.b.k]) return;
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || at.pc.o !== 'n:' + n.id) return '이 가게 나라 사람만 점원이 될 수 있어요.';
+    if (m.on) {
+      for (const w of this.whoInside(at.i, at.s)) if (w.clerk && w.id !== p.id) return '이미 점원이 있어요.';
+      conn.att.clerk = true;
+    } else conn.att.clerk = false;
+    conn.saveAtt();
+    this.tellInside(at.i, at.s);
+  }
+
+  c_order(p, m, now, conn) {
+    const at = this.insideBuilding(conn);
+    const svc = at && SERVICE[at.b.k];
+    if (!svc) return;
+    const item = svc.items[m.item];
+    if (!item) return;
+    const clerkId = this.whoInside(at.i, at.s).find((w) => w.clerk);
+    if (!clerkId || clerkId.id === p.id) return '점원이 없거나, 내가 점원이에요.';
+    const log = (conn.orders = (conn.orders || []).filter((t) => now - t < 60000));
+    if (log.length >= SERVICE.perMinMax) return '잠시 쉬었다가 주문해 주세요.';
+    if (p.gold < item.price) return '골드가 부족해요.';
+    const clerk = this.players.get(clerkId.id);
+    const n = this.nations.get(at.pc.o.slice(2));
+    const tip = Math.floor(item.price * SERVICE.clerkShare);
+    p.gold -= item.price;
+    clerk.gold += tip;
+    if (n) { n.gold += item.price - tip; this.mark('n:' + n.id); }
+    log.push(now);
+    this.addXp(p, item.xp);
+    this.mark('p:' + p.id); this.mark('p:' + clerk.id);
+    this.sendTo(p.id, this.me(p)); this.sendTo(clerk.id, this.me(clerk));
+    this.toast(p.id, `${item.name}을(를) 주문했어요 (-${item.price}골드).`);
+    this.toast(clerk.id, `${p.name}님이 ${item.name}을(를) 주문했어요 (+${tip}골드).`);
+    this.sendTo(p.id, { t: 'ordered', item: m.item });
   }
 
   // ---------- 집 임대 ----------

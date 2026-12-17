@@ -521,3 +521,76 @@ test('국가 집 임대: 국고로 지은 집만, 평민·시민만, 선불·연
   assert.ok(hb && !hb.own, '나라 집은 own 없음');
   assert.ok(game.nations.get('nR').stock.wood < wood, '국고에서 차감');
 });
+
+test('건물 내부: 들어가기 권한·가구 저장 검증·작업·점원과 주문', async () => {
+  const D = await import('../public/shared/data.js');
+  const { clock, game, join, teleport } = setup();
+  const e = join('황제집'), m1 = join('일꾼갑'), guest = join('나그네');
+  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  const nation = { id: 'nI', name: '내부국', emperor: e.p.id, members: [e.p.id, m1.p.id], wars: {}, peace: {}, color: '#fff', gold: 0, stock: { wood: 20 }, capital: pi, garrison: {}, train: [], open: true, req: {} };
+  game.nations.set('nI', nation);
+  e.p.nation = 'nI'; m1.p.nation = 'nI';
+  game.parcels.set(pi, { o: 'n:nI', b: [
+    { k: 'sawmill', lv: 1, done: 0 }, { k: 'tavern', lv: 1, done: 0 },
+    { k: 'house', lv: 1, done: 0, own: e.p.id }, { k: 'wall', lv: 1, done: 0 }] });
+  const door = (s) => { clock.advance(1100); const c = W.slotCenter(pi, s); teleport(e, c.x, c.y + 2); teleport(m1, c.x, c.y + 2); teleport(guest, c.x, c.y + 2); };
+  door(2);
+  guest.send({ t: 'enter', i: pi, s: 2 });
+  assert.ok(guest.conn.errs().some((x) => x.includes('들어갈 수 없')), '남의 집은 못 들어감');
+  m1.send({ t: 'enter', i: pi, s: 3 });
+  assert.ok(m1.conn.errs().some((x) => x.includes('들어갈 수 없')), '성벽은 못 들어감');
+  e.send({ t: 'enter', i: pi, s: 2 });
+  const inn = e.conn.last('in');
+  assert.ok(inn && inn.edit && inn.k === 'house');
+  assert.equal(game.pubPlayer(e.p.id).in, true);
+  // 가구 저장
+  e.p.gold = 500;
+  e.send({ t: 'furnish', items: [{ k: 'bed', x: -2.5, z: -2.5, r: 0 }, { k: 'table', x: 1, z: 0, r: 0 }] });
+  assert.equal(game.parcels.get(pi).b[2].f.length, 2);
+  assert.equal(e.p.gold, 500 - 60 - 40);
+  clock.advance(1100);
+  e.send({ t: 'furnish', items: [{ k: 'bed', x: -2.5, z: -2.5, r: 0 }, { k: 'bed', x: -2.3, z: -2.3, r: 0 }] });
+  assert.ok(e.conn.errs().some((x) => x.includes('겹쳐')));
+  clock.advance(1100);
+  e.send({ t: 'furnish', items: [{ k: 'bed', x: 0, z: 2.9, r: 0 }] });
+  assert.ok(e.conn.errs().some((x) => x.includes('문 앞')), '문 앞 금지');
+  e.send({ t: 'furnish', items: [{ k: 'bed', x: 9, z: 0, r: 0 }] });
+  assert.ok(e.conn.errs().some((x) => x.includes('방 밖')));
+  clock.advance(1100);
+  e.send({ t: 'furnish', items: [{ k: 'table', x: 1, z: 0, r: 0 }] });
+  assert.equal(e.p.gold, 500 - 100 + 30, '침대를 치우면 절반 환급');
+  e.send({ t: 'exit' });
+  assert.equal(game.pubPlayer(e.p.id).in, false);
+  // 작업: 제재소 (나무 → 판자)
+  door(0);
+  m1.send({ t: 'enter', i: pi, s: 0 });
+  assert.ok(m1.conn.last('in'));
+  const xp0 = m1.p.xp || 0;
+  m1.send({ t: 'work' });
+  assert.equal(nation.stock.wood, 18);
+  assert.equal(nation.stock.plank, 1);
+  assert.ok((m1.p.xp || 0) > xp0 || m1.p.lv > 1);
+  m1.send({ t: 'work' });
+  assert.ok(m1.conn.errs().some((x) => x.includes('쉬는 중')), '쿨다운');
+  // 주점: 점원 없이 주문 불가 → 점원 지정 → 주문
+  door(1);
+  e.send({ t: 'enter', i: pi, s: 1 }); guest.send({ t: 'enter', i: pi, s: 1 });
+  assert.ok(guest.conn.last('in'), '주점은 누구나');
+  clock.advance(1100);
+  guest.p.gold = 100; e.p.gold = 0;
+  guest.send({ t: 'order', item: 'beer' });
+  assert.ok(guest.conn.errs().some((x) => x.includes('점원')));
+  guest.send({ t: 'clerk', on: true });
+  assert.ok(guest.conn.errs().some((x) => x.includes('나라 사람')), '외부인은 점원 불가');
+  clock.advance(1100);
+  e.send({ t: 'clerk', on: true });
+  guest.send({ t: 'order', item: 'beer' });
+  const beer = D.SERVICE.tavern.items.beer;
+  assert.equal(guest.p.gold, 100 - beer.price);
+  assert.equal(e.p.gold, Math.floor(beer.price * D.SERVICE.clerkShare));
+  assert.equal(nation.gold, beer.price - Math.floor(beer.price * D.SERVICE.clerkShare));
+  // 안에서는 걷기·채집 불가
+  const before = JSON.stringify(guest.conn.att.mv);
+  guest.send({ t: 'move', x: 1, y: 1 });
+  assert.equal(JSON.stringify(guest.conn.att.mv), before);
+});
