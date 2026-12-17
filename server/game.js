@@ -6,6 +6,7 @@
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
 import { checkLayout, furnitureOf, roomDims } from '../public/shared/interior.js';
 import { natMarket } from './natmarket.js';
+import { residents } from './residents.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, INTERIOR, FURNITURE, WORK, SERVICE,
@@ -580,7 +581,7 @@ export class Game {
     if (b.k === 'wall' || !def) return false;
     if (b.done > now) return false;
     if (b.k === 'shop' || b.k === 'tavern') return true;
-    if (b.own) return b.own === p.id;
+    if (b.own) return b.own === p.id || this.isResident(b, p.id);
     const n = p.nation && this.nations.get(p.nation);
     if (!n || pc.o !== 'n:' + n.id) return false;
     if (b.k === 'house' && b.t && b.t.until > now) return b.t.p === p.id || n.emperor === p.id;
@@ -588,7 +589,7 @@ export class Game {
   }
   // 가구를 놓을 수 있는 사람
   canFurnish(p, pc, b, now) {
-    if (b.own) return b.own === p.id;
+    if (b.own) return b.own === p.id || this.isResident(b, p.id);
     const n = p.nation && this.nations.get(p.nation);
     if (!n || pc.o !== 'n:' + n.id) return false;
     if (b.k === 'house' && b.t && b.t.until > now) return b.t.p === p.id;
@@ -598,7 +599,7 @@ export class Game {
   whoInside(i, s) {
     const out = [];
     for (const [pid, c] of this.online) {
-      if (c.att.in && c.att.in.i === i && c.att.in.s === s) { const q = this.players.get(pid); out.push({ id: pid, name: q.name, clerk: !!c.att.clerk }); }
+      if (c.att.in && c.att.in.i === i && c.att.in.s === s) { const q = this.players.get(pid); out.push({ id: pid, name: q.name, clerk: !!c.att.clerk, ip: c.att.ip || null }); }
     }
     return out;
   }
@@ -623,7 +624,7 @@ export class Game {
     conn.att.mv = { fx: pos.x, fy: pos.y, tx: pos.x, ty: pos.y, t0: now, sp: PLAYER.speed };
     conn.att.g = null;
     conn.att.in = { i, s };
-    conn.att.clerk = false;
+    conn.att.clerk = false; conn.att.ip = null;
     conn.saveAtt();
     this.broadcast({ t: 'pl', p: this.pubPlayer(p.id) }, p.id);
     conn.send({ ...this.interiorMsg(p, pc, b, i, s, now), spawn });
@@ -631,19 +632,19 @@ export class Game {
   }
   interiorMsg(p, pc, b, i, s, now) {
     const home = p.home && p.home.i === i && p.home.s === s ? p.home : null;
-    return { t: 'in', i, s, k: b.k, lv: b.lv, f: furnitureOf(b), x: b.x || {}, edit: this.canFurnish(p, pc, b, now), who: this.whoInside(i, s), home, own: !!b.own };
+    return { t: 'in', i, s, k: b.k, lv: b.lv, f: furnitureOf(b), x: b.x || {}, edit: this.canFurnish(p, pc, b, now), who: this.whoInside(i, s), home, own: !!b.own, owner: b.own === p.id, rs: b.rs || [] };
   }
   // 안에 있는 사람들에게 실내 변경 알림
   sendInterior(i, s) {
     const pc = this.parcels.get(i), b = pc && pc.b[s];
     if (!b) return;
-    for (const w of this.whoInside(i, s)) this.sendTo(w.id, { t: 'ifurn', i, s, f: furnitureOf(b), x: b.x || {} });
+    for (const w of this.whoInside(i, s)) this.sendTo(w.id, { t: 'ifurn', i, s, f: furnitureOf(b), x: b.x || {}, rs: b.rs || [] });
   }
 
   leaveBuilding(p, conn) {
     const at = conn.att.in;
     if (!at) return;
-    conn.att.in = null; conn.att.clerk = false;
+    conn.att.in = null; conn.att.clerk = false; conn.att.ip = null;
     conn.saveAtt();
     this.tellInside(at.i, at.s);
   }
@@ -1181,7 +1182,7 @@ export class Game {
       if (sl) { sl.gold += get; this.mark('p:' + sl.id); this.sendTo(sl.id, this.me(sl)); this.toast(sl.id, `땅이 ${au.bid}골드에 낙찰됐어요. 수수료 ${fee}골드를 빼고 ${get}골드를 받았어요.`); }
     }
     pc.o = 'p:' + buyer.id;
-    pc.b = pc.b.map((b) => (b && BUILDINGS[b.k].personal ? { ...b, own: buyer.id } : null));
+    pc.b = pc.b.map((b) => (b && BUILDINGS[b.k].personal ? (({ rs, ...rest }) => ({ ...rest, own: buyer.id }))(b) : null));
     delete pc.au;
     this.auctions.delete(i);
     this.mark('pc:' + i);
@@ -1634,6 +1635,7 @@ export class Game {
       if (!pc || !pc.au) { this.auctions.delete(i); continue; }
       if (pc.au.end <= now) { this.endAuction(i); any = true; }
     }
+    if (this.dueRent(now)) any = true;
     if (any) this.flush();
   }
 
@@ -1794,6 +1796,7 @@ export class Game {
     let t = Infinity;
     for (const mr of this.marches.values()) t = Math.min(t, mr.arr);
     for (const i of this.auctions) { const pc = this.parcels.get(i); if (pc && pc.au) t = Math.min(t, pc.au.end); }
+    t = Math.min(t, this.nextRent());
     return t;
   }
 
@@ -1807,4 +1810,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, natMarket);
+Object.assign(Game.prototype, natMarket, residents);

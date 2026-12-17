@@ -1,7 +1,7 @@
 // 건물 내부: 1인칭으로 걷기, 꾸미기(가구 배치·마감·증축), 작업, 가게 점원·손님, 침대 리스폰.
 // 판정은 서버. 여기서는 보여주고 명령만 보낸다.
 import { lookAt, mul } from './gl.js';
-import { INTERIOR, FURNITURE, FURN_KEYS, FURN_CATS, FURN_COLORS, WORK, SERVICE, BUILDINGS } from '../shared/data.js';
+import { INTERIOR, FURNITURE, FURN_KEYS, FURN_CATS, FURN_COLORS, WORK, SERVICE, BUILDINGS, HOUSING } from '../shared/data.js';
 import { roomDims, stairsOf, checkLayout, walkBlocks, surfaceY, footprint } from '../shared/interior.js';
 import { furnGeo, buildRoom, footGeo } from './furniture.js';
 import { S } from './state.js';
@@ -32,6 +32,7 @@ export class Interior {
   constructor(r, scene, net, ui, input) {
     this.r = r; this.scene = scene; this.net = net; this.ui = ui; this.input = input;
     this.st = null;
+    this.ppos = new Map();
     this.fm = {};            // 가구 종류별 메시 (한 번 만들어 계속 씀)
     this.foot = new Map();   // 꾸미기 표시용 테두리 메시
     this.cam = { vp: new Float32Array(16), tx: 0, tz: 0, fogR: 500, dv: [0, 0, 1], dir() { return this.dv; } };
@@ -45,19 +46,29 @@ export class Interior {
 
   // ---------- 서버 메시지 ----------
   onMsg(m) {
+    if (m.t === 'resoffer') return this.showOffer(m.o);
     if (m.t === 'in') this.open(m);
     else if (m.t === 'out') this.close();
     else if (!this.st) return;
     else if (m.t === 'ifurn' && m.i === this.st.i && m.s === this.st.s) {
       const sizeChanged = JSON.stringify(m.x) !== JSON.stringify(this.st.x);
-      this.st.f = m.f; this.st.x = m.x;
+      this.st.f = m.f; this.st.x = m.x; if (m.rs) this.st.rs = m.rs;
       if (sizeChanged) this.rebuildRoom();
       if (this.ed && this.ed.saving) this.endEdit();
       else if (this.ed && JSON.stringify(m.f) !== JSON.stringify(this.ed.base)) { this.ed.items = this.st.f.map(norm); this.ed.base = this.st.f; this.ed.sel = null; this.validate(); }
       else if (this.ed) this.validate();
       this.blocks = walkBlocks(this.st.k, this.st.x, this.st.f);
       this.dirty = true; this.renderHud(true);
-    } else if (m.t === 'iwho') { this.st.who = m.who; this.dirty = true; this.renderHud(true); }
+    } else if (m.t === 'iwho') {
+      this.st.who = m.who;
+      for (const w of m.who) if (w.ip && !this.ppos.has(w.id)) this.ppos.set(w.id, { ...w.ip, dx: w.ip.x, dz: w.ip.z, dy: w.ip.y, walk: 0, amp: 0 });
+      for (const id of [...this.ppos.keys()]) if (!m.who.some((w) => w.id === id)) this.ppos.delete(id);
+      this.dirty = true; this.renderHud(true);
+    } else if (m.t === 'ipos') {
+      const q = this.ppos.get(m.id);
+      if (q) Object.assign(q, { x: m.x, z: m.z, y: m.y, yw: m.yw });
+      else this.ppos.set(m.id, { ...m, dx: m.x, dz: m.z, dy: m.y, walk: 0, amp: 0 });
+    }
     else if (m.t === 'home') { this.st.home = m.home; this.renderHud(true); }
     else if (m.t === 'worked') { sfx.build(); this.flash(`작업 완료! 국고 +${Object.entries(m.out).map(([k, v]) => v).join('')}`); this.work = null; this.renderHud(true); }
     else if (m.t === 'ordered') { sfx.coin(); this.flash(`${SERVICE[this.st.k].items[m.item].name} 나왔어요!`); }
@@ -66,7 +77,10 @@ export class Interior {
 
   open(m) {
     if (this.st) this.freeRoom();
-    this.st = { i: m.i, s: m.s, k: m.k, lv: m.lv, f: m.f || [], x: m.x || {}, edit: m.edit, who: m.who || [], home: m.home, own: m.own };
+    this.st = { i: m.i, s: m.s, k: m.k, lv: m.lv, f: m.f || [], x: m.x || {}, edit: m.edit, who: m.who || [], home: m.home, own: m.own, owner: m.owner, rs: m.rs || [] };
+    this.ppos = new Map();
+    for (const w of this.st.who) if (w.ip && w.id !== S.you) this.ppos.set(w.id, { ...w.ip, dx: w.ip.x, dz: w.ip.z, dy: w.ip.y, walk: 0, amp: 0 });
+    this.lastSent = null;
     S.inside = this.st;
     this.outLight = this.outLight || this.r.light;
     this.light.night = this.outLight.night || 0;
@@ -139,7 +153,7 @@ export class Interior {
   frame(dt, t) {
     if (!this.st) return;
     const r = this.r, R = this.R;
-    if (this.ed) this.editCamera(); else { this.walk(dt); this.walkCamera(t); }
+    if (this.ed) this.editCamera(); else { this.walk(dt); this.walkCamera(t); this.sharePos(); }
     r.light = this.light;
     r.frame(this.cam, t);
     const showTo = this.ed ? this.ed.fl : R.floors - 1;
@@ -197,15 +211,39 @@ export class Interior {
     const m = this.scene.m.person, r = this.r;
     if (!m) return;
     r.begin(m);
-    this.spots = this.peopleSpots();
+    const spots = this.peopleSpots();
+    const dt = Math.min(0.1, t - (this.lastT || t)); this.lastT = t;
+    this.spots = spots.map((p) => {
+      const q = this.ppos.get(p.w.id);
+      if (!q || p.w.clerk) return { ...p, y: 0 };
+      // 받은 위치로 부드럽게 따라가며 걷는 모습
+      const k = Math.min(1, dt * 10), ox = q.dx, oz = q.dz;
+      q.dx += (q.x - q.dx) * k; q.dz += (q.z - q.dz) * k; q.dy += ((q.y || 0) - q.dy) * k;
+      const sp = Math.hypot(q.dx - ox, q.dz - oz) / Math.max(dt, 1e-3);
+      q.walk += Math.hypot(q.dx - ox, q.dz - oz) * 3.4;
+      q.amp += ((sp > 0.3 ? 0.65 : 0) - q.amp) * Math.min(1, dt * 10);
+      return { w: p.w, x: q.dx, z: q.dz, y: q.dy, rot: Math.PI - q.yw, walk: q.walk, amp: q.amp };
+    });
     for (const p of this.spots) {
       const pl = S.players.get(p.w.id);
       const n = pl && pl.n && S.nations.get(pl.n);
       const col = n ? hex(n.color) : hex('#8f7f62');
-      r.add(m, p.x, Math.sin(t * 2 + p.x) * 0.01, p.z, p.rot, col[0], col[1], col[2], 1.25, 0, 0, 0);
+      r.add(m, p.x, p.y + Math.abs(Math.sin(p.walk || 0)) * 0.04 * (p.amp || 0), p.z, p.rot, col[0], col[1], col[2], 1.25, p.walk || 0, p.amp || 0, 0);
     }
     r.upload(m);
     r.draw(m);
+  }
+  // 다른 사람이 함께 있을 때만 내 위치를 보낸다 (요청 수 절약)
+  sharePos() {
+    const st = this.st, p = this.pl;
+    if (!st.who.some((w) => w.id !== S.you)) return;
+    const nowMs = performance.now();
+    const cur = { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +this.feetY().toFixed(2), yw: +p.yaw.toFixed(2) };
+    const L = this.lastSent;
+    const moved = !L || Math.hypot(cur.x - L.x, cur.z - L.z) > 0.05 || Math.abs(cur.yw - L.yw) > 0.25;
+    if (!moved || nowMs - (this.sentAt || 0) < HOUSING.iposSendMs) return;
+    this.sentAt = nowMs; this.lastSent = cur;
+    this.net.send({ t: 'ipos', ...cur });
   }
   project(x, y, z) {
     const m = this.cam.vp, w = innerWidth, h = innerHeight;
@@ -219,7 +257,7 @@ export class Interior {
     while (el.children.length < spots.length) el.appendChild(document.createElement('div'));
     [...el.children].forEach((d, i) => {
       const p = spots[i];
-      const q = p && this.project(p.x, 2.25, p.z);
+      const q = p && this.project(p.x, (p.y || 0) + 2.0, p.z);
       if (!q) { d.style.display = 'none'; return; }
       d.style.display = '';
       const txt = (p.w.clerk ? '🧑‍🍳 ' : '') + p.w.name;
@@ -587,6 +625,8 @@ export class Interior {
       else if (a === 'hit') this.hitWork();
       else if (a === 'stopwork') { this.work = null; this.renderHud(true); }
       else if (a === 'edit') this.startEdit();
+      else if (a === 'house') { this.menu = this.menu === 'house' ? null : 'house'; this.renderHud(true); }
+      else if (a.startsWith('rs')) this.houseAct(a, b);
       else this.edAct(a, v);
     });
   }
@@ -632,7 +672,7 @@ export class Interior {
     const st = this.st, ed = this.ed, def = BUILDINGS[st.k], R = this.R;
     const floorTxt = R.floors > 1 ? ` · ${(this.ed ? ed.fl : this.pl.fl) + 1}층` : '';
     const top = `<div class="ibar"><b>${def.name}</b><small> Lv${st.lv}${floorTxt}</small>
-      ${ed ? '' : `${st.edit ? '<button class="btn small" data-i="edit">🛋 꾸미기</button>' : ''}<button class="btn small" data-i="act" data-a="exit">🚪 나가기</button>`}</div>`;
+      ${ed ? '' : `${st.k === 'house' && (st.owner || st.rs.some((r) => r.p === S.you)) ? '<button class="btn small" data-i="house">👪 같이 살기</button>' : ''}${st.edit ? '<button class="btn small" data-i="edit">🛋 꾸미기</button>' : ''}<button class="btn small" data-i="act" data-a="exit">🚪 나가기</button>`}</div>`;
     let act = '', panel = '';
     if (ed) {
       panel = this.editHtml();
@@ -644,6 +684,7 @@ export class Interior {
     } else {
       const acts = this.actions();
       act = acts.map(([a, label, n]) => `<button class="btn primary" data-i="act" data-a="${a}" ${n != null ? `data-n="${n}"` : ''}>${label}${acts[0][0] === a ? ' <small>E</small>' : ''}</button>`).join('');
+      if (this.menu === 'house') panel = this.houseHtml();
       if (this.menu === 'order' && SERVICE[st.k]) {
         const clerk = st.who.find((w) => w.clerk && w.id !== S.you);
         panel = `<div class="imenu"><h4>${st.k === 'tavern' ? '주점 메뉴' : '가게 물건'}</h4>
@@ -662,6 +703,48 @@ export class Interior {
     $('inview').classList.toggle('editing', !!ed);
     document.body.classList.toggle('iedit', !!ed);
     this.lastHud = html;
+  }
+  houseHtml() {
+    const st = this.st;
+    const per = (d) => (d === 1 ? '매일' : d === 7 ? '매주' : `${d}일마다`);
+    const rows = st.rs.map((r) => `<div class="item"><div class="grow">${esc(r.pn)}<small> · ${r.k === 'tenant' ? `세입자 · ${per(r.per)} ${r.rent}골드` : '동거인'}</small></div>
+      ${st.owner ? `<button class="btn small danger" data-i="rskick" data-p="${r.p}">내보내기</button>` : r.p === S.you ? '<button class="btn small danger" data-i="rsleave">이 집에서 나가기</button>' : ''}</div>`).join('') || '<div class="item desc">아직 함께 사는 사람이 없어요.</div>';
+    const form = st.owner ? `<h4 style="margin:10px 0 4px">같이 살 사람 부르기</h4>
+      <div class="irs"><input id="rsname" placeholder="플레이어 이름 (접속 중)" maxlength="16">
+      <select id="rskind"><option value="mate">동거인 (무료)</option><option value="tenant">세입자 (월세)</option></select>
+      <input id="rsrent" type="number" min="1" value="30" title="월세(골드)" style="width:70px">
+      <select id="rsper">${HOUSING.periodsDays.map((d) => `<option value="${d}">${per(d)}</option>`).join('')}</select>
+      <button class="btn small primary" data-i="rsinvite">제안 보내기</button></div>
+      <small>상대가 수락하면 같이 들어오고 꾸미고, 침대에서 「여기서 시작하기」를 할 수 있어요. 월세는 주기마다 자동으로 받아요 (못 내면 계약 끝).</small>` : '';
+    return `<div class="imenu"><h4>👪 같이 사는 사람 <small style="display:inline">(${st.rs.length}/${HOUSING.maxResidents})</small></h4>${rows}${form}
+      <button class="btn small" data-i="house">닫기</button></div>`;
+  }
+  houseAct(a, b) {
+    const st = this.st;
+    if (a === 'rsinvite') {
+      const name = $('rsname').value.trim(), k = $('rskind').value;
+      if (!name) return this.ui.toast('이름을 적어 주세요.', 'err');
+      this.net.send({ t: 'resoffer', i: st.i, s: st.s, name, k, rent: +$('rsrent').value, per: +$('rsper').value });
+    } else if (a === 'rskick') { if (confirm('이 사람과 같이 살기를 끝낼까요?')) this.net.send({ t: 'reskick', i: st.i, s: st.s, p: b.dataset.p }); }
+    else if (a === 'rsleave') { if (confirm('이 집에서 나갈까요?')) this.net.send({ t: 'resleave', i: st.i, s: st.s }); }
+  }
+  // 같이 살기 제안 받기 (밖에 있어도)
+  showOffer(o) {
+    let el = $('resoffer');
+    if (!el) { el = document.createElement('div'); el.id = 'resoffer'; document.body.appendChild(el); }
+    const per = o.per === 1 ? '매일' : o.per === 7 ? '매주' : `${o.per}일마다`;
+    el.innerHTML = `<b>${esc(o.fn)}</b>님이 ${o.k === 'tenant' ? `세입자로 들어오라고 해요.<br><small>${per} ${o.rent}골드 (지금 첫 월세를 내요)</small>` : '같이 살자고 해요! (동거인, 무료)'}
+      <div class="row"><button class="btn primary" data-o="yes">수락</button><button class="btn" data-o="no">거절</button></div>`;
+    el.classList.remove('hidden');
+    sfx.coin();
+    el.onclick = (e) => {
+      const b = e.target.closest('[data-o]');
+      if (!b) return;
+      this.net.send({ t: b.dataset.o === 'yes' ? 'resaccept' : 'resdecline', id: o.id });
+      el.classList.add('hidden');
+    };
+    clearTimeout(this.offerTimer);
+    this.offerTimer = setTimeout(() => el.classList.add('hidden'), HOUSING.offerExpireSec * 1000);
   }
   editHtml() {
     const ed = this.ed, st = this.st, R = this.R, me = S.me;
