@@ -219,3 +219,43 @@ body.touch .ctxx { top: 50%; transform: translateY(-50%); }
 #ctx { left: 8px; bottom: auto; top: 150px; transform: translateX(-110%); transition: transform .22s ease; width: min(340px, 80vw); max-height: 60vh; overflow: auto; z-index: 20; }
 #ctx.drawer-out { transform: none; }
 #ctxtab { position: fixed; z-index: 20; top: 60px; left: 330px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 6px 11px; font-size: 12px; font-weight: 700; max-width: 40vw; white-space: nowrap; }
+
+/* ---------- 건물 내부 (1인칭) ---------- */
+body.inside #labels, body.inside #mini, body.inside #ctxtab, body.inside #ctx { display: none !important; }
+#inview { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+#inview button, #inview .iedit, #inview .imenu, #inview .iwork { pointer-events: auto; }
+#ilabels { position: absolute; inset: 0; overflow: hidden; }
+#ilabels div { position: absolute; left: 0; top: 0; font-size: 12px; font-weight: 700; color: #fff; background: rgba(30,25,20,.65); padding: 2px 8px; border-radius: 9px; white-space: nowrap; }
+#itop { position: absolute; top: calc(96px + var(--safe-t)); right: 10px; }
+.ibar { display: flex; align-items: center; gap: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 6px 8px 6px 12px; }
+.ibar small { color: var(--muted); }
+#icross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: rgba(255,255,255,.75); box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+#iact { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(96px + var(--safe-b)); display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 92vw; }
+#iact .btn small { opacity: .7; font-size: 10px; border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; margin-left: 4px; }
+.iwork { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; min-width: 260px; text-align: center; }
+.iwt { font-weight: 700; margin-bottom: 8px; }
+.iwbar { position: relative; height: 16px; border-radius: 8px; background: rgba(255,255,255,.12); overflow: hidden; }
+.iwbar .sweet { position: absolute; left: 37%; width: 26%; top: 0; bottom: 0; background: rgba(108,195,108,.55); }
+.iwbar #iworkmk { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #ffd76a; box-shadow: 0 0 6px #ffd76a; }
+.iwork .row { display: flex; gap: 8px; justify-content: center; margin-top: 9px; }
+#ipanel { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; }
+.imenu { margin-bottom: calc(150px + var(--safe-b)); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; width: min(360px, 92vw); }
+.imenu h4 { margin: 0 0 4px; } .imenu small { color: var(--muted); display: block; margin-bottom: 6px; }
+.imenu .item { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
+.imenu .grow, .iedit .grow { flex: 1; }
+.iedit { width: min(720px, 100vw); background: var(--bg2); border: 1px solid var(--line); border-radius: 16px 16px 0 0; padding: 10px 12px calc(10px + var(--safe-b)); max-height: 30vh; overflow: auto; }
+.ietop, .isel { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.ierr { color: var(--bad); font-size: 12px; font-weight: 700; }
+.itabs { display: flex; gap: 4px; margin-bottom: 8px; overflow-x: auto; }
+.itabs button { flex: none; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 13px; }
+.itabs button.on { background: var(--accent); color: #2a1d0c; border-color: var(--accent); font-weight: 700; }
+.ipal { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.ipal .pal { background: rgba(255,255,255,.06); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: 13px; display: flex; flex-direction: column; align-items: flex-start; }
+.ipal .pal small { color: var(--gold); font-size: 11px; }
+.ipal .pal.on { border-color: var(--accent); background: rgba(224,165,38,.2); }
+.ipal .sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255,255,255,.25); padding: 0; }
+.ipal .sw.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.ifl { display: flex; gap: 4px; }
+#inview.editing #itop { display: none; }
+body.inside.touch #joy { z-index: 16; }
+body.iedit #dock, body.iedit #quest, body.iedit #joy { display: none !important; }

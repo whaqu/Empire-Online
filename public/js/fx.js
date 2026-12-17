@@ -50,6 +50,8 @@ export const sfx = {
   level() { [392, 523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.3, { type: 'square', vol: 0.06, at: i * 0.07 })); tone(1568, 0.9, { type: 'triangle', vol: 0.15, at: 0.42 }); noise(0.8, { vol: 0.06, hp: 6000, at: 0.4 }); },
   build() { for (let i = 0; i < 3; i++) { noise(0.07, { vol: 0.3, hp: 300, lp: 2500, at: i * 0.16 }); tone(220, 0.08, { type: 'triangle', vol: 0.2, at: i * 0.16 }); } },
   click() { tone(900, 0.04, { type: 'sine', vol: 0.08 }); },
+  note(f) { tone(f, 0.9, { type: 'triangle', vol: 0.2 }); tone(f * 2, 0.5, { type: 'sine', vol: 0.05 }); },
+  chime() { [784, 659, 523].forEach((f, i) => tone(f, 1.2, { type: 'sine', vol: 0.16, at: i * 0.45 })); },
   error() { tone(220, 0.15, { type: 'square', vol: 0.06 }); tone(180, 0.2, { type: 'square', vol: 0.06, at: 0.1 }); },
   fanfare() { [523, 523, 523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, i === 7 ? 0.9 : 0.18, { type: 'square', vol: 0.07, at: [0, 0.12, 0.24, 0.36, 0.6, 0.72, 0.84, 1.0][i] })); },
   drum() { tone(90, 0.3, { type: 'sine', vol: 0.5, slide: 0.5 }); noise(0.15, { vol: 0.2, lp: 800 }); },

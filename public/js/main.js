@@ -8,6 +8,7 @@ import { S, apply, now } from './state.js';
 import { UI } from './ui.js';
 import { banner } from './fx.js';
 import { groundH } from './terrain.js';
+import { Interior } from './interior.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -32,7 +33,8 @@ cam.panTo = (x, y) => {
   cam.pan.x = x - p.x; cam.pan.y = y - p.y;
 };
 
-const net = new Net((m) => { apply(m); ui.onMsg(m); }, (st) => {
+let inter = null;
+const net = new Net((m) => { apply(m); ui.onMsg(m); if (inter) inter.onMsg(m); }, (st) => {
   const el = $('conn');
   const txt = { connecting: '연결 중…', closed: '연결이 끊겼어요. 다시 연결하는 중…', paused: '잠시 쉬는 중 (탭으로 돌아오면 다시 연결)', replaced: '다른 창에서 접속해서 이 창은 끊겼어요.', full: '오늘 서버 사용량 한도에 가까워 입장이 잠시 막혔어요. 한국 시간 오전 9시에 풀려요.' }[st];
   el.textContent = txt || '';
@@ -97,6 +99,7 @@ if (TOUCH) { document.body.classList.add('touch'); $('keyhelp').textContent = '�
 const pointers = new Map();
 let drag = null, pinch = null;
 canvas.addEventListener('pointerdown', (e) => {
+  if (inter && inter.active) return;
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 1) drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
@@ -107,6 +110,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (inter && inter.active) return;
   if (!pointers.has(e.pointerId)) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch && pointers.size === 2) {
@@ -139,7 +143,7 @@ const endPointer = (e) => {
 };
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.zoom = Math.max(6, Math.min(30, cam.zoom * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (inter && inter.active) return; cam.zoom = Math.max(6, Math.min(30, cam.zoom * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
 
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
@@ -273,6 +277,9 @@ function lighting(t) {
   L.night = Math.max(0, Math.min(1, (0.55 - day) * 2.2));
 }
 
+inter = new Interior(r, scene, net, ui, () => ({ keys, joy }));
+window.__inter = inter;
+
 // ---------- 성능: 느리면 해상도 낮춤 ----------
 let frames = 0, slowFrames = 0, perfChecked = false;
 
@@ -291,6 +298,14 @@ function loop(ts) {
   r.resize();
   const w = canvas.width, h = canvas.height;
   cam.canvasSize = { w: canvas.clientWidth, h: canvas.clientHeight };
+  if (inter.active) {
+    // 건물 안: 1인칭 실내만 그린다
+    inter.frame(dt, ts / 1000);
+    ui.tick();
+    uiTimer += dt;
+    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
+    return;
+  }
   steer(ts);
   const me = S.players.get(S.you);
   if (me && me.sx !== undefined) {
