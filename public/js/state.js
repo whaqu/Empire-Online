@@ -5,7 +5,7 @@ import { nodeById } from '../shared/world.js';
 export const S = {
   you: null, offset: 0, steerUntil: 0, me: null, nx: null, slow: false,
   players: new Map(), nations: new Map(), parcels: new Map(), nodes: new Map(),
-  forts: [], marches: new Map(),
+  forts: [], marches: new Map(), trades: new Map(),
   ver: 0, nodeVer: 0, parcelVer: 0,
   listeners: [],
 };
@@ -66,6 +66,8 @@ export function apply(m) {
     case 'mr': S.marches.set(m.m.id, m.m); break;
     case 'mrdel': S.marches.delete(m.id); break;
     case 'fort': { const f = S.forts.find((x) => x.id === m.id); if (f) f.down = m.down; S.parcelVer++; break; }
+    case 'trade': S.trades.set(m.o.id, m.o); break;
+    case 'tradeend': S.trades.delete(m.id); break;
     case 'full': break;
     default: break;
   }

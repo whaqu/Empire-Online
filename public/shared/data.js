@@ -21,6 +21,8 @@ export const PLAYER = {
   syncMs: 1000,         // 위치 저장 주기 (움직이는 동안)
   syncRate: 1.5,        // 서버가 인정하는 최대 속도 배율 (지연·방향전환 여유)
   syncCapSec: 2,        // 한꺼번에 인정하는 최대 이동 (초 단위)
+  tradeRange: 8,        // 개인 거래는 서로 이 거리 안에 있어야 함 (타일)
+  tradeExpireSec: 300,
   tpCooldownSec: 20,    // 나라 땅 순간이동 대기 시간
   rangeSlack: 0.8,      // 거리 판정 여유 (타일) — 위치 저장이 조금 늦어도 되게
 };
@@ -178,3 +180,13 @@ export const BONUS = {
   nugget: { gold: [12, 45], name: '금 조각' },
   chest: { gold: [60, 160], res: 6, name: '보물 상자' },
 };
+
+// 가방 넓히기: 시장에서 골드로 단계별 구매. 기본 칸(PLAYER.bagCap)에 더해진다.
+export const BAG_TIERS = [
+  { add: 30, cost: 200 },
+  { add: 40, cost: 600 },
+  { add: 50, cost: 1500 },
+  { add: 60, cost: 4000 },
+  { add: 80, cost: 10000 },
+];
+export const bagCapFor = (lv) => PLAYER.bagCap + BAG_TIERS.slice(0, Math.max(0, lv | 0)).reduce((s, t) => s + t.add, 0);

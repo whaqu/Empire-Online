@@ -211,3 +211,6 @@ body.touch .ctxx { top: 50%; transform: translateY(-50%); }
 .onl-row:first-of-type { border-top: 0; }
 .onl-row .nat { opacity: .75; }
 .onl-row.me b { color: #ffd36b; }
+
+.tgrid { display: grid; grid-template-columns: 70px 1fr 1fr; gap: 6px 8px; align-items: center; font-size: 14px; }
+.tgrid input { width: 100%; min-width: 0; }

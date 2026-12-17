@@ -1,6 +1,6 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
 import {
-  WORLD, PLAYER, LAND, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
+  WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
 import {
@@ -53,6 +53,8 @@ export class UI {
     scene.onFall = (nd) => { const me = this.myPos(); if (Math.hypot(me.x - nd.x, me.y - nd.y) < 12) { sfx.fall(); const sc = this.screenOf(nd.x, 2, nd.y); floatAt(sc.x, sc.y, '쿵!', 'big'); } };
   }
 
+  bagCap() { return bagCapFor(S.me ? S.me.bl : 0); }
+
   // 카운트다운: 글자만 바꿔서 창을 다시 그리지 않는다 (버튼 누르는 중에 사라지는 것 방지)
   tickCd() {
     for (const el of document.querySelectorAll('.cd')) el.textContent = fmtLong((+el.dataset.end - now()) / 1000);
@@ -89,13 +91,11 @@ export class UI {
     this.scene.marker = { x, y, t: performance.now() / 1000 };
   }
   // 가까이 가서 fn 실행
+  // 클릭으로 걸어가지 않는다: 가까이 서 있을 때만 실행 (이동은 WASD·조이스틱)
   walkThen(x, y, range, fn) {
     const p = this.myPos();
-    if (Math.hypot(p.x - x, p.y - y) <= range) { fn(); this.pending = null; return; }
-    const d = Math.hypot(p.x - x, p.y - y);
-    const k = Math.max(0, (d - range * 0.6) / d);
-    this.moveTo(p.x + (x - p.x) * k, p.y + (y - p.y) * k);
-    this.pending = { x, y, range, fn, t: performance.now() };
+    if (Math.hypot(p.x - x, p.y - y) <= range + 1) { fn(); this.pending = null; return; }
+    this.toast('조금 더 가까이 가서 눌러 주세요.', 'err');
   }
 
   // ---------- 매 프레임 ----------
@@ -224,7 +224,7 @@ export class UI {
     const nd = nodeById(id);
     const def = NODES[nd.kind];
     const secs = (now() - this.gStart) / 1000;
-    const space = PLAYER.bagCap - bagCount(S.me.bag);
+    const space = this.bagCap() - bagCount(S.me.bag);
     const amt = Math.floor(nodeAmount(id));
     const got = Math.max(0, Math.min(Math.floor(secs * def.rate), amt, space));
     return { got, def, amt, space, full: got >= Math.min(amt, space) && secs > 0.5 };
@@ -253,28 +253,13 @@ export class UI {
 
   // ---------- 탭 선택 ----------
   tap(wx, wy) {
-    // 1) 채집 노드
+    // 땅·마을을 눌러도 이동하거나 배너가 뜨지 않는다. 가까이 있는 채집 노드를 누르면 바로 캔다.
     let best = null, bd = 1.0;
     for (const n of this.scene.nodeList) {
       const d = Math.hypot(n.x - wx, n.y - wy);
       if (d < bd) { bd = d; best = n; }
     }
-    if (best) {
-      this.select({ type: 'node', id: best.id });
-      this.doGather(best.id);
-      return;
-    }
-    // 2) 마을
-    if (Math.hypot(wx - CENTER.x, wy - CENTER.y) < TOWN_R) { this.select({ type: 'town' }); return; }
-    const i = parcelIndex(wx, wy);
-    // 3) 요새
-    const f = S.forts.find((x) => x.parcel === i);
-    if (f) { this.select({ type: 'fort', id: f.id }); return; }
-    // 4) 필지 (공용 숲·광산·산도 선택해서 정보 보기)
-    const o = parcelOrigin(i);
-    const slot = (wx - o.x >= 4 ? 1 : 0) + (wy - o.y >= 4 ? 2 : 0);
-    this.select({ type: 'parcel', i, slot: S.parcels.has(i) ? slot : null });
-    sfx.click();
+    if (best) this.doGather(best.id);
   }
 
   select(sel) {
@@ -291,27 +276,42 @@ export class UI {
     if (nodeAmount(id) < 1) { this.toast('다 캐서 다시 자라는 중이에요.', 'err'); return; }
     const p = this.myPos();
     const d = Math.hypot(p.x - nd.x, p.y - nd.y) || 1;
-    const stand = { x: nd.x + (p.x - nd.x) / d * 1.1, y: nd.y + (p.y - nd.y) / d * 1.1 };
-    if (d <= PLAYER.gatherRange) { this.send({ t: 'gather', node: id }); return; }
-    this.moveTo(stand.x, stand.y);
-    this.pending = { x: nd.x, y: nd.y, range: PLAYER.gatherRange, fn: () => this.send({ t: 'gather', node: id }), t: performance.now() };
+    if (d <= PLAYER.gatherRange + 0.6) { this.send({ t: 'gather', node: id }); return; }
+    this.toast(`${NODES[nd.kind].name} 가까이 가서 눌러 주세요.`, 'err');
   }
 
-  // 내가 서 있는 땅의 배너: 클릭하지 않아도 자동으로 보여준다. 직접 고른 게 있으면 그쪽이 우선.
+  // 서 있는 자리의 배너: 클릭 없이 자동. 가까운 채집 노드 > 마을 > 요새 > 내가 서 있는 땅(칸).
   autoHere() {
     if (!S.me || !S.you) return;
     if (this.sel && !this.sel.auto) return;
     const tn = performance.now();
-    if (tn - (this.hereT || 0) < 300) return;
+    if (tn - (this.hereT || 0) < 150) return;
     this.hereT = tn;
     const p = this.myPos();
     if (p.x < 0 || p.y < 0 || p.x >= WORLD.size || p.y >= WORLD.size) return;
+    let want = null, bd = PLAYER.gatherRange + 0.8;
+    for (const n of this.scene.nodeList) {
+      const d = Math.hypot(n.x - p.x, n.y - p.y);
+      if (d < bd) { bd = d; want = { type: 'node', id: n.id }; }
+    }
     const i = parcelIndex(p.x, p.y);
-    if (this.hereDismiss === i) return;
-    if (this.sel && this.sel.auto && this.sel.i === i) { this.renderCtx(); return; }
+    if (!want && Math.hypot(p.x - CENTER.x, p.y - CENTER.y) < TOWN_R) want = { type: 'town' };
+    if (!want) {
+      const f = S.forts.find((x) => x.parcel === i);
+      if (f) want = { type: 'fort', id: f.id };
+    }
+    if (!want) {
+      const o = parcelOrigin(i);
+      const slot = (p.x - o.x >= 4 ? 1 : 0) + (p.y - o.y >= 4 ? 2 : 0);
+      want = { type: 'parcel', i, slot: S.parcels.has(i) ? slot : null };
+    }
+    const key = JSON.stringify(want);
+    if (this.hereDismiss === key) return;
+    if (this.sel && this.sel.auto && this.sel.key === key) { this.renderCtx(); return; }
     this.hereDismiss = null;
-    this.sel = { type: 'parcel', i, slot: null, auto: true };
-    this.scene.selected = null;
+    this.sel = { ...want, auto: true, key };
+    this.scene.selected = want.type === 'parcel' ? { parcel: want.i, slot: want.slot } : null;
+    if (want.type === 'parcel') this.scene.selKey = '';
     this.lastCtx = '';
     this.renderCtx();
   }
@@ -326,7 +326,7 @@ export class UI {
       const est = this.gatherEstimate(me.g);
       const cap = Math.max(1, Math.min(est.amt, est.space));
       html = `<h3>${NODES[nd.kind].name} 채집 중 <span class="tag">+${est.got}</span></h3>
-        <div class="desc">${RES[est.def.res].name} +${est.got} · 가방 ${bagCount(S.me.bag) + est.got}/${PLAYER.bagCap}</div>
+        <div class="desc">${RES[est.def.res].name} +${est.got} · 가방 ${bagCount(S.me.bag) + est.got}/${this.bagCap()}</div>
         <div class="progress"><i style="width:${Math.min(100, (est.got / cap) * 100)}%"></i></div>
         <div class="row"><button class="btn primary" data-a="stop">그만 캐기</button></div>`;
     } else if (this.sel) { html = this.ctxFor(this.sel); if (html) html = '<button class="ctxx" data-a="close" aria-label="닫기">✕</button>' + html; }
@@ -454,7 +454,7 @@ export class UI {
     return this.kindDesc(b.k) ? '· ' + this.kindDesc(b.k) : '';
   }
   // 접속자 목록: 소속국별로 묶어서 보여준다
-  onlineHtml() {
+  onlineHtml(btn) {
     const rows = [...S.players.values()].filter((p) => p.name);
     const natName = (p) => { const n = p.n && S.nations.get(p.n); return n ? n.name : null; };
     rows.sort((a, b) => (natName(a) || '힣').localeCompare(natName(b) || '힣') || a.name.localeCompare(b.name));
@@ -462,11 +462,11 @@ export class UI {
     for (const p of rows) {
       const nn = natName(p);
       const emp = nn && S.nations.get(p.n).emp === p.id ? ' 👑' : '';
-      h += `<div class="onl-row${p.id === S.you ? ' me' : ''}"><b>${esc(p.name)}${emp}</b><span class="nat">${nn ? '「' + esc(nn) + '」' : '무소속'}</span></div>`;
+      h += `<div class="onl-row${p.id === S.you ? ' me' : ''}"><b>${esc(p.name)}${emp}</b><span class="nat">${nn ? '「' + esc(nn) + '」' : '무소속'}${btn && p.id !== S.you ? ` <button class="btn small" data-s="tradeto" data-p="${p.id}">거래</button>` : ''}</span></div>`;
     }
     return h;
   }
-  pOnline() { return ['접속자', `<div class="onl">${this.onlineHtml()}</div>`]; }
+  pOnline() { return ['접속자', `<div class="onl">${this.onlineHtml(true)}</div>`]; }
   showTab(on) {
     const el = $('tab');
     clearInterval(this.tabTimer);
@@ -482,7 +482,7 @@ export class UI {
     if (!b) return;
     const a = b.dataset.a, sel = this.sel;
     if (a === 'stop') { this.send({ t: 'stop' }); return; }
-    if (a === 'close') { const p = this.myPos(); this.hereDismiss = parcelIndex(p.x, p.y); this.select(null); return; }
+    if (a === 'close') { if (sel && sel.auto) this.hereDismiss = sel.key; this.select(null); return; }
     if (a === 'gather') { this.doGather(+b.dataset.id); return; }
     if (a === 'open') { this.open(b.dataset.p, b.dataset.n); return; }
     if (a === 'attackform') { this.open('army', null, { fort: b.dataset.fort }); return; }
@@ -524,7 +524,7 @@ export class UI {
     if (!this.panel || !S.me) return;
     const body = $('sheet-body');
     if (!force && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, online: this.pOnline, sell: this.pSell, auction: this.pAuction, battle: this.pBattle, map: this.pMap }[this.panel];
+    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, online: this.pOnline, sell: this.pSell, auction: this.pAuction, trade: this.pTrade, battle: this.pBattle, map: this.pMap }[this.panel];
     if (!fn) return;
     const [title, html] = fn.call(this);
     $('sheet-title').textContent = title;
@@ -586,7 +586,8 @@ export class UI {
       <div class="row" style="margin-top:8px"><button class="btn primary" data-s="sellauc" data-i="${i}">경매에 올리기</button></div>`];
   }
 
-  pAuction() {
+  pAuction() { return ['땅 경매', this.auctionHtml()]; }
+  auctionHtml() {
     const A = LAND.auction;
     const list = [];
     for (const [i, v] of S.parcels) if (v.au) list.push([i, v]);
@@ -606,7 +607,7 @@ export class UI {
           : `<input id="bid-${i}" type="number" min="${need}" value="${need}" style="width:92px"><button class="btn small primary" data-s="bid" data-i="${i}">${lead ? '더 올리기' : '입찰'}</button>`}</div>`;
     }
     h += `<p class="desc">입찰금은 입찰하는 순간 맡겨지고, 더 높은 입찰이 들어오면 바로 돌려받아요. 마지막 ${A.snipeSec}초 안의 입찰은 ${A.snipeSec}초 연장돼요.</p>`;
-    return ['땅 경매', h];
+    return h;
   }
 
   pMe() {
@@ -630,7 +631,7 @@ export class UI {
     const me = S.me;
     const depot = this.nearDepot();
     const market = this.atMarket();
-    let h = `<div class="desc">${bagCount(me.bag)}/${PLAYER.bagCap}칸 · 골드 ${me.gold}</div><div class="list" style="margin-top:8px">`;
+    let h = `<div class="desc">${bagCount(me.bag)}/${this.bagCap()}칸 · 골드 ${me.gold}</div><div class="list" style="margin-top:8px">`;
     const keys = RES_KEYS.filter((k) => me.bag[k]);
     if (!keys.length) h += '<div class="item"><div class="grow desc">비어 있어요. 숲의 나무나 바위지대 광맥을 눌러 캐보세요.</div></div>';
     for (const k of keys) {
@@ -645,9 +646,16 @@ export class UI {
   }
 
   pMarket() {
+    const tab = (this.panelOpts && this.panelOpts.tab) || 'shop';
+    const tabs = [['shop', '거래소'], ['auction', '땅 경매'], ['trade', '개인 거래']]
+      .map(([k, n]) => `<button class="btn small ${tab === k ? 'primary' : ''}" data-s="mtab" data-t="${k}">${n}${k === 'trade' && S.trades.size ? ' ●' : ''}</button>`).join('');
+    const body = tab === 'auction' ? this.auctionHtml() : tab === 'trade' ? this.tradeHtml() : this.shopHtml();
+    return ['시장', `<div style="display:flex;gap:6px;margin-bottom:8px">${tabs}</div>${body}`];
+  }
+  shopHtml() {
     const me = S.me;
-    if (!this.atMarket()) return ['시장', '<p class="desc">중앙 마을(지도 가운데)에 가야 시장을 쓸 수 있어요.</p><button class="btn primary" data-s="gotown">마을로 가기</button>'];
-    let h = `<div class="desc">골드 ${me.gold} · 가방 ${bagCount(me.bag)}/${PLAYER.bagCap}</div><h4>팔기</h4><div class="list">`;
+    if (!this.atMarket()) return '<p class="desc">사고파는 일은 중앙 마을(지도 가운데) 시장에서만 할 수 있어요. 땅 경매·개인 거래는 위 탭에서 어디서든 볼 수 있어요.</p><button class="btn primary" data-s="tptown">중앙 마을로 순간이동</button>';
+    let h = `<div class="desc">골드 ${me.gold} · 가방 ${bagCount(me.bag)}/${this.bagCap()}</div><h4>팔기</h4><div class="list">`;
     const keys = RES_KEYS.filter((k) => me.bag[k]);
     if (!keys.length) h += '<div class="item desc">팔 물건이 없어요.</div>';
     for (const k of keys) h += `<div class="item"><i class="ri ri-${k}"></i><div class="grow"><div class="name">${RES[k].name} ${me.bag[k]}</div><small>개당 ${RES[k].sell}골드</small></div>
@@ -655,8 +663,51 @@ export class UI {
     h += '</div><h4>사기</h4><div class="list">';
     for (const k of RES_KEYS) h += `<div class="item"><i class="ri ri-${k}"></i><div class="grow"><div class="name">${RES[k].name}</div><small>개당 ${RES[k].buy}골드</small></div>
       <button class="btn small" data-s="buy" data-k="${k}" data-n="1">1</button><button class="btn small" data-s="buy" data-k="${k}" data-n="10">10</button></div>`;
-    return ['시장', h + '</div>'];
+    h += '</div><h4>가방 넓히기</h4>';
+    const lv = me.bl || 0, t = BAG_TIERS[lv];
+    h += t ? `<div class="item"><div class="grow"><div class="name">가방 ${bagCapFor(lv)}칸 → ${bagCapFor(lv + 1)}칸</div><small>${t.cost}골드 · ${lv + 1}/${BAG_TIERS.length}단계</small></div>
+      <button class="btn small primary" data-s="bagup" ${me.gold >= t.cost ? '' : 'disabled'}>넓히기</button></div>` : '<div class="item desc">가방이 가장 큰 단계예요.</div>';
+    return h;
   }
+  pTrade() { return ['개인 거래', this.tradeHtml()]; }
+  bundleTxt(b) {
+    const parts = Object.entries(b.res || {}).map(([k, v]) => `${RES[k].name} ${v}`);
+    if (b.gold) parts.push(`${b.gold}골드`);
+    return parts.length ? parts.join(', ') : '없음';
+  }
+  tradeHtml() {
+    const me = S.me;
+    let h = '';
+    for (const o of S.trades.values()) {
+      h += `<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="name">${esc(o.fn)}님의 제안</div>
+        <small>받을 것: ${this.bundleTxt(o.give)}<br>드릴 것: ${this.bundleTxt(o.want)}</small></div>
+        <button class="btn small primary" data-s="tradeyes" data-id="${o.id}">수락</button><button class="btn small" data-s="tradeno" data-id="${o.id}">거절</button></div>`;
+    }
+    const target = this.panelArg && S.players.get(this.panelArg);
+    if (target && target.id !== S.you) {
+      const row = (k, name, have) => `<div>${name}</div><input id="tg-${k}" type="number" min="0" max="${have}" value="0" ${have ? '' : 'disabled'}><input id="tw-${k}" type="number" min="0" value="0">`;
+      h += `<h4>${esc(target.name)}님에게 제안</h4><div class="tgrid"><div></div><b>줄 것</b><b>받을 것</b>`;
+      for (const k of RES_KEYS) h += row(k, RES[k].name, me.bag[k] || 0);
+      h += row('gold', '골드', me.gold) + '</div>';
+      h += `<div class="row" style="margin-top:10px;display:flex;gap:6px"><button class="btn primary" data-s="tradesend" data-p="${target.id}">제안 보내기</button><button class="btn" data-s="tradeback">뒤로</button></div>
+        <p class="desc">상대가 수락하면 서버가 둘의 물건을 확인한 뒤 한 번에 맞바꿔요. 서로 ${PLAYER.tradeRange}칸 안에 있어야 하고, ${Math.round(PLAYER.tradeExpireSec / 60)}분 안에 수락하지 않으면 사라져요.</p>`;
+      return h;
+    }
+    const p = this.myPos();
+    const near = [];
+    for (const q of S.players.values()) {
+      if (q.id === S.you || !q.mv) continue;
+      const qp = posAt(q.mv, now());
+      const d = Math.hypot(qp.x - p.x, qp.y - p.y);
+      if (d <= PLAYER.tradeRange) near.push([q, d]);
+    }
+    near.sort((a, b) => a[1] - b[1]);
+    h += `<h4>가까이 있는 사람 (${PLAYER.tradeRange}칸 안)</h4>`;
+    if (!near.length) h += '<p class="desc">가까이에 아무도 없어요. 상대 곁으로 가거나 접속자 목록에서 「거래」를 누르세요.</p>';
+    for (const [q] of near) h += `<div class="item"><div class="grow"><div class="name">${esc(q.name)}</div></div><button class="btn small primary" data-s="tradeto" data-p="${q.id}">거래</button></div>`;
+    return h;
+  }
+
 
   pNation() {
     const me = S.me;
@@ -851,8 +902,19 @@ export class UI {
       case 'auccancel': this.send({ t: 'cancelauc', i: +d.i }); break;
       case 'aucgo': { const c = parcelCenter(+d.i); this.cam.panTo(c.x, c.y); this.select({ type: 'parcel', i: +d.i, slot: null }); this.close(); break; }
       case 'openauc': this.open('auction'); break;
+      case 'bagup': this.send({ t: 'bagup' }); break;
+      case 'mtab': this.panelOpts = { ...this.panelOpts, tab: d.t }; this.panelArg = null; this.renderPanel(true); break;
+      case 'tradeto': this.open('trade', d.p); break;
+      case 'tradeback': this.panelArg = null; this.renderPanel(true); break;
+      case 'tradeyes': this.send({ t: 'tradeaccept', id: d.id }); break;
+      case 'tradeno': this.send({ t: 'tradedecline', id: d.id }); break;
+      case 'tradesend': {
+        const bundle = (pre) => { const res = {}; for (const k of RES_KEYS) { const n = Math.floor(+$(pre + '-' + k).value || 0); if (n > 0) res[k] = n; } return { res, gold: Math.max(0, Math.floor(+$(pre + '-gold').value || 0)) }; };
+        this.send({ t: 'tradeoffer', to: d.p, give: bundle('tg'), want: bundle('tw') });
+        this.panelArg = null; this.renderPanel(true); break;
+      }
       case 'tptown': this.send({ t: 'tp', x: CENTER.x, y: CENTER.y + TOWN_R - 2 }); this.close(); break;
-      case 'gotown': this.moveTo(CENTER.x, CENTER.y + TOWN_R - 2); this.close(); break;
+      case 'gotown': this.send({ t: 'tp', x: CENTER.x, y: CENTER.y + TOWN_R - 2 }); this.close(); break;
       case 'join': this.send({ t: 'join', n: d.n }); break;
       case 'goto': { const o = S.nations.get(d.n); if (o) { const c = parcelCenter(o.cap); this.cam.panTo(c.x, c.y); this.close(); } break; }
       case 'gofort': { const f = S.forts.find((x) => x.id === d.f); if (f) { const c = parcelCenter(f.parcel); this.cam.panTo(c.x, c.y); this.select({ type: 'fort', id: f.id }); this.close(); } break; }
@@ -912,6 +974,7 @@ export class UI {
   onMsg(m) {
     if (m.t === 'g' && m.id === S.you) { this.gStart = now(); this.stopSent = false; this.shownGot = 0; this.gEv = (m.ev || []).map((e) => ({ ...e })); }
     if (m.t === 'welcome') this.intro = performance.now();
+    if (m.t === 'trade') { sfx.coin(); this.toast(`${m.o.fn}님이 거래를 제안했어요.`, 'news'); if (!this.panel) this.open('trade'); }
     if (m.t === 'fix' && m.tp) { this.cam.pan.x = 0; this.cam.pan.y = 0; this.cam.tx = m.mv.tx; this.cam.tz = m.mv.ty; this.scene.marker = null; }
     if (m.t === 'qdone') {
       const r = m.reward, q = QUESTS[m.i];

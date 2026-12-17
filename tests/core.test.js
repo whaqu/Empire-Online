@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
 import { resolveBattle } from '../public/shared/combat.js';
-import { NATION, PLAYER, USAGE } from '../public/shared/data.js';
+import { NATION, PLAYER, USAGE, BAG_TIERS, bagCapFor } from '../public/shared/data.js';
 import { setup } from './helpers.js';
 
 function findParcel(pred, start = 0) {
@@ -424,4 +424,56 @@ test('땅 팔기: 바로 팔기(40%)와 경매(입찰 보관·반환·낙찰·�
   game.processDue(clock.now);
   assert.equal(game.parcels.get(pi).o, 'p:' + a.p.id);
   assert.ok(!game.parcels.get(pi).au);
+});
+
+test('가방 넓히기: 단계별 골드 소모, 칸 증가, 시장에서만', () => {
+  const { game, join, teleport } = setup();
+  const a = join('가방왕');
+  a.p.gold = 100000;
+  teleport(a, W.CENTER.x + 80, W.CENTER.y);
+  a.send({ t: 'bagup' });
+  assert.ok(a.conn.errs().some((m) => m.includes('시장')));
+  teleport(a, W.CENTER.x, W.CENTER.y);
+  a.send({ t: 'bagup' });
+  assert.equal(a.p.bagLv, 1);
+  assert.equal(a.p.gold, 100000 - BAG_TIERS[0].cost);
+  assert.equal(bagCapFor(a.p.bagLv), PLAYER.bagCap + BAG_TIERS[0].add);
+  for (let i = 0; i < 8; i++) a.send({ t: 'bagup' });
+  assert.equal(a.p.bagLv, BAG_TIERS.length);
+  assert.ok(a.conn.errs().some((m) => m.includes('가장 커')));
+});
+
+test('개인 거래: 거리·보유량 확인 후 한 번에 교환, 가방 공간 확인', () => {
+  const { clock, game, join, teleport } = setup();
+  const a = join('거래갑'), b = join('거래을');
+  teleport(a, W.CENTER.x, W.CENTER.y); teleport(b, W.CENTER.x + 3, W.CENTER.y);
+  a.p.bag = { wood: 10 }; a.p.gold = 50; b.p.bag = { stone: 5 }; b.p.gold = 200;
+  a.send({ t: 'tradeoffer', to: b.p.id, give: { res: { wood: 20 } }, want: { gold: 10 } });
+  assert.ok(a.conn.errs().some((m) => m.includes('부족')), '없는 물건은 제안 불가');
+  a.send({ t: 'tradeoffer', to: b.p.id, give: { res: { wood: 10 } }, want: { res: { stone: 5 }, gold: 100 } });
+  const o = b.conn.last('trade');
+  assert.ok(o && o.o.fn === '거래갑');
+  // 멀어지면 수락 불가
+  teleport(b, W.CENTER.x + 60, W.CENTER.y);
+  b.send({ t: 'tradeaccept', id: o.o.id });
+  assert.ok(b.conn.errs().some((m) => m.includes('가까이')));
+  teleport(b, W.CENTER.x + 3, W.CENTER.y);
+  b.send({ t: 'tradeaccept', id: o.o.id });
+  assert.deepEqual(a.p.bag, { stone: 5 });
+  assert.deepEqual(b.p.bag, { wood: 10 });
+  assert.equal(a.p.gold, 150); assert.equal(b.p.gold, 100);
+  // 이미 끝난 제안은 다시 못 씀
+  b.send({ t: 'tradeaccept', id: o.o.id });
+  assert.ok(b.conn.errs().some((m) => m.includes('없어진')));
+  // 거절 / 만료
+  a.send({ t: 'tradeoffer', to: b.p.id, give: { gold: 10 }, want: {} });
+  const o2 = b.conn.last('trade');
+  b.send({ t: 'tradedecline', id: o2.o.id });
+  assert.equal(game.trades.size, 0);
+  a.send({ t: 'tradeoffer', to: b.p.id, give: { gold: 10 }, want: {} });
+  const o3 = b.conn.last('trade');
+  clock.advance(6 * 60 * 1000);
+  b.send({ t: 'tradeaccept', id: o3.o.id });
+  assert.ok(b.conn.errs().some((m) => m.includes('만료')));
+  assert.equal(a.p.gold, 150, '만료되면 골드 이동 없음');
 });

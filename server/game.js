@@ -6,7 +6,7 @@
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
-  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS,
+  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor,
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
@@ -50,6 +50,8 @@ export class Game {
     this.online = new Map();    // pid -> conn
     this.dirty = new Set();
     this.auctions = new Set();  // 경매 중인 필지 번호
+    this.trades = new Map();    // 개인 거래 제안 (메모리만, 5분 뒤 만료)
+    this.tradeSeq = 1;
     for (const [key, v] of rows) this.loadRow(key, v);
     for (const f of fortDefs()) if (!this.forts.has(f.id)) this.forts.set(f.id, { down: 0 });
     setBlocker(this.parcels);   // 건물은 통과할 수 없다
@@ -269,6 +271,7 @@ export class Game {
     const pid = conn.att && conn.att.pid;
     if (!pid || this.online.get(pid) !== conn) return;
     const p = this.players.get(pid);
+    for (const [id, t] of this.trades) if (t.from === pid || t.to === pid) this.trades.delete(id);
     this.settleGather(p, conn, now);
     const pos = posAt(conn.att.mv, now);
     p.x = pos.x; p.y = pos.y;
@@ -291,7 +294,7 @@ export class Game {
     return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null };
   }
   me(p) {
-    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, q: p.q || 0, qn: p.qn || 0 };
+    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, q: p.q || 0, qn: p.qn || 0 };
   }
 
   // ---------- 성장: 경험치·레벨·퀘스트 ----------
@@ -463,7 +466,7 @@ export class Game {
     const pos = posAt(conn.att.mv, now);
     if (Math.hypot(pos.x - nd.x, pos.y - nd.y) > PLAYER.gatherRange + 0.3 + PLAYER.rangeSlack) return '더 가까이 가야 해요.';
     this.settleGather(p, conn, now);
-    if (bagCount(p.bag) >= PLAYER.bagCap) return '가방이 가득 찼어요.';
+    if (bagCount(p.bag) >= bagCapFor(p.bagLv)) return '가방이 가득 찼어요.';
     if (this.nodeState(id, now).a < 1) return '다 캐서 다시 자라는 중이에요.';
     conn.att.mv = { fx: pos.x, fy: pos.y, tx: pos.x, ty: pos.y, t0: now, sp: PLAYER.speed };
     const ev = [];
@@ -494,7 +497,7 @@ export class Game {
     conn.saveAtt();
     const { a, nd, def } = this.nodeState(g.node, now);
     const secs = (now - g.t0) / 1000;
-    const space = PLAYER.bagCap - bagCount(p.bag);
+    const space = bagCapFor(p.bagLv) - bagCount(p.bag);
     const got = Math.max(0, Math.min(Math.floor(secs * def.rate), Math.floor(a), space));
     // 깜짝 보상: 실제로 캐고 있던 시간 안에 터진 것만
     const activeMs = Math.min(now - g.t0, (Math.min(Math.floor(a), space) / def.rate) * 1000 + 500);
@@ -540,13 +543,103 @@ export class Game {
     if (!this.atMarket(p, now)) return '중앙 마을 시장에서만 살 수 있어요.';
     const res = m.res;
     if (!RES[res]) return;
-    const room = PLAYER.bagCap - bagCount(p.bag);
+    const room = bagCapFor(p.bagLv) - bagCount(p.bag);
     const n = clampInt(m.n, 1, Math.min(room, Math.floor(p.gold / RES[res].buy)));
     if (n < 1 || room < 1 || p.gold < RES[res].buy) return '돈이나 가방 공간이 부족해요.';
     p.gold -= n * RES[res].buy;
     p.bag[res] = (p.bag[res] || 0) + n;
     this.mark('p:' + p.id);
     this.sendTo(p.id, this.me(p));
+  }
+
+  // ---------- 가방 넓히기 ----------
+  c_bagup(p, m, now) {
+    if (!this.atMarket(p, now)) return '중앙 마을 시장에서 넓힐 수 있어요.';
+    const lv = p.bagLv || 0;
+    const t = BAG_TIERS[lv];
+    if (!t) return '가방이 이미 가장 커요.';
+    if (p.gold < t.cost) return `골드가 부족해요 (${t.cost}골드).`;
+    p.gold -= t.cost;
+    p.bagLv = lv + 1;
+    this.mark('p:' + p.id);
+    this.sendTo(p.id, this.me(p));
+    this.toast(p.id, `가방을 넓혔어요! 이제 ${bagCapFor(p.bagLv)}칸이에요.`);
+  }
+
+  // ---------- 개인 거래: 가까이 있는 두 사람이 서로 물건·골드를 맞바꾼다 (서버가 둘 다 확인하고 한 번에 교환) ----------
+  cleanBundle(b) {
+    const out = { res: {}, gold: 0 };
+    if (!b || typeof b !== 'object') return out;
+    for (const k of RES_KEYS) { const n = clampInt(b.res && b.res[k], 0, 100000); if (n > 0) out.res[k] = n; }
+    out.gold = clampInt(b.gold, 0, 1000000000);
+    return out;
+  }
+  bundleEmpty(b) { return !b.gold && !Object.keys(b.res).length; }
+  bundleCount(b) { return Object.values(b.res).reduce((s, v) => s + v, 0); }
+  hasBundle(p, b) {
+    if (b.gold > p.gold) return false;
+    for (const [k, v] of Object.entries(b.res)) if ((p.bag[k] || 0) < v) return false;
+    return true;
+  }
+  nearPlayers(a, b, now) {
+    const pa = this.posOf(a, null, now), pb = this.posOf(b, null, now);
+    return Math.hypot(pa.x - pb.x, pa.y - pb.y) <= PLAYER.tradeRange;
+  }
+  pubTrade(t) {
+    const f = this.players.get(t.from);
+    return { id: t.id, from: t.from, fn: f ? f.name : '?', give: t.give, want: t.want, exp: t.exp };
+  }
+
+  c_tradeoffer(p, m, now) {
+    const q = this.players.get(m.to);
+    if (!q || q.id === p.id || !this.online.has(q.id)) return '지금 거래할 수 없는 상대예요.';
+    if (!this.nearPlayers(p, q, now)) return `상대와 ${PLAYER.tradeRange}칸 안으로 가까이 가야 해요.`;
+    const give = this.cleanBundle(m.give), want = this.cleanBundle(m.want);
+    if (this.bundleEmpty(give) && this.bundleEmpty(want)) return '거래할 내용을 정해 주세요.';
+    if (!this.hasBundle(p, give)) return '내가 줄 물건이나 골드가 부족해요.';
+    for (const [id, t] of this.trades) if (t.from === p.id || t.exp < now) this.trades.delete(id);   // 내 이전 제안은 취소
+    const t = { id: 't' + this.tradeSeq++, from: p.id, to: q.id, give, want, exp: now + PLAYER.tradeExpireSec * 1000 };
+    this.trades.set(t.id, t);
+    this.sendTo(q.id, { t: 'trade', o: this.pubTrade(t) });
+    this.toast(p.id, `${q.name}님에게 거래를 제안했어요.`);
+  }
+
+  c_tradeaccept(p, m, now) {
+    const t = this.trades.get(m.id);
+    if (!t || t.to !== p.id) return '없어진 제안이에요.';
+    const a = this.players.get(t.from);
+    const fail = (msg) => { this.trades.delete(t.id); this.sendTo(p.id, { t: 'tradeend', id: t.id }); return msg; };
+    if (t.exp < now) return fail('제안이 만료됐어요.');
+    if (!a || !this.online.has(a.id)) return fail('제안한 사람이 접속해 있지 않아요.');
+    if (!this.nearPlayers(a, p, now)) return `상대와 ${PLAYER.tradeRange}칸 안으로 가까이 가야 해요.`;
+    if (!this.hasBundle(a, t.give)) return fail('상대가 줄 물건이나 골드가 부족해졌어요.');
+    if (!this.hasBundle(p, t.want)) return '내가 줄 물건이나 골드가 부족해요.';
+    const cg = this.bundleCount(t.give), cw = this.bundleCount(t.want);
+    if (bagCount(a.bag) - cg + cw > bagCapFor(a.bagLv)) return fail('상대의 가방이 가득 차서 교환할 수 없어요.');
+    if (bagCount(p.bag) - cw + cg > bagCapFor(p.bagLv)) return '내 가방 공간이 부족해요.';
+    const move = (from, to, b) => {
+      from.gold -= b.gold; to.gold += b.gold;
+      for (const [k, v] of Object.entries(b.res)) {
+        from.bag[k] -= v; if (!from.bag[k]) delete from.bag[k];
+        to.bag[k] = (to.bag[k] || 0) + v;
+      }
+    };
+    move(a, p, t.give); move(p, a, t.want);
+    this.trades.delete(t.id);
+    this.mark('p:' + a.id); this.mark('p:' + p.id);
+    for (const q of [a, p]) { this.sendTo(q.id, this.me(q)); this.sendTo(q.id, { t: 'tradeend', id: t.id }); }
+    this.toast(a.id, `${p.name}님과 거래가 끝났어요.`);
+    this.toast(p.id, `${a.name}님과 거래가 끝났어요.`);
+  }
+
+  c_tradedecline(p, m) {
+    const t = this.trades.get(m.id);
+    if (!t || (t.to !== p.id && t.from !== p.id)) return;
+    this.trades.delete(t.id);
+    this.sendTo(p.id, { t: 'tradeend', id: t.id });
+    const other = t.to === p.id ? t.from : t.to;
+    this.sendTo(other, { t: 'tradeend', id: t.id });
+    this.toast(other, t.to === p.id ? `${p.name}님이 거래를 거절했어요.` : `${p.name}님이 제안을 취소했어요.`);
   }
 
   // ---------- 땅 ----------
