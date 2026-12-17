@@ -106,6 +106,7 @@ export class UI {
       if (est.full && !this.stopSent) { this.stopSent = true; this.send({ t: 'stop' }); }
     }
     $('marketbtn').classList.toggle('hidden', !this.atMarket());
+    $('donatebtn').classList.toggle('hidden', !this.nearDepot());   // 궁전·창고 곁에 서면 기부 버튼이 나타난다
     if (this.sel && !this.pending) {
       let sx = null, sy = null;
       if (this.sel.type === 'parcel') ({ x: sx, y: sy } = parcelCenter(this.sel.i));
@@ -373,6 +374,7 @@ export class UI {
           ${b.k !== 'capital' && (b.own === S.you || (n && n.emp === S.you)) ? '<button class="btn small danger" data-a="demolish">철거</button>' : ''}</div>`;
       }
       if (b.k === 'capital' && owner) body += `<div class="row"><button class="btn" data-a="open" data-p="nation">나라 보기</button></div>`;
+      if ((b.k === 'capital' || b.k === 'warehouse') && isOurs) body += `<div class="row"><button class="btn primary" data-a="open" data-p="bag">${this.nearDepot() ? '국고에 기부하기' : '기부하려면 더 가까이 가세요'}</button></div>`;
     } else if (isMine || isOurs) {
       if (sel.slot == null) return head + `<div class="desc">칸을 눌러 건물을 지으세요.</div>${isMine && !me.n ? '<div class="row"><button class="btn primary" data-a="open" data-p="found">건국하기</button></div>' : ''}`;
       body += `<div class="desc">빈 칸이에요.</div><div class="row"><button class="btn primary" data-a="open" data-p="build">건물 짓기</button>
