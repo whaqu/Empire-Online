@@ -708,8 +708,9 @@ export class Interior {
       if (a === 'act') this.act(b.dataset.a, b.dataset.n != null ? +b.dataset.n : v);
       else if (a === 'hit') this.hitWork();
       else if (a === 'stopwork') { this.work = null; this.renderHud(true); }
-      else if (a === 'edit') this.startEdit();
-      else if (a === 'house') { this.menu = this.menu === 'house' ? null : 'house'; this.renderHud(true); }
+      else if (a === 'topmore') { this.topMore = !this.topMore; this.renderHud(true); }
+      else if (a === 'edit') { this.topMore = false; this.startEdit(); }
+      else if (a === 'house') { this.topMore = false; this.menu = this.menu === 'house' ? null : 'house'; this.renderHud(true); }
       else if (a.startsWith('rs')) this.houseAct(a, b);
       else this.edAct(a, v);
     });
@@ -757,7 +758,10 @@ export class Interior {
     const st = this.st, ed = this.ed, def = BUILDINGS[st.k], R = this.R;
     const floorTxt = R.floors > 1 ? ` · ${(this.ed ? ed.fl : this.pl.fl) + 1}층` : '';
     const top = `<div class="ibar"><b>${def.name}</b><small> Lv${st.lv}${floorTxt}</small>
-      ${ed ? '' : `${st.k === 'house' && (st.owner || st.rs.some((r) => r.p === S.you)) ? '<button class="btn small" data-i="house">👪 같이 살기</button>' : ''}${st.edit ? '<button class="btn small" data-i="edit">🛋 꾸미기</button>' : ''}<button class="btn small" data-i="act" data-a="exit">🚪 나가기</button>`}</div>`;
+      ${ed ? '' : (() => {
+        const extra = [st.edit ? '<button class="mi" data-i="edit">🛋 꾸미기</button>' : '', st.k === 'house' && (st.owner || st.rs.some((r) => r.p === S.you)) ? '<button class="mi" data-i="house">👪 같이 살기</button>' : ''].join('');
+        return `<button class="btn small" data-i="act" data-a="exit">🚪 나가기</button>${extra ? `<button class="btn small ${this.topMore ? 'on' : ''}" data-i="topmore" aria-label="더 보기">⋯</button>` : ''}</div>${extra && this.topMore ? `<div class="itopmenu">${extra}</div>` : ''}`;
+      })()}${ed ? '</div>' : ''}`;
     let act = '', panel = '';
     if (ed) {
       panel = this.editHtml();

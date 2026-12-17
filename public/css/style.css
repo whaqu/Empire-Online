@@ -290,3 +290,26 @@ body.fbedit #labels, body.fbedit #mini, body.fbedit #ctxtab, body.fbedit #ctx, b
 #ctx, body.touch #ctx { position: fixed; bottom: auto; width: auto; transform: none; max-height: 34vh; overflow-y: auto; z-index: 20; transition: none; }
 #ctx:not(.drawer-out) { display: none !important; }
 #ctxtab { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; }
+
+/* 카드 버튼 정리: 큰 버튼 하나 + ⋯ 메뉴 */
+#ctx .ctxbar, body.touch #ctx .ctxbar { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-basis: 100%; }
+#ctx .ctxbar .btn.primary { flex: 1; }
+#ctx .ctxmore { flex: none; width: 40px; padding-left: 0; padding-right: 0; font-weight: 800; }
+#ctx .ctxmore.on { background: rgba(255,255,255,.22); }
+#ctx .ctxmenu { display: flex; flex-direction: column; margin-top: 6px; border-top: 1px solid var(--line); flex-basis: 100%; }
+#ctx .ctxmenu .mi { text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); padding: 9px 4px; font-size: 14px; }
+#ctx .ctxmenu .mi:last-child { border-bottom: 0; }
+#ctx .ctxmenu .mi.danger { color: var(--bad); }
+#ctx .ctxmenu .cost { padding: 6px 4px; font-size: 12px; }
+body.touch #ctx { display: block; padding: 9px 36px 9px 12px; }
+body.touch #ctx .desc { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.touch #ctx h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.itopmenu { margin-top: 6px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; pointer-events: auto; }
+.itopmenu .mi { text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); padding: 10px 14px; font-size: 14px; }
+.itopmenu .mi:last-child { border-bottom: 0; }
+.ibar .btn.on { background: rgba(255,255,255,.22); }
+
+body.touch .ctxx, .ctxx { top: 6px; transform: none; }
+#ctx:has(.ctxmenu), body.touch #ctx:has(.ctxmenu) { max-height: 70vh; }
+#ctx, body.touch #ctx { max-width: 480px; }

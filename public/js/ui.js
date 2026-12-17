@@ -308,6 +308,7 @@ export class UI {
     if (this.hereDismiss === key) return;
     if (this.sel && this.sel.auto && this.sel.key === key) { this.renderCtx(); return; }
     this.hereDismiss = null;
+    this.ctxMore = false;
     this.sel = { ...want, auto: true, key };
     this.scene.selected = want.type === 'parcel' ? { parcel: want.i, slot: want.slot } : null;
     if (want.type === 'parcel') this.scene.selKey = '';
@@ -336,12 +337,12 @@ export class UI {
       if (html) {
         const m = html.match(/<h3>(.*?)<\/h3>/);
         title = m ? m[1].replace(/<[^>]*>/g, '').trim() : '이 자리';
-        html = '<button class="ctxx" data-a="close" aria-label="접기">✕</button>' + html;
+        html = '<button class="ctxx" data-a="close" aria-label="접기">✕</button>' + this.compactActions(html);
       }
     }
     // 서랍: 기본은 접힘, 움직이면 접힘, 탭을 누르면 열림 (채집 중에는 진행 카드가 자동으로 나옴)
     const moving = me && me.mv && posAt(me.mv, now()).moving;
-    if (moving) this.drawerOpen = false;
+    if (moving) { this.drawerOpen = false; this.ctxMore = false; }
     const open = !!html && (gathering || this.drawerOpen);
     tab.classList.toggle('hidden', !html || open);
     if (html) { const t = title.length > 9 ? title.slice(0, 9) + '…' : title; if (tab.dataset.t !== t) { tab.dataset.t = t; tab.textContent = '▸ ' + t; } }
@@ -363,6 +364,31 @@ export class UI {
     el.innerHTML = html;
     this.tickCd();
     el.classList.toggle('hidden', !html);
+  }
+
+  // 버튼을 줄인다: 가장 중요한 버튼 하나 + 「⋯」(나머지는 눌렀을 때만 목록으로)
+  compactActions(html) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html;
+    const rows = [...tmp.querySelectorAll('.row')].filter((r) => !r.querySelector('input,select'));
+    const btns = rows.flatMap((r) => [...r.querySelectorAll('button')]);
+    rows.forEach((r) => r.remove());
+    const costs = [...tmp.querySelectorAll('.cost')];
+    costs.forEach((c) => c.remove());
+    if (!btns.length) return tmp.innerHTML;
+    const ORDER = ['stop', 'gather', 'enter', 'fbedit', 'buyland', 'join', 'natbuyland', 'open:build', 'open:found', 'rent', 'open:bag', 'open:auction', 'upgrade', 'open:nation'];
+    const key = (b) => (b.dataset.a === 'open' ? 'open:' + b.dataset.p : b.dataset.a);
+    const rank = (b) => { const i = ORDER.indexOf(key(b)); return b.classList.contains('danger') ? 999 : i < 0 ? 100 : i; };
+    const sorted = btns.slice().sort((a, b) => rank(a) - rank(b));
+    const main = sorted[0], rest = sorted.slice(1);
+    main.className = 'btn primary';
+    let bar = `<div class="ctxbar">${main.outerHTML}`;
+    if (rest.length || costs.length) bar += `<button class="btn ctxmore${this.ctxMore ? ' on' : ''}" data-a="more" aria-label="더 보기">⋯</button>`;
+    bar += '</div>';
+    if (this.ctxMore && (rest.length || costs.length)) {
+      bar += `<div class="ctxmenu">${costs.map((c) => c.outerHTML).join('')}${rest.map((b) => { const d = b.classList.contains('danger'); b.className = 'mi' + (d ? ' danger' : ''); return b.outerHTML; }).join('')}</div>`;
+    }
+    return tmp.innerHTML + bar;
   }
 
   ctxFor(sel) {
@@ -429,8 +455,8 @@ export class UI {
         const cost = levelCost(b.k, b.lv);
         const src = b.own ? me.bag : (S.nx ? S.nx.stock : {});
         body += `<div class="cost">업그레이드(${b.own ? '내 가방' : '국고'}): ${this.costHtml(cost, src)}</div>
-          <div class="row"><button class="btn primary" data-a="upgrade">업그레이드</button>
-          ${b.k !== 'capital' && (b.own === S.you || (n && n.emp === S.you && !b.own)) ? '<button class="btn small danger" data-a="demolish">철거</button>' : ''}</div>`;
+          <div class="row"><button class="btn primary" data-a="upgrade">⬆ 업그레이드</button>
+          ${b.k !== 'capital' && (b.own === S.you || (n && n.emp === S.you && !b.own)) ? '<button class="btn small danger" data-a="demolish">🗑 철거</button>' : ''}</div>`;
       }
       if (b.k === 'house' && !b.own && isOurs && !building) {
         const t = b.t && b.t.until > now() ? b.t : null;
@@ -438,10 +464,10 @@ export class UI {
         const canRent = n.emp === S.you || rankOf(me.fame) <= RENT.maxRank;
         if (t) {
           body += `<div class="desc">🏠 입주자 <b>${esc(t.pn)}</b> · 남은 <span class="cd" data-end="${t.until}"></span></div>`;
-          if (t.p === S.you) body += `<div class="row"><button class="btn small primary" data-a="rent" data-days="1">+1일 연장 (${price}골드)</button><button class="btn small danger" data-a="unrent">퇴거</button></div>`;
+          if (t.p === S.you) body += `<div class="row"><button class="btn small primary" data-a="rent" data-days="1">🏠 +1일 연장 (${price}골드)</button><button class="btn small danger" data-a="unrent">퇴거</button></div>`;
         } else {
           body += `<div class="desc">🏠 임대 가능 · 하루 ${price}골드 · 입주하면 가방 +${RENT.bagBonus * b.lv}칸</div>`;
-          if (canRent) body += `<div class="row">${[1, 3, 7].map((d) => `<button class="btn small primary" data-a="rent" data-days="${d}">${d}일 (${price * d}골드)</button>`).join('')}</div>`;
+          if (canRent) body += `<div class="row">${[1, 3, 7].map((d) => `<button class="btn small primary" data-a="rent" data-days="${d}">🏠 ${d}일 임대 (${price * d}골드)</button>`).join('')}</div>`;
           else body += '<div class="desc">기사 이상은 직접 땅을 사서 집을 지어요.</div>';
         }
       }
@@ -529,7 +555,8 @@ export class UI {
     if (!b) return;
     const a = b.dataset.a, sel = this.sel;
     if (a === 'stop') { this.send({ t: 'stop' }); return; }
-    if (a === 'close') { this.drawerOpen = false; this.lastCtx = ''; this.renderCtx(); return; }
+    if (a === 'more') { this.ctxMore = !this.ctxMore; this.lastCtx = ''; this.renderCtx(); return; }
+    if (a === 'close') { this.drawerOpen = false; this.ctxMore = false; this.lastCtx = ''; this.renderCtx(); return; }
     if (a === 'close_') { if (sel && sel.auto) this.hereDismiss = sel.key; this.select(null); return; }
     if (a === 'gather') { this.doGather(+b.dataset.id); return; }
     if (a === 'open') { this.open(b.dataset.p, b.dataset.n); return; }
