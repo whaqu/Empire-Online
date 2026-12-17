@@ -1,6 +1,6 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
 import {
-  WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
+  levelCost, WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
 import {
@@ -18,11 +18,6 @@ const resChip = (k, n) => `<span class="res"><i class="ri ri-${k}"></i>${k === '
 const lvMult = (lv) => 1 + 0.6 * ((lv || 1) - 1);
 const fmtLong = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}시간 ${Math.floor((s % 3600) / 60)}분` : s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${Math.max(0, Math.round(s))}초`);
 const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${Math.max(0, Math.round(s))}초`);
-function levelCost(kind, lv) {
-  if (kind === 'capital') return { stone: 150 * lv, plank: 60 * lv, iron: 20 * lv };
-  const m = Math.pow(LEVEL_COST_MULT, lv);
-  return Object.fromEntries(Object.entries(BUILDINGS[kind].cost).map(([k, v]) => [k, Math.ceil(v * m)]));
-}
 
 export class UI {
   constructor(net, scene, cam) {
@@ -1118,6 +1113,9 @@ export class UI {
       this.goldShown += Math.sign(d) * Math.max(1, Math.ceil(Math.abs(d) * 0.25));
     }
     $('gold').textContent = this.goldShown;
+    const tp = $('treaspill');
+    tp.classList.toggle('hidden', !(n && S.nx));
+    if (n && S.nx) { const st = S.nx.stock || {}; $('treas').textContent = S.nx.gold; tp.title = `국고: ${S.nx.gold}골드 · ` + RES_KEYS.filter((k) => st[k]).map((k) => `${RES[k].name} ${st[k]}`).join(' · '); }
     $('mylv').textContent = me.lv || 1;
     $('xpbar').style.width = Math.min(100, ((me.xp || 0) / (LEVEL.base + LEVEL.step * (me.lv || 1))) * 100) + '%';
     this.renderQuest();

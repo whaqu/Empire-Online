@@ -543,22 +543,48 @@ test('건물 내부: 들어가기 권한·가구 저장 검증·작업·점원�
   const inn = e.conn.last('in');
   assert.ok(inn && inn.edit && inn.k === 'house');
   assert.equal(game.pubPlayer(e.p.id).in, true);
-  // 가구 저장
+  // 가구 저장: 처음엔 기본 가구(침대·식탁·의자·괘종시계)가 있다
+  assert.equal(inn.f[0][0], 'bed');
   e.p.gold = 500;
-  e.send({ t: 'furnish', items: [{ k: 'bed', x: -2.5, z: -2.5, r: 0 }, { k: 'table', x: 1, z: 0, r: 0 }] });
-  assert.equal(game.parcels.get(pi).b[2].f.length, 2);
-  assert.equal(e.p.gold, 500 - 60 - 40);
+  clock.advance(1100);
+  e.send({ t: 'furnish', items: [['bed', -2.6, -2.6, 0, 0, 0], ['table', 1.2, -1.2, 0, 0, 0], ['sofa', 1.5, 1.5, 0, 0, 3]] });
+  assert.equal(game.parcels.get(pi).b[2].f.length, 3);
+  assert.equal(e.p.gold, 500 - 80, '새 소파만 값을 냄, 기본 가구 치움은 환급 없음');
   clock.advance(1100);
   e.send({ t: 'furnish', items: [{ k: 'bed', x: -2.5, z: -2.5, r: 0 }, { k: 'bed', x: -2.3, z: -2.3, r: 0 }] });
   assert.ok(e.conn.errs().some((x) => x.includes('겹쳐')));
   clock.advance(1100);
   e.send({ t: 'furnish', items: [{ k: 'bed', x: 0, z: 2.9, r: 0 }] });
   assert.ok(e.conn.errs().some((x) => x.includes('문 앞')), '문 앞 금지');
+  clock.advance(1100);
   e.send({ t: 'furnish', items: [{ k: 'bed', x: 9, z: 0, r: 0 }] });
   assert.ok(e.conn.errs().some((x) => x.includes('방 밖')));
   clock.advance(1100);
-  e.send({ t: 'furnish', items: [{ k: 'table', x: 1, z: 0, r: 0 }] });
-  assert.equal(e.p.gold, 500 - 100 + 30, '침대를 치우면 절반 환급');
+  e.send({ t: 'furnish', items: [['bed', -2.6, -2.6, 0, 0, 0], ['table', 1.2, -1.2, 0, 0, 0], ['candle', 1.2, -1.2, 0, 0, 0]] });
+  assert.equal(e.p.gold, 420 + 40 - 8, '소파를 치우면 절반 환급, 촛대는 식탁 위에 겹쳐 놓을 수 있음');
+  // 증축: Lv1 집은 증축 불가 → Lv2 가 되면 2층
+  clock.advance(1100);
+  e.send({ t: 'expand', kind: 'floor' });
+  assert.ok(e.conn.errs().some((x) => x.includes('업그레이드')));
+  game.parcels.get(pi).b[2].lv = 2;
+  clock.advance(1100);
+  e.send({ t: 'expand', kind: 'floor' });
+  const hb = game.parcels.get(pi).b[2];
+  assert.equal(hb.x.fl, 2);
+  assert.ok(hb.f.some((it) => it[0] === 'bed' && it[4] === 1), '새 층에 침대');
+  clock.advance(1100);
+  e.send({ t: 'expand', kind: 'room' });
+  assert.ok(e.conn.errs().some((x) => x.includes('업그레이드')), '슬롯을 다 씀');
+  // 침대 리스폰
+  clock.advance(1100);
+  const bedN = hb.f.findIndex((it) => it[0] === 'bed' && it[4] === 1);
+  e.send({ t: 'sethome', n: bedN });
+  assert.equal(e.p.home.fl, 1);
+  assert.ok(game.spawnFor(e.p, clock.now).home, '침대에서 시작');
+  assert.ok(!game.spawnFor(guest.p, clock.now).home);
+  // 나라 없는 사람은 마을 시장, 나라 사람은 궁전 앞 (여기 땅엔 궁전이 없어 마을로)
+  const sp = game.spawnFor(guest.p, clock.now);
+  assert.ok(Math.hypot(sp.x - W.CENTER.x, sp.y - W.CENTER.y) < 12);
   e.send({ t: 'exit' });
   assert.equal(game.pubPlayer(e.p.id).in, false);
   // 작업: 제재소 (나무 → 판자)

@@ -4,10 +4,10 @@
 // store: { put(key, obj), del(key) }   — 변경분만 쓴다
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
-import { checkLayout } from '../public/shared/interior.js';
+import { checkLayout, furnitureOf, roomDims } from '../public/shared/interior.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
-  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, INTERIOR, FURNITURE, WORK, SERVICE,
+  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, INTERIOR, FURNITURE, WORK, SERVICE,
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
@@ -22,10 +22,11 @@ const cleanName = (s, max) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').
 const bagCount = (bag) => RES_KEYS.reduce((s, k) => s + (bag[k] || 0), 0);
 const lvMult = (lv) => 1 + LEVEL_EFFECT_MULT * ((lv || 1) - 1);
 
-export function levelCost(kind, lv) {
-  const base = BUILDINGS[kind].cost;
-  const m = Math.pow(LEVEL_COST_MULT, lv);
-  return Object.fromEntries(Object.entries(base).map(([k, v]) => [k, Math.ceil(v * m)]));
+export { levelCost };
+// 밖에 보내는 땅 정보에서는 실내 가구 목록을 뺀다 (들어간 사람에게만 따로 보냄 → 전송량 절약)
+function pubParcel(v) {
+  if (!v.b.some((b) => b && b.f)) return v;
+  return { ...v, b: v.b.map((b) => (b && b.f ? (({ f, ...rest }) => rest)(b) : b)) };
 }
 export function rankOf(fame) {
   let r = 0;
@@ -127,7 +128,7 @@ export class Game {
     if (++rl.n > USAGE.msgPerSecMax) return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
-    if (!m || typeof m.t !== 'string' || (typeof raw === 'string' && raw.length > 2000)) return;
+    if (!m || typeof m.t !== 'string' || (typeof raw === 'string' && raw.length > (m.t === 'furnish' ? 6000 : 2000))) return;
     this.processDue(now);
     if (m.t === 'hello') this.hello(conn, m, now);
     else if (m.t === 'login') this.login(conn, m, now);
@@ -150,7 +151,7 @@ export class Game {
     const token = typeof m.token === 'string' && /^[a-f0-9]{32}$/.test(m.token) ? m.token : null;
     const pid = token && this.tokens.get(token);
     if (!pid) { conn.send({ t: 'auth' }); return; }
-    this.enter(conn, this.players.get(pid), now);
+    this.enter(conn, this.players.get(pid), now, !!m.fresh);
   }
 
   // 이름 + 비밀번호. 없는 이름이면 새 계정
@@ -198,7 +199,7 @@ export class Game {
     for (const q of this.players.values()) for (const t of q.tokens || []) this.tokens.set(t, q.id);
     this.mark('p:' + pid);
     conn.send({ t: 'session', token: tok, name: p.name });
-    this.enter(conn, p, now);
+    this.enter(conn, p, now, true);
   }
 
   c_logout(p, m, now, conn) {
@@ -257,16 +258,26 @@ export class Game {
     conn.close(4004, 'deleted');
   }
 
-  enter(conn, p, now) {
+  // fresh = 페이지를 새로 열어 게임을 시작함 (탭 전환 뒤 재연결이 아님) → 리스폰 규칙대로 선다
+  enter(conn, p, now, fresh) {
     const pid = p.id;
     this.usageTick(now, 'conn');
     const old = this.online.get(pid);
     if (old && old !== conn) { old.att = {}; old.close(4002, 'replaced'); }
+    let sp = null;
+    if (fresh) { sp = this.spawnFor(p, now); p.x = sp.x; p.y = sp.y; this.mark('p:' + pid); }
     conn.att = { pid, mv: { fx: p.x, fy: p.y, tx: p.x, ty: p.y, t0: now, sp: PLAYER.speed }, g: null };
     conn.saveAtt();
     this.online.set(pid, conn);
     conn.send(this.snapshot(p, now));
-    this.broadcast({ t: 'pl', p: this.pubPlayer(pid) }, pid);
+    // 침대에서 시작하거나, 실내에 있다가 잠깐 끊긴 경우 다시 안으로
+    let inside = sp && sp.home ? { i: sp.home.i, s: sp.home.s, spawn: { x: sp.home.x, z: sp.home.z, fl: sp.home.fl } } : null;
+    if (!fresh && p.lastIn) {
+      const pc = this.parcels.get(p.lastIn.i), b = pc && pc.b[p.lastIn.s];
+      if (b && this.canEnter(p, pc, b, now)) inside = { i: p.lastIn.i, s: p.lastIn.s, spawn: null };
+    }
+    if (inside) this.goInside(p, conn, inside.i, inside.s, now, inside.spawn);
+    else this.broadcast({ t: 'pl', p: this.pubPlayer(pid) }, pid);
   }
 
   close(conn, now) {
@@ -275,6 +286,7 @@ export class Game {
     if (!pid || this.online.get(pid) !== conn) return;
     const p = this.players.get(pid);
     for (const [id, t] of this.trades) if (t.from === pid || t.to === pid) this.trades.delete(id);
+    p.lastIn = conn.att.in ? { i: conn.att.in.i, s: conn.att.in.s } : null;
     this.leaveBuilding(p, conn);
     this.settleGather(p, conn, now);
     const pos = posAt(conn.att.mv, now);
@@ -298,7 +310,7 @@ export class Game {
     return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in) };
   }
   me(p) {
-    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0 };
+    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null };
   }
 
   // ---------- 성장: 경험치·레벨·퀘스트 ----------
@@ -357,7 +369,8 @@ export class Game {
     for (const id of n.members) this.sendTo(id, priv);
   }
   sendParcel(i) {
-    this.broadcast({ t: 'pc', i, v: this.parcels.get(i) || null });
+    const v = this.parcels.get(i);
+    this.broadcast({ t: 'pc', i, v: v ? pubParcel(v) : null });
   }
   pubMarch(m) {
     return { id: m.id, from: m.from, to: m.to, tp: m.tp, x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1, dep: m.dep, arr: m.arr, ph: m.ph, size: armySize(m.army) };
@@ -365,7 +378,7 @@ export class Game {
 
   snapshot(p, now) {
     const parcels = [];
-    for (const [i, v] of this.parcels) parcels.push([i, v]);
+    for (const [i, v] of this.parcels) parcels.push([i, pubParcel(v)]);
     const nodes = [];
     for (const [id, v] of this.nodes) nodes.push([id, v.a, v.t]);
     const players = [];
@@ -598,14 +611,31 @@ export class Game {
     if (!this.canEnter(p, pc, b, now)) return '들어갈 수 없는 건물이에요.';
     if (!this.near(p, slotCenter(m.i, m.s), WORLD.buildHalf + 3, now)) return '건물 앞으로 가까이 가야 해요.';
     this.settleGather(p, conn, now);
+    this.goInside(p, conn, m.i, m.s, now, null);
+  }
+
+  // 실제 입장 처리 (문 앞 거리 검사 없음: 접속할 때 침대에서 시작하는 경우에도 쓴다)
+  goInside(p, conn, i, s, now, spawn) {
+    const pc = this.parcels.get(i), b = pc.b[s];
     const pos = posAt(conn.att.mv, now);
     conn.att.mv = { fx: pos.x, fy: pos.y, tx: pos.x, ty: pos.y, t0: now, sp: PLAYER.speed };
-    conn.att.in = { i: m.i, s: m.s };
+    conn.att.g = null;
+    conn.att.in = { i, s };
     conn.att.clerk = false;
     conn.saveAtt();
     this.broadcast({ t: 'pl', p: this.pubPlayer(p.id) }, p.id);
-    conn.send({ t: 'in', i: m.i, s: m.s, k: b.k, lv: b.lv, f: b.f || [], edit: this.canFurnish(p, pc, b, now), who: this.whoInside(m.i, m.s) });
-    this.tellInside(m.i, m.s);
+    conn.send({ ...this.interiorMsg(p, pc, b, i, s, now), spawn });
+    this.tellInside(i, s);
+  }
+  interiorMsg(p, pc, b, i, s, now) {
+    const home = p.home && p.home.i === i && p.home.s === s ? p.home : null;
+    return { t: 'in', i, s, k: b.k, lv: b.lv, f: furnitureOf(b), x: b.x || {}, edit: this.canFurnish(p, pc, b, now), who: this.whoInside(i, s), home, own: !!b.own };
+  }
+  // 안에 있는 사람들에게 실내 변경 알림
+  sendInterior(i, s) {
+    const pc = this.parcels.get(i), b = pc && pc.b[s];
+    if (!b) return;
+    for (const w of this.whoInside(i, s)) this.sendTo(w.id, { t: 'ifurn', i, s, f: furnitureOf(b), x: b.x || {} });
   }
 
   leaveBuilding(p, conn) {
@@ -617,9 +647,17 @@ export class Game {
   }
   c_exit(p, m, now, conn) {
     if (!conn.att.in) return;
+    const at = conn.att.in;
     this.leaveBuilding(p, conn);
+    // 문 밖에 선다
+    const c = slotCenter(at.i, at.s);
+    const out = { x: c.x, y: c.y + WORLD.buildHalf + 0.7 };
+    const pos = walkable(out.x, out.y) ? out : posAt(conn.att.mv, now);
+    conn.att.mv = { fx: pos.x, fy: pos.y, tx: pos.x, ty: pos.y, t0: now, sp: PLAYER.speed };
+    conn.saveAtt();
+    p.lastIn = null;
     this.broadcast({ t: 'pl', p: this.pubPlayer(p.id) }, p.id);
-    conn.send({ t: 'out' });
+    conn.send({ t: 'out', mv: conn.att.mv });
   }
 
   insideBuilding(conn) {
@@ -634,25 +672,125 @@ export class Game {
     const at = this.insideBuilding(conn);
     if (!at) return;
     if (!this.canFurnish(p, at.pc, at.b, now)) return '이 건물은 꾸밀 권한이 없어요.';
-    const chk = checkLayout(at.b.k, m.items);
+    const chk = checkLayout(at.b.k, m.items, at.b.x);
     if (chk.err) return chk.err;
     const clean = chk.items;
-    // 값 계산: 늘어난 가구는 내가 사고, 줄어든 가구는 절반을 돌려받는다
+    // 값 계산: 늘어난 가구는 내가 사고, 줄어든 가구는 절반을 돌려받는다 (기본 가구는 환급 없음)
     const cnt = (arr) => { const c = {}; for (const a of arr) c[a[0]] = (c[a[0]] || 0) + 1; return c; };
-    const oldC = cnt(at.b.f || []), newC = cnt(clean);
+    const starter = !at.b.f;
+    const oldC = cnt(furnitureOf(at.b)), newC = cnt(clean);
     let cost = 0, refund = 0;
     for (const k of new Set([...Object.keys(oldC), ...Object.keys(newC)])) {
       const dlt = (newC[k] || 0) - (oldC[k] || 0);
       if (dlt > 0) cost += dlt * FURNITURE[k].price;
-      else if (dlt < 0) refund += Math.floor(-dlt * FURNITURE[k].price * INTERIOR.refund);
+      else if (dlt < 0 && !starter) refund += Math.floor(-dlt * FURNITURE[k].price * INTERIOR.refund);
     }
     if (p.gold + refund < cost) return `골드가 부족해요 (가구 값 ${cost}골드).`;
     p.gold += refund - cost;
     at.b.f = clean;
     this.mark('p:' + p.id); this.mark('pc:' + at.i);
     this.sendTo(p.id, this.me(p));
-    this.broadcast({ t: 'ifurn', i: at.i, s: at.s, f: clean });
+    this.sendInterior(at.i, at.s);
     this.toast(p.id, cost || refund ? `꾸미기를 저장했어요 (${cost ? '-' + cost : ''}${refund ? ' +' + refund : ''}골드).` : '꾸미기를 저장했어요.');
+  }
+
+  // 증축: 건물 레벨만큼 2층 올리기 또는 방 넓히기
+  c_expand(p, m, now, conn) {
+    const at = this.insideBuilding(conn);
+    if (!at) return;
+    const b = at.b;
+    if (!INTERIOR.size[b.k]) return;
+    if (!this.canFurnish(p, at.pc, b, now)) return '이 건물은 증축할 권한이 없어요.';
+    const x = { ...(b.x || {}) };
+    const used = ((x.fl || 1) - 1) + (x.ext || 0);
+    if (used >= INTERIOR.slotsFor(b.lv)) return b.lv >= BUILDINGS[b.k].maxLevel ? '더 증축할 수 없어요.' : '건물을 업그레이드하면 한 번 더 증축할 수 있어요.';
+    if (m.kind === 'floor') {
+      if ((x.fl || 1) >= INTERIOR.maxFloors) return '더 높이 올릴 수 없어요.';
+      x.fl = (x.fl || 1) + 1;
+    } else if (m.kind === 'room') x.ext = (x.ext || 0) + 1;
+    else return;
+    // 새 계단 자리에 걸리는 가구는 치우고 값을 모두 돌려준다
+    let items = furnitureOf(b).slice(), back = 0;
+    for (let guard = 0; guard < 100; guard++) {
+      const chk = checkLayout(b.k, items, x);
+      if (!chk.err) { items = chk.items; break; }
+      if (chk.bad < 0) break;
+      back += FURNITURE[items[chk.bad][0]].price;
+      items.splice(chk.bad, 1);
+    }
+    // 집에 새 층이 생기면 그 층에 침대 하나
+    if (m.kind === 'floor' && b.k === 'house') {
+      const fl = x.fl - 1, R = roomDims(b.k, x);
+      for (const [bx, bz] of [[-R.W / 2 + 0.7, -R.D / 2 + 1.2], [0, -R.D / 2 + 1.2], [-R.W / 2 + 0.7, 0]]) {
+        const tryItems = [...items, ['bed', bx, bz, 0, fl, 0]];
+        if (!checkLayout(b.k, tryItems, x).err) { items = tryItems; break; }
+      }
+    }
+    b.x = x; b.f = items;
+    if (back) { p.gold += back; this.mark('p:' + p.id); this.sendTo(p.id, this.me(p)); }
+    this.mark('pc:' + at.i);
+    this.sendInterior(at.i, at.s);
+    this.toast(p.id, (m.kind === 'floor' ? `${x.fl}층을 올렸어요!` : '방을 넓혔어요!') + (back ? ` (계단 자리 가구 값 +${back}골드)` : ''));
+  }
+
+  // 벽 색·바닥 마감 바꾸기 (무료)
+  c_style(p, m, now, conn) {
+    const at = this.insideBuilding(conn);
+    if (!at) return;
+    if (!this.canFurnish(p, at.pc, at.b, now)) return '이 건물은 꾸밀 권한이 없어요.';
+    const wc = clampInt(m.wc, 0, INTERIOR.wallColors.length - 1), fc = clampInt(m.fc, 0, INTERIOR.floorKinds.length - 1);
+    at.b.x = { ...(at.b.x || {}), wc, fc };
+    this.mark('pc:' + at.i);
+    this.sendInterior(at.i, at.s);
+  }
+
+  // 침대에서 리스폰 설정 / 취소
+  c_sethome(p, m, now, conn) {
+    const at = this.insideBuilding(conn);
+    if (!at || at.b.k !== 'house') return '집 안의 침대에서만 정할 수 있어요.';
+    if (!this.canEnter(p, at.pc, at.b, now)) return;
+    const it = furnitureOf(at.b)[m.n];
+    if (!it || it[0] !== 'bed') return '침대가 아니에요.';
+    p.home = { i: at.i, s: at.s, x: it[1], z: it[2], fl: it[4] || 0 };
+    this.mark('p:' + p.id);
+    conn.send({ t: 'home', home: p.home });
+    this.toast(p.id, '이 침대에서 게임을 시작해요.');
+  }
+  c_unhome(p, m, now, conn) {
+    if (!p.home) return;
+    p.home = null;
+    this.mark('p:' + p.id);
+    conn.send({ t: 'home', home: null });
+    this.toast(p.id, '리스폰 위치를 풀었어요.');
+  }
+  // 리스폰 침대가 아직 쓸 수 있는지
+  homeBed(p, now) {
+    const h = p.home;
+    if (!h) return null;
+    const pc = this.parcels.get(h.i), b = pc && pc.b[h.s];
+    if (!b || b.k !== 'house' || !this.canEnter(p, pc, b, now)) return null;
+    const bed = furnitureOf(b).find((it) => it[0] === 'bed' && (it[4] || 0) === h.fl && Math.hypot(it[1] - h.x, it[2] - h.z) < 0.3);
+    return bed ? h : null;
+  }
+  // 게임을 시작할 때 서는 곳: 침대 → 나라 궁전 앞 → 중앙 마을 시장
+  spawnFor(p, now) {
+    const home = this.homeBed(p, now);
+    if (home) {
+      const c = slotCenter(home.i, home.s);
+      return { x: c.x, y: c.y + WORLD.buildHalf + 0.7, home };
+    }
+    const n = p.nation && this.nations.get(p.nation);
+    const pc = n && this.parcels.get(n.capital);
+    const cs = pc ? pc.b.findIndex((b) => b && b.k === 'capital') : -1;
+    if (cs >= 0) {
+      const c = slotCenter(n.capital, cs);
+      for (let k = 0; k < 8; k++) {
+        const a = Math.random() * Math.PI * 2, r = WORLD.buildHalf + 1 + Math.random() * 1.2;
+        const q = { x: c.x + Math.cos(a) * r, y: c.y + Math.abs(Math.sin(a)) * r };
+        if (walkable(q.x, q.y)) return q;
+      }
+    }
+    return spawnPoint(Math.floor(Math.random() * 1000));
   }
 
   // 작업대에서 직접 작업: 국고 재료로 생산 한 주기를 바로 끝낸다
@@ -1270,7 +1408,7 @@ export class Game {
     const def = BUILDINGS[b.k];
     if (b.done > now) return '아직 짓는 중이에요.';
     if (b.lv >= def.maxLevel) return '최고 단계예요.';
-    const cost = b.k === 'capital' ? { stone: 150 * b.lv, plank: 60 * b.lv, iron: 20 * b.lv } : levelCost(b.k, b.lv);
+    const cost = levelCost(b.k, b.lv);
     const n = p.nation && this.nations.get(p.nation);
     const t = (def.time || 60) * 1000 * (b.lv + 1);
     if (b.own) {

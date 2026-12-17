@@ -6,6 +6,7 @@ export class Net {
     this.ws = null;
     this.retry = 0;
     this.hello = null;
+    this.fresh = true;   // 페이지를 새로 연 뒤 첫 입장이면 리스폰 규칙대로 선다
     this.hiddenTimer = null;
     this.paused = false;
     document.addEventListener('visibilitychange', () => {
@@ -27,12 +28,13 @@ export class Net {
     this.onState('connecting');
     const ws = new WebSocket(this.url());
     this.ws = ws;
-    ws.onopen = () => { this.retry = 0; ws.send(JSON.stringify(this.hello)); this.onState('open'); };
+    ws.onopen = () => { this.retry = 0; ws.send(JSON.stringify({ ...this.hello, fresh: this.fresh ? 1 : 0 })); this.onState('open'); };
     ws.onmessage = (e) => {
       try {
         const m = JSON.parse(e.data);
         if (m.t === 'auth') return this.onAuth && this.onAuth(m);
         if (m.t === 'session') this.onSession && this.onSession(m);
+        if (m.t === 'welcome') this.fresh = false;
         this.onMsg(m);
       } catch (err) { console.error(err); }
     };

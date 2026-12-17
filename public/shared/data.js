@@ -105,6 +105,12 @@ export const BUILDINGS = {
 };
 export const BUILD_KEYS = Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].buildable !== false);
 export const LEVEL_COST_MULT = 1.8;   // 업그레이드 비용 = 기본 × 이 값^(현재 레벨)
+// 업그레이드 비용 (서버·화면 공통). 궁전만 따로 정한 값.
+export function levelCost(kind, lv) {
+  if (kind === 'capital') return { stone: 150 * lv, plank: 60 * lv, iron: 20 * lv };
+  const m = Math.pow(LEVEL_COST_MULT, lv);
+  return Object.fromEntries(Object.entries(BUILDINGS[kind].cost).map(([k, v]) => [k, Math.ceil(v * m)]));
+}
 export const LEVEL_EFFECT_MULT = 0.6; // 레벨당 효과 +60%
 
 // 유닛: 보병 > 기병 > 포병 > 보병
@@ -205,16 +211,21 @@ export const RENT = {
 // ---------- 건물 내부 ----------
 // 실내 좌표: 방 중앙이 (0,0), x는 오른쪽, z는 문(앞쪽 벽, +z) 방향. 단위는 타일(≈1m).
 export const INTERIOR = {
-  height: 3.2,
+  height: 3.2,         // 한 층 높이
   doorW: 2.2,          // 문 폭 (문 앞 1.6칸은 가구를 놓을 수 없음)
   doorClear: 1.6,
-  maxItems: 28,        // 방 하나에 놓을 수 있는 가구 수
+  maxItems: 80,        // 건물 하나(모든 층 합계)에 놓을 수 있는 가구 수 — 한 행 약 3KB
   refund: 0.5,         // 가구를 치우면 값의 이 비율을 돌려받음
+  extW: 4,             // 방 넓히기 한 번에 가로 +4칸 (양쪽 2칸씩)
+  maxFloors: 3,
+  // 증축: 건물 레벨 1당 한 번 (Lv2 = 1번, Lv3 = 2번). 2층 올리기 또는 방 넓히기 중 고른다.
+  slotsFor: (lv) => Math.max(0, (lv || 1) - 1),
+  stairs: { w: 1.3, run: 3.6, front: 2.2 },   // 오른쪽 벽을 따라 놓이는 계단 (문 쪽에서 안쪽으로 오름)
   size: {
     house: [8, 8], warehouse: [12, 10], sawmill: [12, 10], smelter: [12, 10], workshop: [12, 10],
     barracks: [14, 10], tower: [7, 7], capital: [16, 12], shop: [10, 8], tavern: [12, 9],
   },
-  // 고정 설치물 (작업대·카운터 등). 가구는 이 자리에 못 놓음.
+  // 고정 설치물 (작업대·카운터 등, 1층에만). 가구는 이 자리에 못 놓음.
   fixed: {
     sawmill:  [{ k: 'sawbench', x: 0, z: -3.2, w: 3.6, d: 1.5 }],
     smelter:  [{ k: 'furnace', x: 0, z: -3.6, w: 2.8, d: 2.0 }],
@@ -223,26 +234,54 @@ export const INTERIOR = {
     tavern:   [{ k: 'bar', x: 0, z: -1.6, w: 7.4, d: 1.0 }],
     capital:  [{ k: 'throne', x: 0, z: -4.8, w: 2.4, d: 1.4 }],
   },
-  // 작업 위치(작업대 앞)와 점원 자리
+  // 고정 설치물 윗면 높이 (소품을 올려 둘 수 있음)
+  fixedTop: { sawbench: 0.85, counter: 1.0, bar: 1.05, anvil: 0.9 },
   workSpot: { sawmill: [0, -1.7], smelter: [0, -1.9], workshop: [-2.2, -2.2] },
   clerkSpot: { shop: [0, -2.4], tavern: [0, -3.2] },
+  // 벽·바닥 마감 (무료로 바꿀 수 있음)
+  wallColors: ['#e9dcc0', '#c9b08a', '#a7b7a0', '#b9c6d6', '#d8b4a0', '#8c7a66', '#f3efe6', '#7d8a96'],
+  floorKinds: ['참나무 마루', '어두운 마루', '돌바닥', '붉은 벽돌', '체크 타일', '흰 대리석'],
+  // 처음 들어가면 놓여 있는 기본 가구 (집만): 침대·식탁·의자
+  starter: { house: [['bed', -2.6, -2.6, 0, 0, 0], ['table', 1.2, -1.2, 0, 0, 0], ['chair', 1.2, -0.25, 2, 0, 0], ['clock', -3.5, 0.6, 1, 0, 0]] },
 };
+// 가구. w×d = 바닥 차지 크기. flat: 밟고 지나감, wall: 벽에 거는 것, small: 바닥·탁자 위 어디든(겹쳐도 됨),
+// struct: 칸막이 (방 구조 바꾸기), top: 윗면 높이(소품을 올릴 수 있음)
 export const FURNITURE = {
-  bed:      { name: '침대',   price: 60, w: 1.1, d: 2.1 },
-  table:    { name: '식탁',   price: 40, w: 1.7, d: 1.0 },
-  chair:    { name: '의자',   price: 15, w: 0.6, d: 0.6 },
-  stool:    { name: '술통 의자', price: 10, w: 0.5, d: 0.5 },
-  shelf:    { name: '책장',   price: 35, w: 1.4, d: 0.5 },
-  desk:     { name: '책상',   price: 45, w: 1.5, d: 0.8 },
-  sofa:     { name: '소파',   price: 80, w: 1.9, d: 0.9 },
-  chest:    { name: '궤짝',   price: 30, w: 0.9, d: 0.6 },
-  stove:    { name: '난로',   price: 70, w: 0.9, d: 0.9 },
-  lamp:     { name: '스탠드', price: 20, w: 0.4, d: 0.4 },
-  plant:    { name: '화분',   price: 12, w: 0.55, d: 0.55 },
-  rug:      { name: '양탄자', price: 25, w: 2.2, d: 1.5, flat: true },
-  painting: { name: '벽 그림', price: 25, w: 1.0, d: 0.12, wall: true },
+  bed:      { name: '침대',     price: 60, w: 1.1, d: 2.1, cat: 'live' },
+  table:    { name: '식탁',     price: 40, w: 1.7, d: 1.0, top: 0.78, cat: 'live' },
+  chair:    { name: '의자',     price: 15, w: 0.6, d: 0.6, cat: 'live' },
+  stool:    { name: '술통 의자', price: 10, w: 0.5, d: 0.5, cat: 'live' },
+  sofa:     { name: '소파',     price: 80, w: 1.9, d: 0.9, cat: 'live' },
+  desk:     { name: '책상',     price: 45, w: 1.5, d: 0.8, top: 0.78, cat: 'live' },
+  shelf:    { name: '책장',     price: 35, w: 1.4, d: 0.5, cat: 'live' },
+  wardrobe: { name: '옷장',     price: 55, w: 1.3, d: 0.6, cat: 'live' },
+  chest:    { name: '궤짝',     price: 30, w: 0.9, d: 0.6, top: 0.55, cat: 'live' },
+  bathtub:  { name: '욕조',     price: 90, w: 1.7, d: 0.8, cat: 'live' },
+  stove:    { name: '난로',     price: 70, w: 0.9, d: 0.9, top: 0.9, cat: 'live' },
+  fireplace:{ name: '벽난로',   price: 110, w: 1.8, d: 0.6, cat: 'live' },
+  piano:    { name: '피아노',   price: 150, w: 1.5, d: 0.6, top: 1.25, cat: 'live' },
+  clock:    { name: '괘종시계', price: 65, w: 0.6, d: 0.45, cat: 'deco' },
+  lamp:     { name: '스탠드',   price: 20, w: 0.4, d: 0.4, cat: 'deco' },
+  plant:    { name: '화분',     price: 12, w: 0.55, d: 0.55, cat: 'deco' },
+  rug:      { name: '양탄자',   price: 25, w: 2.2, d: 1.5, flat: true, cat: 'deco' },
+  candle:   { name: '촛대',     price: 8, w: 0.25, d: 0.25, small: true, cat: 'deco' },
+  vase:     { name: '꽃병',     price: 10, w: 0.3, d: 0.3, small: true, cat: 'deco' },
+  books:    { name: '책 더미',  price: 8, w: 0.4, d: 0.3, small: true, cat: 'deco' },
+  globe:    { name: '지구본',   price: 30, w: 0.4, d: 0.4, small: true, cat: 'deco' },
+  teaset:   { name: '찻잔 세트', price: 12, w: 0.45, d: 0.35, small: true, cat: 'deco' },
+  painting: { name: '벽 그림',  price: 25, w: 1.0, d: 0.12, wall: true, cat: 'wall' },
+  wallclock:{ name: '벽시계',   price: 20, w: 0.5, d: 0.12, wall: true, cat: 'wall' },
+  mirror:   { name: '거울',     price: 30, w: 0.7, d: 0.12, wall: true, cat: 'wall' },
+  sconce:   { name: '벽 등',    price: 15, w: 0.3, d: 0.12, wall: true, cat: 'wall' },
+  wallwin:  { name: '창문',     price: 35, w: 1.1, d: 0.12, wall: true, cat: 'wall' },
+  pwall:    { name: '칸막이 벽', price: 20, w: 2.0, d: 0.16, struct: true, cat: 'struct' },
+  pdoor:    { name: '문 달린 벽', price: 30, w: 2.0, d: 0.16, struct: true, gap: 1.0, cat: 'struct' },
+  parch:    { name: '아치 벽',  price: 30, w: 2.0, d: 0.16, struct: true, gap: 1.4, cat: 'struct' },
 };
 export const FURN_KEYS = Object.keys(FURNITURE);
+export const FURN_CATS = { live: '가구', deco: '소품', wall: '벽 장식', struct: '방 구조' };
+// 가구 색 (0 = 나라 색)
+export const FURN_COLORS = [null, '#a8392d', '#2f5d9e', '#3f8a4e', '#d6a93c', '#6c4199', '#ece6d8', '#3b3836'];
 
 // 생산 건물 안 작업대에서 직접 작업: 국고 재료로 한 번의 생산 주기를 바로 끝낸다.
 export const WORK = {

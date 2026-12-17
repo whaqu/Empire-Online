@@ -61,7 +61,8 @@ export function apply(m) {
     case 'nat': S.nations.set(m.n.id, m.n); for (const mem of m.n.mem) { const p = S.players.get(mem.id); if (p) p.n = m.n.id; } break;
     case 'natdel': S.nations.delete(m.id); break;
     case 'nx': S.nx = m; break;
-    case 'ifurn': { const v = S.parcels.get(m.i); if (v && v.b[m.s]) { v.b[m.s].f = m.f; S.parcelVer++; } break; }
+    case 'home': if (S.me) S.me.home = m.home; break;
+    case 'out': { const p = S.players.get(S.you); if (p && m.mv) { p.mv = m.mv; p.sx = undefined; } S.steerUntil = 0; break; }
     case 'pc': if (m.v) S.parcels.set(m.i, m.v); else S.parcels.delete(m.i); S.parcelVer++; break;
     case 'nd': S.nodes.set(m.id, { a: m.a, t: m.at }); S.nodeVer++; break;
     case 'mr': S.marches.set(m.m.id, m.m); break;
