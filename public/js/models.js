@@ -1,4 +1,5 @@
 // 절차적 모델링 (외부 에셋 없음).
+import { blockGeos } from './blocks.js';
 // 팀 색: (k,0,k) 꼴 색은 인스턴스의 팀 색 × k 로 바뀐다 (TEAM = 밝기 1).
 // part: 0 고정, 1/2 다리, 3/4 팔, 6 잎 흔들림, 7 깃발, 8 발광, 9 창문(밤에 불빛)
 export const TEAM = [1, 0, 1];
@@ -1196,6 +1197,7 @@ export function buildModels() {
   M.leaf = new B().box(0, -0.01, 0, 0.16, 0.025, 0.1, TEAM).done();
   M.post = (() => { const b = new B(); b.box(0, 0, 0, 0.16, 0.5, 0.16, STONE).box(0, 0.5, 0, 0.21, 0.09, 0.21, TEAM); return b.done(); })();
   for (const [k, fn] of Object.entries({ capital, house, warehouse, sawmill, smelter, workshop, barracks, shop, tavern, tower, wall })) for (let lv = 1; lv <= 3; lv++) M[`${k}${lv}`] = fn(lv);
+  Object.assign(M, blockGeos());
   M.site = site();
   M.fort = fort(); M.ruin = ruin(); M.town = town();
   M.smoke = new B().sphere(0, 0, 0, 0.28, [0.62, 0.62, 0.62], { sub: 1, jit: 0.15 }).done();

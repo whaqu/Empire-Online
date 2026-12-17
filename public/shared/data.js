@@ -115,6 +115,7 @@ export const BUILDINGS = {
   tavern:    { name: '주점',   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true, holdable: true },
   tower:     { name: '포탑',   cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18 },
   wall:      { name: '성벽',   cost: { stone: 120 }, time: 50, maxLevel: 3, hpBonus: 0.15 },
+  custom:    { name: '자유 건축', cost: {}, time: 0, maxLevel: 1, buildable: false },
 };
 export const BUILD_KEYS = Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].buildable !== false);
 export const LEVEL_COST_MULT = 1.8;   // 업그레이드 비용 = 기본 × 이 값^(현재 레벨)
@@ -219,6 +220,31 @@ export const RENT = {
   maxDays: 7,           // 한 번에 선불로 낼 수 있는 최대 기간
   maxRank: 1,           // 이 등급(시민)까지만 임대 가능. 기사 이상은 직접 땅을 사서 집을 지음
   bagBonus: 30,         // 입주 중 가방 칸 보너스 (집 단계 × 이 값)
+};
+
+// 자유 건축: 내 재료로 블록을 쌓아 원하는 모양을 만든다. 땅 크기(1칸·가로2칸·세로2칸·한 필지)를 고른다.
+// 블록 1개 = 0.5칸 정육면체. 지우면 재료를 그대로 돌려받는다. 문 블록은 지나갈 수 있다.
+export const FREEBUILD = {
+  cell: 0.5,
+  maxH: 16,                // 높이 16블록 = 8칸
+  maxBlocks: 500,          // 한 건물 최대 블록 (한 행 약 4KB)
+  walkH: 4,                // 이 높이(블록)보다 낮은 블록만 걸음을 막는다 (위는 지나다님)
+  sizes: { 1: { name: '1칸 (4×4)', cols: 1, rows: 1 }, h: { name: '가로 2칸 (8×4)', cols: 2, rows: 1 }, v: { name: '세로 2칸 (4×8)', cols: 1, rows: 2 }, all: { name: '한 필지 (8×8)', cols: 2, rows: 2 } },
+  shapes: ['정육면체', '경사', '반 블록', '기둥', '얇은 판'],
+  mats: [
+    { k: 'log',   name: '통나무', cost: { wood: 1 },  col: '#7a4f2e' },
+    { k: 'plank', name: '판자',   cost: { plank: 1 }, col: '#b8834f' },
+    { k: 'dark',  name: '흑목',   cost: { plank: 1 }, col: '#4a2f1c' },
+    { k: 'stone', name: '돌',     cost: { stone: 1 }, col: '#8d8881' },
+    { k: 'brick', name: '벽돌',   cost: { stone: 1, coal: 1 }, col: '#a24b36' },
+    { k: 'white', name: '회벽',   cost: { stone: 1 }, col: '#e9e1cd' },
+    { k: 'slate', name: '슬레이트', cost: { stone: 1 }, col: '#4d5560' },
+    { k: 'roof',  name: '기와(나라 색)', cost: { plank: 1 }, team: true },
+    { k: 'glass', name: '유리',   cost: { stone: 1, coal: 1 }, col: '#a9d3e6', glass: true },
+    { k: 'iron',  name: '철판',   cost: { iron: 1 },  col: '#5b5c62' },
+    { k: 'hedge', name: '생울타리', cost: { wood: 1 }, col: '#4f8a3c' },
+    { k: 'door',  name: '문(지나감)', cost: { plank: 2 }, col: '#6b4024', pass: true },
+  ],
 };
 
 // 같이 살기: 집주인이 동거인(무료)·세입자(월세)를 정한다. 월세는 주기마다 세입자 골드에서 집주인에게 자동으로.

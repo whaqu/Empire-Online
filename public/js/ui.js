@@ -1,6 +1,6 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
 import {
-  levelCost, WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
+  levelCost, FREEBUILD, WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
 import {
@@ -10,6 +10,7 @@ import { armySize } from '../shared/combat.js';
 import { S, now, myNation, nodeAmount } from './state.js';
 import { groundH } from './terrain.js';
 import { natMarketHtml, natLandHtml, natAction } from './natmarket-ui.js';
+import { fbSizesFor } from './fbedit.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -440,7 +441,11 @@ export class UI {
           else body += '<div class="desc">기사 이상은 직접 땅을 사서 집을 지어요.</div>';
         }
       }
-      if (!building && b.k !== 'wall') body += `<div class="row"><button class="btn primary" data-a="enter">🚪 들어가기</button></div>`;
+      if (b.k === 'custom') {
+        const head = b.cb ? b : v.b[b.ref];
+        const canEdit = head && (head.own ? head.own === S.you : isOurs && !v.h && (n.emp === S.you || rankOf(me.fame) >= NATION.buildRankMin));
+        body += `<div class="row">${canEdit ? '<button class="btn primary" data-a="fbedit">🧱 고쳐 짓기</button><button class="btn small danger" data-a="demolish">철거 (재료 돌려받기)</button>' : ''}</div>`;
+      } else if (!building && b.k !== 'wall') body += `<div class="row"><button class="btn primary" data-a="enter">🚪 들어가기</button></div>`;
       if (b.k === 'capital' && owner) body += `<div class="row"><button class="btn" data-a="open" data-p="nation">나라 보기</button></div>`;
       if ((b.k === 'capital' || b.k === 'warehouse') && isOurs) body += `<div class="row"><button class="btn primary" data-a="open" data-p="bag">${this.nearDepot() ? '국고에 기부하기' : '기부하려면 더 가까이 가세요'}</button></div>`;
     } else if (isMine || isOurs) {
@@ -485,6 +490,7 @@ export class UI {
     }[k] || '';
   }
   buildingDesc(b) {
+    if (b.k === 'custom') return b.cb ? `· 블록 ${b.cb.v.length}개` : '';
     const d = BUILDINGS[b.k];
     if (d.recipe) return `· ${this.kindDesc(b.k).replace(/\(.*\)/, `(${(d.recipe.cycle / lvMult(b.lv)).toFixed(1)}초)`)}`;
     if (b.k === 'capital') return '· 국고·기부 장소, 점령되면 나라가 넘어가요';
@@ -528,6 +534,7 @@ export class UI {
     if (!sel || sel.type !== 'parcel') return;
     if (a.startsWith('nat') && natAction(this, a, b.dataset, sel)) return;
     if (a === 'enter') { this.send({ t: 'enter', i: sel.i, s: sel.slot }); return; }
+    if (a === 'fbedit') { this.fb.open(sel.i, sel.slot); return; }
     if (a === 'rent') { this.send({ t: 'rent', i: sel.i, s: sel.slot, days: +b.dataset.days }); return; }
     if (a === 'unrent') { if (confirm('집에서 나갈까요? 남은 기간의 임대료는 돌려받지 않아요.')) this.send({ t: 'unrent' }); return; }
     if (a === 'buyland') {
@@ -596,6 +603,8 @@ export class UI {
         <button class="btn small primary" data-s="build" data-k="${k}">짓기</button></div>`;
     }
     if (!isOurs) h += '<div class="item desc">나라를 세우면 공장·병영 같은 나라 건물도 지을 수 있어요.</div>';
+    h += '</div><h4>🧱 자유 건축 <small>내 가방 재료로 원하는 모양을 블록으로</small></h4><div class="list">';
+    for (const o of fbSizesFor(v, sel.slot)) h += `<div class="item"><div class="grow"><div class="name">${FREEBUILD.sizes[o.sz].name}</div><small>${o.ok ? '바로 지을 수 있어요' : '그 칸들에 건물이 있어요'}</small></div><button class="btn small primary" data-s="fbnew" data-z="${o.sz}" data-s0="${o.s0}" ${o.ok ? '' : 'disabled'}>시작</button></div>`;
     return ['건물 짓기', h + '</div>'];
   }
 
@@ -933,6 +942,13 @@ export class UI {
     const me = S.me;
     if (s.startsWith('nat') && natAction(this, s, d, this.sel)) return;
     switch (s) {
+      case 'fbnew': {
+        const sel = this.sel;
+        this.fb.pending = { i: sel.i, s0: +d.s0 };
+        this.send({ t: 'fbnew', i: sel.i, s: +d.s0, size: d.z });
+        this.close();
+        break;
+      }
       case 'sell': this.send({ t: 'sell', res: d.k, n: +d.n }); break;
       case 'buy': this.send({ t: 'buy', res: d.k, n: +d.n }); break;
       case 'donate': this.send({ t: 'donate', res: { [d.k]: +d.n } }); break;

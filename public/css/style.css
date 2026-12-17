@@ -267,3 +267,20 @@ body.iedit #dock, body.iedit #quest, body.iedit #joy { display: none !important;
 .irs #rsname { flex: 1; min-width: 140px; }
 .irs input, .irs select { width: auto; flex: 1 1 110px; }
 .irs #rsrent { flex: 0 0 70px; }
+
+/* ---------- 자유 건축 편집기 ---------- */
+body.fbedit #labels, body.fbedit #mini, body.fbedit #ctxtab, body.fbedit #ctx, body.fbedit #dock, body.fbedit #quest, body.fbedit #joy, body.fbedit #hud { display: none !important; }
+#fbview { position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+#fbview button, #fbview .fbpanel, #fbview .fbtop { pointer-events: auto; }
+.fbtop { position: absolute; top: calc(10px + var(--safe-t)); left: 10px; right: 10px; display: flex; align-items: center; gap: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 6px 8px 6px 12px; }
+.fbtop small { color: var(--muted); } .fbtop .grow, .fbrow .grow { flex: 1; }
+.fbpanel { position: absolute; left: 50%; transform: translateX(-50%); bottom: 0; width: min(760px, 100vw); background: var(--bg2); border: 1px solid var(--line); border-radius: 16px 16px 0 0; padding: 10px 12px calc(10px + var(--safe-b)); max-height: 42vh; overflow: auto; }
+.fbrow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.fbrow .btn small { opacity: .6; font-size: 10px; }
+.fbmats { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.fbm { display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.06); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 5px 9px 5px 6px; font-size: 12px; }
+.fbm i { width: 20px; height: 20px; border-radius: 5px; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
+.fbm span { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.fbm small { color: var(--muted); font-size: 10px; }
+.fbm.on { border-color: var(--accent); background: rgba(224,165,38,.2); }
+.lack { color: var(--bad); }

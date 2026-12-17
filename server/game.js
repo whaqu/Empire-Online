@@ -7,6 +7,7 @@
 import { checkLayout, furnitureOf, roomDims } from '../public/shared/interior.js';
 import { natMarket } from './natmarket.js';
 import { residents } from './residents.js';
+import { freeBuild } from './freebuild.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, INTERIOR, FURNITURE, WORK, SERVICE,
@@ -130,7 +131,7 @@ export class Game {
     if (++rl.n > USAGE.msgPerSecMax) return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
-    if (!m || typeof m.t !== 'string' || (typeof raw === 'string' && raw.length > (m.t === 'furnish' ? 6000 : 2000))) return;
+    if (!m || typeof m.t !== 'string' || (typeof raw === 'string' && raw.length > (m.t === 'furnish' || m.t === 'fbsave' ? 6000 : 2000))) return;
     this.processDue(now);
     if (m.t === 'hello') this.hello(conn, m, now);
     else if (m.t === 'login') this.login(conn, m, now);
@@ -1467,6 +1468,7 @@ export class Game {
     const n = p.nation && this.nations.get(p.nation);
     const ok = b.own ? b.own === p.id : (n && pc.o === 'n:' + n.id && n.emperor === p.id);
     if (!ok) return '철거 권한이 없어요.';
+    if (b.k === 'custom') return this.fbDemolish(p, m.i, m.s);
     pc.b[m.s] = null;
     this.mark('pc:' + m.i);
     this.sendParcel(m.i);
@@ -1810,4 +1812,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, natMarket, residents);
+Object.assign(Game.prototype, natMarket, residents, freeBuild);

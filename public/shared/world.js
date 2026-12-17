@@ -1,6 +1,7 @@
 // 결정적 월드 생성: 서버와 클라이언트가 같은 시드로 같은 지형을 만든다.
 // 지도는 네트워크로 보내지 않는다. 청크 단위로 필요할 때만 계산한다.
-import { WORLD, NODES, NPC, LAND } from './data.js';
+import { WORLD, NODES, NPC, LAND, FREEBUILD } from './data.js';
+import { occupancy, regionOrigin } from './freebuild.js';
 
 export const T = { WATER: 0, SAND: 1, GRASS: 2, FOREST: 3, MOUNT: 4, TOWN: 5, ROCKY: 6 };
 export const NODE_KINDS = ['tree', 'rock', 'coal', 'ore'];
@@ -122,7 +123,15 @@ export function buildingAt(x, y) {
   if (!v) return false;
   const o = parcelOrigin(i);
   const slot = Math.min(1, Math.floor((x - o.x) / (P / 2))) + 2 * Math.min(1, Math.floor((y - o.y) / (P / 2)));
-  if (!v.b[slot]) return false;
+  const b = v.b[slot];
+  if (!b) return false;
+  if (b.k === 'custom') {
+    // 자유 건축: 낮은 곳에 블록이 있는 칸만 막힌다 (문·빈 곳은 지나감)
+    const s0 = b.cb ? slot : b.ref, head = v.b[s0];
+    if (!head || !head.cb) return false;
+    const org = regionOrigin(o, head.cb.sz, s0), c = FREEBUILD.cell;
+    return occupancy(head.cb).has(Math.floor((x - org.x) / c) * 32 + Math.floor((y - org.y) / c));
+  }
   const c = slotCenter(i, slot), h = WORLD.buildHalf;
   return Math.abs(x - c.x) <= h && Math.abs(y - c.y) <= h;
 }

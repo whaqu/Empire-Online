@@ -1,5 +1,7 @@
 // 장면 구성: 서버 상태 → 인스턴스 목록 → 그림자 패스 + 본 패스
-import { NODES } from '../shared/data.js';
+import { NODES, FREEBUILD } from '../shared/data.js';
+import { unpackBlock, regionOrigin, regionDims } from '../shared/freebuild.js';
+import { BLOCK_KEYS } from './blocks.js';
 import { chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
 import { buildModels, hex } from './models.js';
 import { chunkGeometry, waterGeometry, chunksAround, groundH, decorations } from './terrain.js';
@@ -53,10 +55,26 @@ const square = (x, z, size, col, inset = 0) => {
   return [[a, b, e, b, col], [e, b, e, f, col], [e, f, a, f, col], [a, f, a, b, col]];
 };
 
+// 자유 건축 블록을 인스턴스로 (재료 색, 기와는 나라 색)
+export function addBlocks(r, m, i, s0, cb, team, baseY) {
+  const org = regionOrigin(parcelOrigin(i), cb.sz, s0), c = FREEBUILD.cell, dims = regionDims(cb.sz);
+  const y0 = baseY !== undefined ? baseY : groundH(org.x + dims.W * c / 2, org.y + dims.D * c / 2) - 0.02;
+  for (const v of cb.v) {
+    const b = unpackBlock(v), mt = FREEBUILD.mats[b.mat];
+    const col = mt.team ? team : matColor(b.mat);
+    r.add(m[(mt.glass ? 'blkg' : 'blk') + b.shape], org.x + (b.x + 0.5) * c, y0 + b.y * c, org.y + (b.z + 0.5) * c, b.rot * Math.PI / 2, col[0], col[1], col[2], c);
+  }
+  return y0;
+}
+const matCols = [];
+export const ROOF = hex('#9a4b35');   // 개인 땅 자유 건축의 기와 색
+export function matColor(k) { return matCols[k] || (matCols[k] = hex(FREEBUILD.mats[k].col || '#888888')); }
+
 export class Scene {
   constructor(r) {
     this.r = r;
     const M = buildModels();
+    this.blockGeo = Object.fromEntries(BLOCK_KEYS.map((k) => [k, M[k]]));
     this.m = {};
     for (const [k, geo] of Object.entries(M)) this.m[k] = r.mesh(geo, 16);
     // 흔들리는(캐는 중) 노드용 별도 메시
@@ -85,7 +103,7 @@ export class Scene {
     this.marker = null;
     r.begin(this.m.town); r.add(this.m.town, CENTER.x, 0.0, CENTER.y, 0, 1, 1, 1, 1); r.upload(this.m.town);
     this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|tower|wall)\d$/.test(k));
-    this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'flag', 'bush', 'bush2', 'post'];
+    this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, ...BLOCK_KEYS, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'flag', 'bush', 'bush2', 'post'];
   }
 
   colorOf(nid) { const n = S.nations.get(nid); return n ? hex(n.color) : GRAY; }
@@ -190,6 +208,7 @@ export class Scene {
     const vp = this.view;
     const r = this.r, m = this.m;
     for (const k of this.buildingKeys) r.begin(m[k]);
+    for (const k of BLOCK_KEYS) r.begin(m[k]);
     for (const k of ['post', 'site', 'fort', 'ruin']) r.begin(m[k]);
     const borders = [];
     this.emitters = [];
@@ -205,6 +224,7 @@ export class Scene {
         const c = slotCenter(i, s);
         const y = groundH(c.x, c.y) - 0.02;
         if (b.done > tn) { r.add(m.site, c.x, y, c.y, 0, col[0], col[1], col[2], 1); return; }
+        if (b.k === 'custom') { if (b.cb) addBlocks(r, m, i, s, b.cb, v.o.startsWith('n:') ? col : ROOF); return; }
         const key = b.k + Math.min(3, b.lv);
         if (m[key]) r.add(m[key], c.x, y, c.y, 0, col[0], col[1], col[2], 1);
         if (b.k === 'smelter') this.emitters.push([c.x - 1.1, y + 3.1 + b.lv * 0.35, c.y - 0.7, 1.2, 0.5]);
@@ -221,6 +241,7 @@ export class Scene {
       else { r.add(m.fort, c.x, y, c.y, 0.3, 1, 1, 1, 1); this.emitters.push([c.x - 0.2, y + 0.7, c.y - 0.2, 0.4, 0.5]); }
     }
     for (const k of this.buildingKeys) r.upload(m[k]);
+    for (const k of BLOCK_KEYS) r.upload(m[k]);
     for (const k of ['post', 'site', 'fort', 'ruin']) r.upload(m[k]);
     if (this.borderMesh) { r.free(this.borderMesh); this.borderMesh = null; }
     if (borders.length) { this.borderMesh = r.mesh(stripGeo(borders, 0.14, 0.05), 1); r.single(this.borderMesh); }
@@ -380,6 +401,7 @@ export class Scene {
     }
     r.draw(m.town);
     for (const k of this.buildingKeys) r.draw(m[k]);
+    for (const k of BLOCK_KEYS) r.draw(m[k]);
     for (const k of [...ROCKS, 'stump', 'post', 'site', 'fort', 'ruin', 'person', 'personTool', 'soldier', 'pebbles', 'mushroom', 'chip', 'arrow']) r.draw(m[k]);
     for (const k in this.dm) r.draw(this.dm[k], 0, 1, k.startsWith('pine') || k.startsWith('oak') || k === 'birch' ? false : true);
     if (this.borderMesh) r.draw(this.borderMesh, 0, 1, false);
