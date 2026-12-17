@@ -477,3 +477,47 @@ test('개인 거래: 거리·보유량 확인 후 한 번에 교환, 가방 공�
   assert.ok(b.conn.errs().some((m) => m.includes('만료')));
   assert.equal(a.p.gold, 150, '만료되면 골드 이동 없음');
 });
+
+test('국가 집 임대: 국고로 지은 집만, 평민·시민만, 선불·연장·한 채·가방 보너스', async () => {
+  const { RENT } = await import('../public/shared/data.js');
+  const { clock, game, join, teleport } = setup();
+  const e = join('황제임'), t = join('세입자'), t2 = join('세입둘'), k = join('기사님');
+  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  game.nations.set('nR', { id: 'nR', name: '임대국', emperor: e.p.id, members: [e.p.id, t.p.id, t2.p.id, k.p.id], wars: {}, peace: {}, color: '#fff', gold: 0, stock: { wood: 500, stone: 500 }, capital: pi, garrison: {}, train: [], open: true, req: {} });
+  for (const q of [e, t, t2, k]) q.p.nation = 'nR';
+  k.p.fame = 150; // 기사
+  game.parcels.set(pi, { o: 'n:nR', b: [{ k: 'house', lv: 1, done: 0 }, { k: 'house', lv: 1, done: 0, own: e.p.id }, null, null] });
+  for (const q of [e, t, t2, k]) { teleport(q, W.CENTER.x, W.CENTER.y); q.p.gold = 1000; }
+  k.send({ t: 'rent', i: pi, s: 0, days: 1 });
+  assert.ok(k.conn.errs().some((m) => m.includes('기사 이상')));
+  t.send({ t: 'rent', i: pi, s: 1, days: 1 });
+  assert.ok(t.conn.errs().some((m) => m.includes('임대할 수 있는')), '개인 집은 임대 불가');
+  const cap0 = game.capOf(t.p, clock.now);
+  t.send({ t: 'rent', i: pi, s: 0, days: 2 });
+  assert.equal(t.p.gold, 1000 - RENT.pricePerDay * 2);
+  assert.equal(game.nations.get('nR').gold, RENT.pricePerDay * 2);
+  assert.equal(game.capOf(t.p, clock.now), cap0 + RENT.bagBonus);
+  assert.equal(t.conn.last('me').cap, cap0 + RENT.bagBonus);
+  t2.send({ t: 'rent', i: pi, s: 0, days: 1 });
+  assert.ok(t2.conn.errs().some((m) => m.includes('이미 다른 사람')));
+  t.send({ t: 'rent', i: pi, s: 0, days: 6 });
+  assert.ok(t.conn.errs().some((m) => m.includes('최대 7일')), '선불 한도');
+  t.send({ t: 'rent', i: pi, s: 0, days: 3 });   // 연장
+  assert.ok(game.parcels.get(pi).b[0].t.until - clock.now > 4.9 * RENT.dayMs);
+  // 기간이 끝나면 가방 보너스 사라지고 다른 사람이 빌릴 수 있음
+  clock.advance(8 * RENT.dayMs);
+  assert.equal(game.capOf(t.p, clock.now), cap0);
+  t2.send({ t: 'rent', i: pi, s: 0, days: 1 });
+  assert.equal(game.parcels.get(pi).b[0].t.p, t2.p.id);
+  // 퇴거
+  t2.send({ t: 'unrent' });
+  assert.ok(!game.parcels.get(pi).b[0].t);
+  // 나라 땅의 집은 국고로 짓는다
+  game.parcels.set(pi + 1, { o: 'n:nR', b: [null, null, null, null] });
+  teleport(e, W.parcelCenter(pi + 1).x, W.parcelCenter(pi + 1).y);
+  const wood = game.nations.get('nR').stock.wood;
+  e.send({ t: 'build', i: pi + 1, s: 0, k: 'house' });
+  const hb = game.parcels.get(pi + 1).b[0];
+  assert.ok(hb && !hb.own, '나라 집은 own 없음');
+  assert.ok(game.nations.get('nR').stock.wood < wood, '국고에서 차감');
+});

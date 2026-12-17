@@ -6,7 +6,7 @@
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
-  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor,
+  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT,
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
@@ -50,6 +50,7 @@ export class Game {
     this.online = new Map();    // pid -> conn
     this.dirty = new Set();
     this.auctions = new Set();  // 경매 중인 필지 번호
+    this.leases = new Map();    // 입주자 pid -> { i, s } (집 임대)
     this.trades = new Map();    // 개인 거래 제안 (메모리만, 5분 뒤 만료)
     this.tradeSeq = 1;
     for (const [key, v] of rows) this.loadRow(key, v);
@@ -67,7 +68,7 @@ export class Game {
       this.names.set(nameKey(v.name), id);
     }
     else if (kind === 'n') this.nations.set(id, v);
-    else if (kind === 'pc') { this.parcels.set(Number(id), v); if (v.au) this.auctions.add(Number(id)); }
+    else if (kind === 'pc') { this.parcels.set(Number(id), v); if (v.au) this.auctions.add(Number(id)); v.b.forEach((b, sl) => { if (b && b.t) this.leases.set(b.t.p, { i: Number(id), s: sl }); }); }
     else if (kind === 'nd') this.nodes.set(Number(id), v);
     else if (kind === 'm') this.marches.set(id, v);
     else if (kind === 'f') this.forts.set(id, v);
@@ -220,6 +221,7 @@ export class Game {
 
   // 계정 정보 지우기: 나라 탈퇴 → 내 땅 삭제 → 토큰·이름·계정 삭제
   removePlayer(p, now) {
+    this.endLease(p.id);
     if (p.nation) this.c_leave(p, {}, now);
     for (const [i, v] of this.parcels) {
       if (v.o !== 'p:' + p.id) continue;
@@ -294,7 +296,7 @@ export class Game {
     return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null };
   }
   me(p) {
-    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, q: p.q || 0, qn: p.qn || 0 };
+    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0 };
   }
 
   // ---------- 성장: 경험치·레벨·퀘스트 ----------
@@ -466,7 +468,7 @@ export class Game {
     const pos = posAt(conn.att.mv, now);
     if (Math.hypot(pos.x - nd.x, pos.y - nd.y) > PLAYER.gatherRange + 0.3 + PLAYER.rangeSlack) return '더 가까이 가야 해요.';
     this.settleGather(p, conn, now);
-    if (bagCount(p.bag) >= bagCapFor(p.bagLv)) return '가방이 가득 찼어요.';
+    if (bagCount(p.bag) >= this.capOf(p, now)) return '가방이 가득 찼어요.';
     if (this.nodeState(id, now).a < 1) return '다 캐서 다시 자라는 중이에요.';
     conn.att.mv = { fx: pos.x, fy: pos.y, tx: pos.x, ty: pos.y, t0: now, sp: PLAYER.speed };
     const ev = [];
@@ -497,7 +499,7 @@ export class Game {
     conn.saveAtt();
     const { a, nd, def } = this.nodeState(g.node, now);
     const secs = (now - g.t0) / 1000;
-    const space = bagCapFor(p.bagLv) - bagCount(p.bag);
+    const space = this.capOf(p, now) - bagCount(p.bag);
     const got = Math.max(0, Math.min(Math.floor(secs * def.rate), Math.floor(a), space));
     // 깜짝 보상: 실제로 캐고 있던 시간 안에 터진 것만
     const activeMs = Math.min(now - g.t0, (Math.min(Math.floor(a), space) / def.rate) * 1000 + 500);
@@ -543,13 +545,71 @@ export class Game {
     if (!this.atMarket(p, now)) return '중앙 마을 시장에서만 살 수 있어요.';
     const res = m.res;
     if (!RES[res]) return;
-    const room = bagCapFor(p.bagLv) - bagCount(p.bag);
+    const room = this.capOf(p, now) - bagCount(p.bag);
     const n = clampInt(m.n, 1, Math.min(room, Math.floor(p.gold / RES[res].buy)));
     if (n < 1 || room < 1 || p.gold < RES[res].buy) return '돈이나 가방 공간이 부족해요.';
     p.gold -= n * RES[res].buy;
     p.bag[res] = (p.bag[res] || 0) + n;
     this.mark('p:' + p.id);
     this.sendTo(p.id, this.me(p));
+  }
+
+  // ---------- 집 임대 ----------
+  // 지금 유효한 내 임대 집 (없으면 null)
+  leaseOf(pid, now) {
+    const l = this.leases.get(pid);
+    if (!l) return null;
+    const pc = this.parcels.get(l.i), b = pc && pc.b[l.s];
+    const p = this.players.get(pid);
+    if (b && b.t && b.t.p === pid && b.t.until > now && p && p.nation && pc.o === 'n:' + p.nation) return b;
+    this.leases.delete(pid);
+    return null;
+  }
+  capOf(p, now) {
+    const b = this.leaseOf(p.id, now);
+    return bagCapFor(p.bagLv) + (b ? RENT.bagBonus * b.lv : 0);
+  }
+
+  c_rent(p, m, now) {
+    const pc = this.parcels.get(m.i), b = pc && pc.b[m.s];
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || !b || b.k !== 'house' || b.own || pc.o !== 'n:' + n.id) return '임대할 수 있는 나라 집이 아니에요.';
+    if (pc.au) return '경매 중인 땅의 집은 빌릴 수 없어요.';
+    if (b.done > now) return '아직 짓는 중이에요.';
+    if (n.emperor !== p.id && rankOf(p.fame) > RENT.maxRank) return '기사 이상은 직접 땅을 사서 집을 지어야 해요.';
+    const mine = b.t && b.t.p === p.id && b.t.until > now;
+    if (b.t && b.t.until > now && !mine) return '이미 다른 사람이 살고 있어요.';
+    const other = this.leaseOf(p.id, now);
+    if (other && other !== b) return '이미 빌린 집이 있어요. 한 사람이 한 채만 빌릴 수 있어요.';
+    const days = clampInt(m.days, 1, RENT.maxDays);
+    const base = mine ? b.t.until : now;
+    if ((base + days * RENT.dayMs) - now > RENT.maxDays * RENT.dayMs) return `한 번에 최대 ${RENT.maxDays}일까지만 낼 수 있어요.`;
+    const price = RENT.pricePerDay * b.lv * days;
+    if (p.gold < price) return `골드가 부족해요 (${price}골드).`;
+    p.gold -= price;
+    n.gold += price;
+    b.t = { p: p.id, pn: p.name, until: base + days * RENT.dayMs };
+    this.leases.set(p.id, { i: m.i, s: m.s });
+    this.mark('p:' + p.id); this.mark('n:' + n.id); this.mark('pc:' + m.i);
+    this.sendParcel(m.i);
+    this.sendNation(n, now);
+    this.sendTo(p.id, this.me(p));
+    this.toast(p.id, `집을 ${days}일 빌렸어요 (${price}골드). 가방이 ${RENT.bagBonus * b.lv}칸 늘어나요.`);
+  }
+
+  endLease(pid) {
+    const l = this.leases.get(pid);
+    if (!l) return;
+    const pc = this.parcels.get(l.i), b = pc && pc.b[l.s];
+    if (b && b.t && b.t.p === pid) { delete b.t; this.mark('pc:' + l.i); this.sendParcel(l.i); }
+    this.leases.delete(pid);
+  }
+
+  c_unrent(p, m, now) {
+    if (!this.leaseOf(p.id, now)) return;
+    this.endLease(p.id);
+    this.sendTo(p.id, this.me(p));
+    this.toast(p.id, '집에서 나왔어요. 남은 기간의 임대료는 돌려받지 않아요.');
   }
 
   // ---------- 가방 넓히기 ----------
@@ -615,8 +675,8 @@ export class Game {
     if (!this.hasBundle(a, t.give)) return fail('상대가 줄 물건이나 골드가 부족해졌어요.');
     if (!this.hasBundle(p, t.want)) return '내가 줄 물건이나 골드가 부족해요.';
     const cg = this.bundleCount(t.give), cw = this.bundleCount(t.want);
-    if (bagCount(a.bag) - cg + cw > bagCapFor(a.bagLv)) return fail('상대의 가방이 가득 차서 교환할 수 없어요.');
-    if (bagCount(p.bag) - cw + cg > bagCapFor(p.bagLv)) return '내 가방 공간이 부족해요.';
+    if (bagCount(a.bag) - cg + cw > this.capOf(a, now)) return fail('상대의 가방이 가득 차서 교환할 수 없어요.');
+    if (bagCount(p.bag) - cw + cg > this.capOf(p, now)) return '내 가방 공간이 부족해요.';
     const move = (from, to, b) => {
       from.gold -= b.gold; to.gold += b.gold;
       for (const [k, v] of Object.entries(b.res)) {
@@ -922,6 +982,7 @@ export class Game {
   c_leave(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
     if (!n) return;
+    this.endLease(p.id);
     n.members = n.members.filter((id) => id !== p.id);
     p.nation = null; p.fame = 0;
     this.mark('p:' + p.id); this.mark('n:' + n.id);
@@ -1009,7 +1070,7 @@ export class Game {
     if (pc.au) return '경매 중인 땅에는 지을 수 없어요.';
     if (pc.b[slot]) return '이미 건물이 있어요.';
     if (!this.near(p, slotCenter(i, slot), PLAYER.interactRange + 2, now)) return '지을 곳 가까이 가야 해요.';
-    if (def.personal) {
+    if (def.personal && pc.o === 'p:' + p.id) {
       for (const [k, v] of Object.entries(def.cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
       for (const [k, v] of Object.entries(def.cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
       pc.b[slot] = { k: kind, lv: 1, done: now + def.time * 1000, own: p.id };
@@ -1042,7 +1103,7 @@ export class Game {
     const cost = b.k === 'capital' ? { stone: 150 * b.lv, plank: 60 * b.lv, iron: 20 * b.lv } : levelCost(b.k, b.lv);
     const n = p.nation && this.nations.get(p.nation);
     const t = (def.time || 60) * 1000 * (b.lv + 1);
-    if (def.personal) {
+    if (b.own) {
       if (b.own !== p.id) return '내 집만 고칠 수 있어요.';
       for (const [k, v] of Object.entries(cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
       for (const [k, v] of Object.entries(cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }

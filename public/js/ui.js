@@ -1,6 +1,6 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
 import {
-  WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
+  WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
 import {
@@ -53,7 +53,7 @@ export class UI {
     scene.onFall = (nd) => { const me = this.myPos(); if (Math.hypot(me.x - nd.x, me.y - nd.y) < 12) { sfx.fall(); const sc = this.screenOf(nd.x, 2, nd.y); floatAt(sc.x, sc.y, '쿵!', 'big'); } };
   }
 
-  bagCap() { return bagCapFor(S.me ? S.me.bl : 0); }
+  bagCap() { return S.me ? (S.me.cap || bagCapFor(S.me.bl)) : PLAYER.bagCap; }
 
   // 카운트다운: 글자만 바꿔서 창을 다시 그리지 않는다 (버튼 누르는 중에 사라지는 것 방지)
   tickCd() {
@@ -400,10 +400,23 @@ export class UI {
       body += `<div class="desc"><b>${def.name}</b> Lv ${b.lv} ${building ? `· 짓는 중 ${fmtSec((b.done - now()) / 1000)}` : ''} ${this.buildingDesc(b)}</div>`;
       if ((isOurs || (isMine && def.personal)) && !building && b.lv < def.maxLevel) {
         const cost = levelCost(b.k, b.lv);
-        const src = def.personal ? me.bag : (S.nx ? S.nx.stock : {});
-        body += `<div class="cost">업그레이드(${def.personal ? '내 가방' : '국고'}): ${this.costHtml(cost, src)}</div>
+        const src = b.own ? me.bag : (S.nx ? S.nx.stock : {});
+        body += `<div class="cost">업그레이드(${b.own ? '내 가방' : '국고'}): ${this.costHtml(cost, src)}</div>
           <div class="row"><button class="btn primary" data-a="upgrade">업그레이드</button>
           ${b.k !== 'capital' && (b.own === S.you || (n && n.emp === S.you)) ? '<button class="btn small danger" data-a="demolish">철거</button>' : ''}</div>`;
+      }
+      if (b.k === 'house' && !b.own && isOurs && !building) {
+        const t = b.t && b.t.until > now() ? b.t : null;
+        const price = RENT.pricePerDay * b.lv;
+        const canRent = n.emp === S.you || rankOf(me.fame) <= RENT.maxRank;
+        if (t) {
+          body += `<div class="desc">🏠 입주자 <b>${esc(t.pn)}</b> · 남은 <span class="cd" data-end="${t.until}"></span></div>`;
+          if (t.p === S.you) body += `<div class="row"><button class="btn small primary" data-a="rent" data-days="1">+1일 연장 (${price}골드)</button><button class="btn small danger" data-a="unrent">퇴거</button></div>`;
+        } else {
+          body += `<div class="desc">🏠 임대 가능 · 하루 ${price}골드 · 입주하면 가방 +${RENT.bagBonus * b.lv}칸</div>`;
+          if (canRent) body += `<div class="row">${[1, 3, 7].map((d) => `<button class="btn small primary" data-a="rent" data-days="${d}">${d}일 (${price * d}골드)</button>`).join('')}</div>`;
+          else body += '<div class="desc">기사 이상은 직접 땅을 사서 집을 지어요.</div>';
+        }
       }
       if (b.k === 'capital' && owner) body += `<div class="row"><button class="btn" data-a="open" data-p="nation">나라 보기</button></div>`;
       if ((b.k === 'capital' || b.k === 'warehouse') && isOurs) body += `<div class="row"><button class="btn primary" data-a="open" data-p="bag">${this.nearDepot() ? '국고에 기부하기' : '기부하려면 더 가까이 가세요'}</button></div>`;
@@ -488,6 +501,8 @@ export class UI {
     if (a === 'attackform') { this.open('army', null, { fort: b.dataset.fort }); return; }
     if (a === 'join') { this.send({ t: 'join', n: b.dataset.n }); return; }
     if (!sel || sel.type !== 'parcel') return;
+    if (a === 'rent') { this.send({ t: 'rent', i: sel.i, s: sel.slot, days: +b.dataset.days }); return; }
+    if (a === 'unrent') { if (confirm('집에서 나갈까요? 남은 기간의 임대료는 돌려받지 않아요.')) this.send({ t: 'unrent' }); return; }
     if (a === 'buyland') {
       const c = parcelCenter(sel.i);
       this.walkThen(c.x, c.y, WORLD.parcel - 1, () => this.send({ t: 'land', i: sel.i }));
@@ -546,8 +561,9 @@ export class UI {
     let h = '<div class="list">';
     for (const k of isOurs ? BUILD_KEYS : ['house']) {
       const def = BUILDINGS[k];
-      const src = def.personal ? me.bag : (S.nx ? S.nx.stock : {});
-      h += `<div class="item"><div class="grow"><div class="name">${def.name} <small>${def.personal ? '내 가방' : '국고'} · ${def.time}초</small></div>
+      const mineB = def.personal && !isOurs;   // 나라 땅의 집은 국고로 짓고 임대한다
+      const src = mineB ? me.bag : (S.nx ? S.nx.stock : {});
+      h += `<div class="item"><div class="grow"><div class="name">${def.name} <small>${mineB ? '내 가방' : '국고'} · ${def.time}초</small></div>
         <div class="cost">${this.costHtml(def.cost, src)}</div><small>${this.kindDesc(k)}</small></div>
         <button class="btn small primary" data-s="build" data-k="${k}">짓기</button></div>`;
     }

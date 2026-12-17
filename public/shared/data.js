@@ -190,3 +190,12 @@ export const BAG_TIERS = [
   { add: 80, cost: 10000 },
 ];
 export const bagCapFor = (lv) => PLAYER.bagCap + BAG_TIERS.slice(0, Math.max(0, lv | 0)).reduce((s, t) => s + t.add, 0);
+
+// 국가 집 임대: 나라 땅의 집은 국고로 짓고, 기사 미만 등급(평민·시민)이 선불로 빌려 산다.
+export const RENT = {
+  pricePerDay: 30,      // 집 1단계 하루 임대료 (단계가 높으면 × 단계)
+  dayMs: 24 * 3600 * 1000,
+  maxDays: 7,           // 한 번에 선불로 낼 수 있는 최대 기간
+  maxRank: 1,           // 이 등급(시민)까지만 임대 가능. 기사 이상은 직접 땅을 사서 집을 지음
+  bagBonus: 30,         // 입주 중 가방 칸 보너스 (집 단계 × 이 값)
+};
