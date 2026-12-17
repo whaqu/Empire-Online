@@ -113,8 +113,9 @@ export class Interior {
     this.anim = this.world && fromCam ? { dir: 'in', t0: performance.now(), dur: 750, from: fromCam } : null;
     if (m.spawn) {
       const sp = m.spawn;
-      const side = sp.x > 0 ? -1 : 1;
-      this.pl.x = clamp(sp.x + side * 1.0, -R.W / 2 + 0.5, R.W / 2 - 0.5); this.pl.z = sp.z; this.pl.fl = sp.fl || 0;
+      this.pl.fl = sp.fl || 0;
+      const at = this.freeSpot(sp.x, sp.z, this.pl.fl);   // 침대 옆 빈자리 (가구·벽·계단에 끼지 않게)
+      this.pl.x = at.x; this.pl.z = at.z;
       this.pl.yaw = Math.atan2(-this.pl.x, this.pl.z);   // 방 가운데를 바라보며 일어난다
       this.wake = performance.now();
     }
@@ -410,9 +411,19 @@ export class Interior {
       if (p.z <= down.zt + 0.02 && Math.abs(x - down.x) <= down.w / 2 - 0.15 && inRect(rectOf(down), x, z)) { p.on = down; p.x = x; p.z = z; return true; }
       return false;
     }
-    if (!this.freeAt(x, z, p.fl)) return false;
+    if (!this.freeAt(x, z, p.fl) && this.freeAt(p.x, p.z, p.fl)) return false;   // 이미 끼어 있으면 빠져나갈 수 있게
     p.x = x; p.z = z;
     return true;
+  }
+  // (x,z) 가까이에서 서 있을 수 있는 빈자리
+  freeSpot(x, z, fl) {
+    const R = this.R, k = this.st.k, xs = this.st.x;
+    const ok = (px, pz) => Math.abs(px) <= R.W / 2 - RAD - 0.02 && Math.abs(pz) <= R.D / 2 - RAD - 0.02 && this.freeAt(px, pz, fl)
+      && ![stairsOf(k, xs, fl), stairsOf(k, xs, fl - 1)].some((s) => s && inRect({ x: s.x, z: s.z, w: s.w, d: s.d }, px, pz, RAD));
+    for (let r = 0.9; r < Math.max(R.W, R.D); r += 0.25) {
+      for (let a = 0; a < 16; a++) { const px = x + Math.cos(a / 16 * Math.PI * 2) * r, pz = z + Math.sin(a / 16 * Math.PI * 2) * r; if (ok(px, pz)) return { x: px, z: pz }; }
+    }
+    return { x: 0, z: R.D / 2 - 0.6 };
   }
   freeAt(x, z, fl) {
     for (const q of (this.blocks && this.blocks[fl]) || []) if (inRect(q, x, z, RAD)) return false;
