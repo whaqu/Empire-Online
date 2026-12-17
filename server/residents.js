@@ -133,8 +133,9 @@ export const residents = {
     const ip = {
       x: Math.max(-R.W / 2, Math.min(R.W / 2, +m.x.toFixed(2))),
       z: Math.max(-R.D / 2, Math.min(R.D / 2 + 0.5, +m.z.toFixed(2))),
-      y: Math.max(0, Math.min(R.floors * INTERIOR.height, +(+m.y || 0).toFixed(2))),
+      y: Math.max(-1, Math.min(R.floors * INTERIOR.height, +(+m.y || 0).toFixed(2))),
       yw: +m.yw.toFixed(2),
+      sit: m.sit ? 1 : 0,
     };
     conn.att.ip = ip;
     for (const w of this.whoInside(at.i, at.s)) if (w.id !== p.id) this.sendTo(w.id, { t: 'ipos', id: p.id, ...ip });

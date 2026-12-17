@@ -21,6 +21,9 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const norm = (it) => (Array.isArray(it) ? { k: it[0], x: it[1], z: it[2], r: it[3] || 0, fl: it[4] || 0, c: it[5] || 0 } : { ...it });
 const tup = (it) => [it.k, it.x, it.z, it.r, it.fl, it.c];
 const inRect = (q, x, z, pad = 0) => Math.abs(x - q.x) <= q.w / 2 + pad && Math.abs(z - q.z) <= q.d / 2 + pad;
+// 앉을 자리: [가구 기준 x, z, 앉는 높이]
+const SEATS = { chair: [[0, 0.02, 0.47]], stool: [[0, 0, 0.54]], sofa: [[-0.45, 0.06, 0.46], [0.45, 0.06, 0.46]] };
+const HIP = 0.575;   // 사람 모델 엉덩이 높이 (실내 크기)
 const ACT_ITEMS = { bed: 1, clock: 1, wallclock: 1, piano: 1, bathtub: 1, mirror: 1, globe: 1, fireplace: 1 };
 
 function persp(out, fov, aspect, near, far) {
@@ -70,7 +73,7 @@ export class Interior {
       this.dirty = true; this.renderHud(true);
     } else if (m.t === 'ipos') {
       const q = this.ppos.get(m.id);
-      if (q) Object.assign(q, { x: m.x, z: m.z, y: m.y, yw: m.yw });
+      if (q) Object.assign(q, { x: m.x, z: m.z, y: m.y, yw: m.yw, sit: m.sit });
       else this.ppos.set(m.id, { ...m, dx: m.x, dz: m.z, dy: m.y, walk: 0, amp: 0 });
     }
     else if (m.t === 'home') { this.st.home = m.home; this.renderHud(true); }
@@ -115,7 +118,7 @@ export class Interior {
       this.pl.yaw = Math.atan2(-this.pl.x, this.pl.z);   // 방 가운데를 바라보며 일어난다
       this.wake = performance.now();
     }
-    this.ed = null; this.work = null; this.menu = null; this.leaving = false;
+    this.ed = null; this.work = null; this.menu = null; this.leaving = false; this.sit = null;
     this.dirty = true;
     document.body.classList.add('inside');
     $('inview').classList.remove('hidden');
@@ -306,14 +309,15 @@ export class Interior {
       const sp = Math.hypot(q.dx - ox, q.dz - oz) / Math.max(dt, 1e-3);
       q.walk += Math.hypot(q.dx - ox, q.dz - oz) * 3.4;
       q.amp += ((sp > 0.3 ? 0.65 : 0) - q.amp) * Math.min(1, dt * 10);
-      return { w: p.w, x: q.dx, z: q.dz, y: q.dy, rot: Math.PI - q.yw, walk: q.walk, amp: q.amp };
+      if (q.sit) { q.dx = q.x; q.dz = q.z; q.dy = q.y; }
+      return { w: p.w, x: q.dx, z: q.dz, y: q.dy, rot: Math.PI - q.yw, walk: q.walk, amp: q.sit ? 0 : q.amp, sit: q.sit };
     });
     for (const p of this.spots) {
       const pl = S.players.get(p.w.id);
       const n = pl && pl.n && S.nations.get(pl.n);
       const col = n ? hex(n.color) : hex('#8f7f62');
       const wp = this.W(p.x, p.y + Math.abs(Math.sin(p.walk || 0)) * 0.04 * (p.amp || 0), p.z);
-      r.add(m, wp[0], wp[1], wp[2], p.rot, col[0], col[1], col[2], 1.25 * this.T.K, p.walk || 0, p.amp || 0, 0);
+      r.add(m, wp[0], wp[1], wp[2], p.rot, col[0], col[1], col[2], 1.25 * this.T.K, p.walk || 0, p.amp || 0, p.sit ? 2 : 0);
     }
     r.upload(m);
     r.draw(m);
@@ -323,9 +327,9 @@ export class Interior {
     const st = this.st, p = this.pl;
     if (!st.who.some((w) => w.id !== S.you)) return;
     const nowMs = performance.now();
-    const cur = { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +this.feetY().toFixed(2), yw: +p.yaw.toFixed(2) };
+    const cur = { x: +p.x.toFixed(2), z: +p.z.toFixed(2), y: +(this.sit ? this.sit.y - HIP : this.feetY()).toFixed(2), yw: +p.yaw.toFixed(2), sit: this.sit ? 1 : 0 };
     const L = this.lastSent;
-    const moved = !L || Math.hypot(cur.x - L.x, cur.z - L.z) > 0.05 || Math.abs(cur.yw - L.yw) > 0.25;
+    const moved = !L || Math.hypot(cur.x - L.x, cur.z - L.z) > 0.05 || Math.abs(cur.yw - L.yw) > 0.25 || cur.sit !== L.sit;
     if (!moved || nowMs - (this.sentAt || 0) < HOUSING.iposSendMs) return;
     this.sentAt = nowMs; this.lastSent = cur;
     this.net.send({ t: 'ipos', ...cur });
@@ -370,6 +374,7 @@ export class Interior {
     if (keys.has('arrowright')) p.yaw += dt * 2.2;
     if (joy.on && Math.hypot(joy.x, joy.y) > 0.2) { fx = joy.x; fy = joy.y; }
     if (this.clerkLock) { fx = fy = 0; }
+    if (this.sit) { if (Math.hypot(fx, fy) > 0.3) this.stand(); return; }   // 움직이면 일어남
     const l = Math.hypot(fx, fy);
     if (l > 0.01) {
       if (l > 1) { fx /= l; fy /= l; }
@@ -417,7 +422,7 @@ export class Interior {
   }
   walkPose() {
     const p = this.pl;
-    const y = this.feetY() + EYE + Math.sin(p.bob) * 0.025;
+    const y = this.sit ? this.sit.y + 0.8 : this.feetY() + EYE + Math.sin(p.bob) * 0.025;
     // 일어나는 연출 (침대에서 시작)
     let pitch = p.pitch;
     if (this.wake) { const k = (performance.now() - this.wake) / 1600; if (k >= 1) this.wake = null; else pitch = -1.1 + (p.pitch + 1.1) * (1 - Math.pow(1 - k, 3)); }
@@ -460,8 +465,10 @@ export class Interior {
       const sc = dot * 2 - d;
       if (sc > bs) { bs = sc; best = act; }
     };
+    if (this.sit) return { kind: 'sitting' };
     st.f.forEach((raw, n) => {
       const it = norm(raw);
+      if (it.fl === p.fl && SEATS[it.k]) consider(it.x, it.z, 1.5, { kind: 'seat', n, it });
       if (it.fl !== p.fl || !ACT_ITEMS[it.k]) return;
       consider(it.x, it.z, it.k === 'bed' ? 1.9 : 1.7, { kind: it.k, n, it });
     });
@@ -500,7 +507,13 @@ export class Interior {
         if (member) out.push(myClerk ? ['clerkoff', '🧑‍🍳 점원 그만하기'] : ['clerkon', '🧑‍🍳 점원 서기']);
         return out;
       }
-      case 'throne': return [['throne', '👑 옥좌 살펴보기']];
+      case 'sitting': return [['stand', '🧍 일어나기']];
+      case 'seat': return [['sit', '🪑 앉기', tg.n]];
+      case 'throne': {
+        const pc = S.parcels.get(st.i), n = me.n && S.nations.get(me.n);
+        const emp = n && n.emp === S.you && pc && pc.o === 'n:' + n.id;
+        return emp ? [['throne', '👑 옥좌에 앉기']] : [['thronelook', '👑 옥좌 살펴보기']];
+      }
       case 'door': return [['exit', '🚪 나가기']];
     }
     return [];
@@ -519,13 +532,36 @@ export class Interior {
       case 'mirror': { const n = me.n && S.nations.get(me.n); this.flash(`거울 속에는… ${me.name}${n ? ` (${n.name})` : ''}, 오늘도 멋져요!`); break; }
       case 'globe': this.flash(['세상은 넓어요. 바다 건너에도 나라가 있을까요?', '지구본이 빙글빙글 돌아요.', '언젠가 이 땅을 다 차지할 거예요!'][Math.floor(Math.random() * 3)]); break;
       case 'fire': this.flash('타닥타닥… 불이 따뜻해요.'); break;
-      case 'throne': this.flash('나라의 옥좌예요. 황제만 앉을 수 있다는 소문이…'); break;
+      case 'thronelook': this.flash('나라의 옥좌예요. 황제만 앉을 수 있어요.'); break;
+      case 'throne': { const q = fixedOf(st.k, st.x).find((f) => f.k === 'throne'); if (q) { this.sitAt(q.x, q.z + 0.05, 1.22, 0); this.flash('👑 옥좌에 앉았어요. 움직이면 일어나요.'); } break; }
+      case 'sit': {
+        const it = norm(st.f[arg]), seats = SEATS[it.k] || [], th = (it.r || 0) * Math.PI / 2, c = Math.cos(th), sn = Math.sin(th);
+        let best = null, bd = 1e9;
+        for (const [lx, lz, h] of seats) { const x = it.x + c * lx + sn * lz, z = it.z - sn * lx + c * lz, d = Math.hypot(x - this.pl.x, z - this.pl.z); if (d < bd) { bd = d; best = [x, z, h]; } }
+        if (best) this.sitAt(best[0], best[1], best[2], th, it.fl);
+        break;
+      }
+      case 'stand': this.stand(); break;
       case 'work': this.startWork(); break;
       case 'menu': this.menu = this.menu ? null : 'order'; break;
       case 'clerkon': this.net.send({ t: 'clerk', on: true }); { const cs = clerkSpotOf(st.k, st.x); if (cs) { this.pl.x = cs[0]; this.pl.z = cs[1]; this.pl.yaw = Math.PI; } } break;
       case 'clerkoff': this.net.send({ t: 'clerk', on: false }); break;
       case 'order': this.net.send({ t: 'order', item: arg }); break;
     }
+    this.renderHud(true);
+  }
+  // 앉기: 자리 위로 옮기고 그 가구가 보는 쪽을 본다. 움직이면 일어난다.
+  sitAt(x, z, h, th, fl) {
+    const p = this.pl, f = fl !== undefined ? fl : p.fl;
+    this.sit = { y: f * INTERIOR.height + h, back: { x: p.x, z: p.z } };
+    p.x = x; p.z = z; p.yaw = Math.PI - th; p.pitch = -0.1;
+    sfx.pop();
+  }
+  stand() {
+    if (!this.sit) return;
+    const b = this.sit.back;
+    this.sit = null;
+    this.pl.x = b.x; this.pl.z = b.z;
     this.renderHud(true);
   }
   playPiano() {
@@ -565,6 +601,7 @@ export class Interior {
   // ---------- 꾸미기 ----------
   startEdit() {
     if (!this.st.edit) return;
+    this.stand();
     this.ed = { fl: this.pl.fl, items: this.st.f.map(norm), base: this.st.f, sel: null, pal: null, tab: 'live', chk: { items: [] }, saving: false };
     this.validate();
     this.dirty = true;

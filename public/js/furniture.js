@@ -542,13 +542,14 @@ export function footGeo(w, d, col) {
 // ---------- 바깥 모양 (안과 똑같은 크기) ----------
 // 안 단위로 만들고 세상에는 WALKIN.scale 로 줄여 놓는다. 원점 = 1층 바닥 가운데.
 const PLASTER_X = hex('#efe3c8'), PLASTER_Y = hex('#e2d2b2'), TIMBER = hex('#4a2d1a'), STONE_X = hex('#9a948a'), STONE_Y = hex('#7f7a72');
-const GLASS_X = hex('#33475a');
+const GLASS_X = hex('#33475a'), GOLD_X = hex('#d8b24a');
 export function shellGeo(kind, xs, lv) {
   SEED = 23 + (lv || 1);
   const R = roomDims(kind, xs), { W, D, H, floors } = R;
   const T = 0.36, ow = W / 2 + T, od = D / 2 + T, top = floors * H;
   const b = new B();
-  const stoneBase = kind === 'tavern' ? H : 0.7;
+  const palace = kind === 'capital';
+  const stoneBase = palace ? top : kind === 'tavern' ? H : 0.7;
   // 기단
   b.box(0, -0.6, 0, 2 * ow + 0.3, 0.62, 2 * od + 0.3, [STONE_Y, STONE_X]);
   // 바깥벽: 아래는 돌, 위는 회벽 (문 구멍은 비움)
@@ -571,7 +572,7 @@ export function shellGeo(kind, xs, lv) {
   }
   // 반목조: 기둥·층 들보·가새 (돌벽 위 회벽에만)
   const beam = 0.16;
-  for (const side of ['f', 'b', 'l', 'r']) {
+  for (const side of palace ? [] : ['f', 'b', 'l', 'r']) {
     const w = wallOf(R, side), L = side === 'f' || side === 'b' ? 2 * ow : 2 * od;
     const out = -(T + 0.04);
     for (let f = 0; f <= floors; f++) { const y = Math.max(stoneBase, f * H) - (f === floors ? beam : 0); if (y >= stoneBase - 0.01) wb(b, w, 0, 0, out, y, L + 0.02, beam, 0.06, TIMBER); }
@@ -583,7 +584,22 @@ export function shellGeo(kind, xs, lv) {
     }
   }
   // 모서리 기둥
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * (ow + 0.02), -0.05, sz * (od + 0.02), 0.26, top + 0.05, 0.26, TIMBER);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * (ow + 0.02), -0.05, sz * (od + 0.02), palace ? 0.4 : 0.26, top + 0.05, palace ? 0.4 : 0.26, palace ? STONE_Y : TIMBER);
+  if (palace) {
+    // 궁전: 층마다 돌 띠, 정면 기둥 현관(문 양옆 기둥은 문을 막지 않게 바깥으로), 삼각 지붕머리, 깃발
+    for (let f = 1; f <= floors; f++) for (const side of ['f', 'b', 'l', 'r']) { const w = wallOf(R, side); wb(b, w, 0, 0, -(T + 0.06), f * H - 0.18, (side === 'f' || side === 'b' ? 2 * ow : 2 * od) + 0.1, 0.18, 0.1, STONE_Y); }
+    const ph = Math.min(top, 3.0), pd = 0.6, colX = [dw / 2 + 0.35, dw / 2 + 1.25].filter((x) => x < ow - 0.3);
+    for (const x of colX) for (const sd of [-1, 1]) {
+      b.box(sd * x, 0, od + pd, 0.42, 0.18, 0.42, STONE_Y);
+      b.cyl(sd * x, 0.18, od + pd, 0.16, ph - 0.4, hex('#ece4d2'), 12);
+      b.box(sd * x, ph - 0.22, od + pd, 0.44, 0.22, 0.44, STONE_Y);
+    }
+    const pw = 2 * (colX.length ? colX[colX.length - 1] + 0.4 : dw / 2 + 0.4);
+    b.box(0, ph, od + pd / 2, pw, 0.25, pd + 0.5, STONE_Y);
+    b.gable(0, ph + 0.25, od + pd + 0.2, 0.3, 0.7, pw, hex('#ece4d2'), Math.PI / 2);
+    b.box(0, ph + 0.25, od + pd + 0.2, pw, 0.06, 0.06, GOLD_X);
+    b.box(0, -0.3, od + pd / 2 + 0.2, pw + 0.4, 0.3, pd + 1.0, STONE_X);
+  }
   // 창문 (안과 같은 자리)
   for (let f = 0; f < floors; f++) for (const wn of windowsOf(R, f)) {
     const w = wallOf(R, wn.side), wy = f * H + 1.0, wh = 1.3, ww = 0.95, o = -(T + 0.02);
@@ -618,6 +634,11 @@ export function shellGeo(kind, xs, lv) {
   b.gable(0, top, 0, rx, rh, rz, PLASTER_Y, rot);
   b.shingles(0, top, 0, rx, rh, rz, TEAM, Math.max(5, Math.round(rh * 3)), rot, 0.35);
   b.box(0, top - 0.05, 0, along ? rx + 0.1 : 2 * ow + 0.1, 0.18, along ? 2 * od + 0.1 : rx + 0.1, TIMBER);   // 처마 들보
+  if (palace) {
+    const fy = top + rh;
+    b.cyl(0, fy - 0.2, 0, 0.05, 2.2, IRON, 6).sphere(0, fy + 2.0, 0, 0.1, GOLD_X);
+    b.P(7).box(0.65, fy + 1.3, 0, 1.2, 0.75, 0.03, TEAM).P(0);
+  }
   // 굴뚝
   const cxp = along ? ow - 1.0 : 0.6, czp = along ? -0.5 : -(od - 1.0);
   b.box(cxp, top, czp, 0.7, rh + 0.9, 0.7, [STONE_X, STONE_Y]).box(cxp, top + rh + 0.9, czp, 0.86, 0.14, 0.86, STONE_Y);

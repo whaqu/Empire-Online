@@ -461,10 +461,13 @@ export class UI {
       if (b.k === 'house' && !b.own && isOurs && !building) {
         const t = b.t && b.t.until > now() ? b.t : null;
         const price = RENT.pricePerDay * b.lv;
-        const canRent = n.emp === S.you || rankOf(me.fame) <= RENT.maxRank;
+        const emp = n.emp === S.you;
+        const canRent = rankOf(me.fame) <= RENT.maxRank;
         if (t) {
-          body += `<div class="desc">🏠 입주자 <b>${esc(t.pn)}</b> · 남은 <span class="cd" data-end="${t.until}"></span></div>`;
-          if (t.p === S.you) body += `<div class="row"><button class="btn small primary" data-a="rent" data-days="1">🏠 +1일 연장 (${price}골드)</button><button class="btn small danger" data-a="unrent">퇴거</button></div>`;
+          body += t.free ? `<div class="desc">🏠 ${t.p === S.you ? '<b>내 집</b>' : `<b>${esc(t.pn)}</b>님 집`} (황제 거처)</div>` : `<div class="desc">🏠 입주자 <b>${esc(t.pn)}</b> · 남은 <span class="cd" data-end="${t.until}"></span></div>`;
+          if (t.p === S.you) body += `<div class="row">${t.free ? '' : `<button class="btn small primary" data-a="rent" data-days="1">🏠 +1일 연장 (${price}골드)</button>`}<button class="btn small danger" data-a="unrent">${t.free ? '내 집 그만 쓰기' : '퇴거'}</button></div>`;
+        } else if (emp) {
+          body += `<div class="row"><button class="btn small primary" data-a="rent" data-days="1">🏠 내 집으로 쓰기 (무료)</button></div>`;
         } else {
           body += `<div class="desc">🏠 임대 가능 · 하루 ${price}골드 · 입주하면 가방 +${RENT.bagBonus * b.lv}칸</div>`;
           if (canRent) body += `<div class="row">${[1, 3, 7].map((d) => `<button class="btn small primary" data-a="rent" data-days="${d}">🏠 ${d}일 임대 (${price * d}골드)</button>`).join('')}</div>`;

@@ -67,3 +67,22 @@ test('옛 집(크기 없음)은 시작할 때 1칸 걸어 들어가는 집으로
   assert.ok(a.p.gold > 0, '안 맞는 가구 값 환급');
   void store;
 });
+
+test('황제는 나라 집을 돈 없이 내 집으로 쓰고, 궁전도 걸어 들어가는 건물', () => {
+  const t = setup(); const { game, join, teleport, clock } = t;
+  const e = join('황제폐하');
+  const pi = dryParcel();
+  game.nations.set('nE', { id: 'nE', name: '제국', emperor: e.p.id, members: [e.p.id], wars: {}, peace: {}, color: '#fff', gold: 0, stock: {}, capital: pi, garrison: {}, train: [], open: true, req: {} });
+  e.p.nation = 'nE';
+  game.parcels.set(pi, { o: 'n:nE', b: [{ k: 'capital', lv: 1, done: 0 }, null, { k: 'house', lv: 1, done: 0 }, null] });
+  game.purgeLegacy();
+  const pc = game.parcels.get(pi);
+  assert.equal(pc.b[0].x.sz, '1', '옛 궁전도 걸어 들어가는 건물로');
+  assert.equal(pc.b[2].x.sz, '1');
+  e.p.gold = 0;
+  e.send({ t: 'rent', i: pi, s: 2, days: 1 });
+  assert.equal(pc.b[2].t.p, e.p.id); assert.equal(pc.b[2].t.free, 1);
+  assert.equal(e.p.gold, 0, '돈을 안 냄');
+  const g = W.slotCenter(pi, 0);
+  void g; void teleport; void clock;
+});

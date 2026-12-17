@@ -52,6 +52,7 @@ export function fixedOf(kind, x) {
     { k: 'counter', x: 0, z: -R.D / 2 + 1.75, w: Math.min(6.4, R.W - 1.4), d: 0.9 },
     { k: 'shopshelf', x: 0, z: -R.D / 2 + 0.25, w: Math.min(6, R.W - 0.6), d: 0.45 },
   ];
+  if (kind === 'capital') return [{ k: 'throne', x: 0, z: -R.D / 2 + 1.0, w: 2.4, d: 1.4 }];
   if (kind === 'tavern') return [
     { k: 'bar', x: 0, z: -R.D / 2 + 1.95, w: Math.min(7.4, R.W - 1.2), d: 1.0 },
     { k: 'backbar', x: 0, z: -R.D / 2 + 0.4, w: Math.min(7, R.W - 0.6), d: 0.75 },

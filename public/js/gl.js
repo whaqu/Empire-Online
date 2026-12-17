@@ -16,6 +16,7 @@ const ANIM = `
 vec3 rotX(vec3 p, float a, float py){ p.y -= py; float c=cos(a), s=sin(a); return vec3(p.x, c*p.y - s*p.z, s*p.y + c*p.z) + vec3(0.0, py, 0.0); }
 float limbAngle(int part, vec4 c, out float piv){
   float ph = c.x, amp = c.y, a = 0.0;
+  if (c.z > 1.5) { piv = part <= 2 ? 0.46 : 0.88; return part <= 2 ? -1.45 : -0.45; }   // 앉은 자세
   if (part <= 2) { piv = 0.46; a = sin(ph) * amp * (part == 1 ? 1.0 : -1.0); }
   else {
     piv = 0.88;

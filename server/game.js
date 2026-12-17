@@ -829,6 +829,10 @@ export class Game {
     const n = p.nation && this.nations.get(p.nation);
     const pc = n && this.parcels.get(n.capital);
     const cs = pc ? pc.b.findIndex((b) => b && b.k === 'capital') : -1;
+    if (cs >= 0 && isWalkin(pc.b[cs])) {
+      const g = walkinGeo(n.capital, cs, pc.b[cs]);
+      for (let k = 0; k < 8; k++) { const q = { x: g.door.x + (Math.random() - 0.5) * 2.5, y: g.door.y + 0.6 + Math.random() * 1.2 }; if (walkable(q.x, q.y)) return q; }
+    }
     if (cs >= 0) {
       const c = slotCenter(n.capital, cs);
       for (let k = 0; k < 8; k++) {
@@ -939,6 +943,14 @@ export class Game {
     if (b.t && b.t.until > now && !mine) return '이미 다른 사람이 살고 있어요.';
     const other = this.leaseOf(p.id, now);
     if (other && other !== b) return '이미 빌린 집이 있어요. 한 사람이 한 채만 빌릴 수 있어요.';
+    if (n.emperor === p.id) {
+      // 황제는 나라 집을 돈 없이 내 집으로 쓴다 (국고에 내는 돈은 의미가 없으니)
+      b.t = { p: p.id, pn: p.name, until: now + 3650 * RENT.dayMs, free: 1 };
+      this.leases.set(p.id, { i: m.i, s: m.s });
+      this.mark('pc:' + m.i); this.sendParcel(m.i); this.sendTo(p.id, this.me(p));
+      this.toast(p.id, `이 집을 내 집으로 정했어요. 가방이 ${RENT.bagBonus * b.lv}칸 늘어나요.`);
+      return;
+    }
     const days = clampInt(m.days, 1, RENT.maxDays);
     const base = mine ? b.t.until : now;
     if ((base + days * RENT.dayMs) - now > RENT.maxDays * RENT.dayMs) return `한 번에 최대 ${RENT.maxDays}일까지만 낼 수 있어요.`;
@@ -1264,7 +1276,10 @@ export class Game {
       stock: {}, gold: 0, garrison: { inf: 0, cav: 0, art: 0 }, train: [], fp: {}, last: now,
       wars: {}, peace: {}, req: {},
     };
-    pc.b[slot] = { k: 'capital', lv: 1, done: now };
+    let csz = '1', s0 = slot;
+    // 궁전은 가로 2칸(남는 칸에 공장 등을 지을 수 있게), 안 되면 세로 2칸, 1칸. 증축으로 더 넓힐 수 있다
+    for (const [z, q] of [['h', slot - (slot % 2)], ['v', slot % 2]]) { const sl = regionSlots(z, q); if (sl && sl.includes(slot) && sl.every((x) => x === slot || !pc.b[x])) { csz = z; s0 = q; break; } }
+    for (const x of regionSlots(csz, s0)) pc.b[x] = x === s0 ? { k: 'capital', lv: 1, done: now, x: { sz: csz } } : { k: 'part', ref: s0, lv: 1, done: 0 };
     this.nations.set(id, n);
     this.joinParcels(p, n);
     p.nation = id; p.fame = 0;
@@ -1803,7 +1818,7 @@ export class Game {
     for (const [i, v] of this.parcels) {
       if (v.o !== 'n:' + def.id) continue;
       v.o = 'n:' + att.id;
-      v.b = v.b.map((b) => (b && b.k === 'capital' ? null : b));
+      v.b = v.b.map((b, q, all) => (b && (b.k === 'capital' || (b.k === 'part' && all[b.ref] && all[b.ref].k === 'capital')) ? null : b));
       this.mark('pc:' + i);
       this.sendParcel(i);
     }

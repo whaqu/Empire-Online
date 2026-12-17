@@ -101,7 +101,7 @@ export const NATION = {
 // 건물: 비용(국고), 건설 시간(초), 크기 등급, 효과
 // personal: true 면 개인 자원으로 개인이 짓는다.
 export const BUILDINGS = {
-  capital:   { name: '궁전',   cost: {}, time: 0, hp: 400, maxLevel: 3, unique: true, buildable: false },
+  capital:   { name: '궁전',   cost: {}, time: 0, hp: 400, maxLevel: 3, unique: true, buildable: false, walkin: true },
   house:     { name: '집',     cost: { wood: 30, stone: 20 }, time: 20, personal: true, holdable: true, walkin: true, maxLevel: 3, members: 2 },
   warehouse: { name: '창고',   cost: { wood: 60, stone: 60 }, time: 40, maxLevel: 3, storage: 400, protect: 0.12 },
   sawmill:   { name: '제재소', cost: { wood: 80, stone: 40 }, time: 45, maxLevel: 3,
