@@ -284,3 +284,9 @@ body.fbedit #labels, body.fbedit #mini, body.fbedit #ctxtab, body.fbedit #ctx, b
 .fbm small { color: var(--muted); font-size: 10px; }
 .fbm.on { border-color: var(--accent); background: rgba(224,165,38,.2); }
 .lack { color: var(--bad); }
+
+/* 자리 카드: 퀘스트 카드 오른쪽 위 빈 곳에, 접으면 완전히 숨김 (터치·PC 같은 규칙) */
+#quest, body.touch #quest { width: min(260px, 36vw); }
+#ctx, body.touch #ctx { position: fixed; bottom: auto; width: auto; transform: none; max-height: 34vh; overflow-y: auto; z-index: 20; transition: none; }
+#ctx:not(.drawer-out) { display: none !important; }
+#ctxtab { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; }

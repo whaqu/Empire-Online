@@ -345,12 +345,15 @@ export class UI {
     const open = !!html && (gathering || this.drawerOpen);
     tab.classList.toggle('hidden', !html || open);
     if (html) { const t = title.length > 9 ? title.slice(0, 9) + '…' : title; if (tab.dataset.t !== t) { tab.dataset.t = t; tab.textContent = '▸ ' + t; } }
-    const q = $('quest');
-    if (q && !q.classList.contains('hidden')) {
-      const r = q.getBoundingClientRect();
-      tab.style.top = r.top + 'px'; tab.style.left = (r.right + 6) + 'px';
-      el.style.top = (r.bottom + 8) + 'px';
-    }
+    // 퀘스트 카드 오른쪽 빈 곳(미니맵 왼쪽까지)에 탭과 카드를 둔다
+    const q = $('quest'), mini = $('mini');
+    const qr = q && !q.classList.contains('hidden') ? q.getBoundingClientRect() : null;
+    const top = qr ? qr.top : ($('hud').getBoundingClientRect().bottom + 6);
+    const left = qr ? qr.right + 8 : 8;
+    const mr = mini ? mini.getBoundingClientRect() : null;
+    const right = Math.max(8, innerWidth - (mr && mr.width ? mr.left - 8 : innerWidth - 8));
+    tab.style.top = top + 'px'; tab.style.left = left + 'px';
+    el.style.top = top + 'px'; el.style.left = left + 'px'; el.style.right = right + 'px';
     el.classList.toggle('drawer-out', open);
     const key = html + '|' + open;
     if (key === this.lastCtx) return;
