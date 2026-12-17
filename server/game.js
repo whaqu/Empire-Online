@@ -348,7 +348,7 @@ export class Game {
   c_move(p, m, now, conn) {
     const last = conn.lastMove || 0;
     const minMs = this.usageLevel() >= 1 ? USAGE.moveMinMsSlow : USAGE.moveMinMs;
-    if (now - last < minMs) return;
+    if (!m.stop && now - last < minMs) return;
     conn.lastMove = now;
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
     this.settleGather(p, conn, now);

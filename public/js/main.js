@@ -156,7 +156,7 @@ window.addEventListener('blur', () => keys.clear());
 // ---------- 방향 이동 (WASD / 조이스틱) ----------
 // 방향이 바뀔 때만 멀리 있는 목표를 보낸다 → 메시지가 아주 적다 (서버 한도 절약)
 const joy = { x: 0, y: 0, on: false };
-let sentDir = null, lastSteer = 0;
+let sentDir = null, lastSteer = 0, stopPending = false, retries = 0;
 function wantedDir() {
   let fx = 0, fy = 0;
   if (keys.has('w') || keys.has('arrowup')) fy -= 1;
@@ -173,14 +173,19 @@ function steer(t) {
   if (!me || !me.mv) return;
   const d = wantedDir();
   const minMs = S.slow ? USAGE.moveMinMsSlow : USAGE.moveMinMs + 50;
+  const moving = posAt(me.mv, now()).moving;
   if (d === sentDir) {
-    // 같은 방향인데 멈춰 있으면(목표 도착) 다시 보냄
-    if (d === null || posAt(me.mv, now()).moving || t - lastSteer < 1000) return;
-  }
+    // 서버가 간격 제한으로 메시지를 버렸을 수 있다 → 응답이 없으면 짧게 기다렸다 다시 보냄
+    const retry = t - lastSteer >= (S.slow ? 1000 : 350);
+    if (d === null) { if (!(stopPending && moving && retry)) return; }
+    else if (moving || !retry || retries >= 2) return;
+    retries++;
+  } else retries = 0;
   if (t - lastSteer < minMs) return;
   lastSteer = t;
   sentDir = d;
   const p = posAt(me.mv, now());
+  stopPending = d === null;
   if (d === null) { net.send({ t: 'move', x: p.x, y: p.y, stop: 1 }); return; }
   ui.pending = null;
   const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);

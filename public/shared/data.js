@@ -112,7 +112,7 @@ export const USAGE = {
   closeAt: 0.9,
   wsMsgRatio: 20,       // 수신 메시지 20개 = 요청 1개
   msgPerSecMax: 8,      // 연결당 초당 최대 메시지
-  moveMinMs: 150,       // 이동 명령 최소 간격 (보통)
+  moveMinMs: 100,       // 이동 명령 최소 간격 (보통)
   moveMinMsSlow: 600,   // 절약 모드
 };
 
