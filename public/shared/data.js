@@ -102,7 +102,7 @@ export const NATION = {
 // personal: true 면 개인 자원으로 개인이 짓는다.
 export const BUILDINGS = {
   capital:   { name: '궁전',   cost: {}, time: 0, hp: 400, maxLevel: 3, unique: true, buildable: false },
-  house:     { name: '집',     cost: { wood: 30, stone: 20 }, time: 20, personal: true, holdable: true, maxLevel: 3, members: 2 },
+  house:     { name: '집',     cost: { wood: 30, stone: 20 }, time: 20, personal: true, holdable: true, walkin: true, maxLevel: 3, members: 2 },
   warehouse: { name: '창고',   cost: { wood: 60, stone: 60 }, time: 40, maxLevel: 3, storage: 400, protect: 0.12 },
   sawmill:   { name: '제재소', cost: { wood: 80, stone: 40 }, time: 45, maxLevel: 3,
                recipe: { in: { wood: 2 }, out: { plank: 1 }, cycle: 6 } },
@@ -111,11 +111,12 @@ export const BUILDINGS = {
   workshop:  { name: '공방',   cost: { plank: 40, iron: 20 }, time: 80, maxLevel: 3,
                recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 15 } },
   barracks:  { name: '병영',   cost: { plank: 40, stone: 60 }, time: 60, maxLevel: 3 },
-  shop:      { name: '상점',   cost: { plank: 30, stone: 30 }, time: 50, maxLevel: 3, enterable: true, holdable: true },
-  tavern:    { name: '주점',   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true, holdable: true },
+  shop:      { name: '상점',   cost: { plank: 30, stone: 30 }, time: 50, maxLevel: 3, enterable: true, holdable: true, walkin: true },
+  tavern:    { name: '주점',   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true, holdable: true, walkin: true },
   tower:     { name: '포탑',   cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18 },
   wall:      { name: '성벽',   cost: { stone: 120 }, time: 50, maxLevel: 3, hpBonus: 0.15 },
   custom:    { name: '자유 건축', cost: {}, time: 0, maxLevel: 1, buildable: false },
+  part:      { name: '건물', cost: {}, time: 0, maxLevel: 1, buildable: false },   // 여러 칸 건물의 나머지 칸 (ref = 머리 칸)
 };
 export const BUILD_KEYS = Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].buildable !== false);
 export const LEVEL_COST_MULT = 1.8;   // 업그레이드 비용 = 기본 × 이 값^(현재 레벨)
@@ -222,6 +223,16 @@ export const RENT = {
   bagBonus: 30,         // 입주 중 가방 칸 보너스 (집 단계 × 이 값)
 };
 
+// 걸어 들어가는 건물 (집·상점·주점): 밖 모양 = 안 모양. 크기는 지을 때 고른다(자유 건축과 같은 땅 크기).
+// 안 단위 1 = 세상 scale 칸 (사람 크기가 안팎 똑같도록). 밖 벽 = 안 벽 두께 + 마감.
+export const WALKIN = {
+  scale: 0.76,
+  wall: 0.36,          // 안 벽(0.3) + 바깥 마감(0.06)
+  margin: 0.33,        // 칸 경계와 바깥벽 사이 여유 (안 단위)
+  costMult: { 1: 1, h: 2, v: 2, all: 3 },   // 크게 지으면 재료도 더
+  enterDist: 0.8,      // 문 앞 이 거리 안에서 문 쪽으로 걸으면 들어감 (세상 칸)
+};
+
 // 자유 건축: 내 재료로 블록을 쌓아 원하는 모양을 만든다. 땅 크기(1칸·가로2칸·세로2칸·한 필지)를 고른다.
 // 블록 1개 = 0.5칸 정육면체. 지우면 재료를 그대로 돌려받는다. 문 블록은 지나갈 수 있다.
 export const FREEBUILD = {
@@ -269,7 +280,7 @@ export const INTERIOR = {
   maxFloors: 3,
   // 증축: 건물 레벨 1당 한 번 (Lv2 = 1번, Lv3 = 2번). 2층 올리기 또는 방 넓히기 중 고른다.
   slotsFor: (lv) => Math.max(0, (lv || 1) - 1),
-  stairs: { w: 1.3, run: 3.6, front: 2.2 },   // 오른쪽 벽을 따라 놓이는 계단 (문 쪽에서 안쪽으로 오름)
+  stairs: { w: 1.3, run: 3.6, front: 2.2, minRun: 2.3 },   // 옆벽을 따라 놓이는 계단 (문 쪽에서 안쪽으로 오름). 좁은 집은 가파르게
   size: {
     house: [8, 8], warehouse: [12, 10], sawmill: [12, 10], smelter: [12, 10], workshop: [12, 10],
     barracks: [14, 10], tower: [7, 7], capital: [16, 12], shop: [10, 8], tavern: [12, 9],
@@ -291,7 +302,8 @@ export const INTERIOR = {
   wallColors: ['#e9dcc0', '#c9b08a', '#a7b7a0', '#b9c6d6', '#d8b4a0', '#8c7a66', '#f3efe6', '#7d8a96'],
   floorKinds: ['참나무 마루', '어두운 마루', '돌바닥', '붉은 벽돌', '체크 타일', '흰 대리석'],
   // 처음 들어가면 놓여 있는 기본 가구 (집만): 침대·식탁·의자
-  starter: { house: [['bed', -2.6, -2.6, 0, 0, 0], ['table', 1.2, -1.2, 0, 0, 0], ['chair', 1.2, -0.25, 2, 0, 0], ['clock', -3.5, 0.6, 1, 0, 0]] },
+  // 처음 들어가면 놓여 있는 기본 가구 (집만). 위치는 방 크기에 맞춰 [모서리 기준] 으로 계산
+  starter: { house: [['bed', 'nw', 0.65, 1.15, 0], ['table', 'ne', 1.0, 1.2, 0], ['chair', 'ne', 1.0, 2.05, 2], ['clock', 'w', 0.3, 0.6, 1]] },
 };
 // 가구. w×d = 바닥 차지 크기. flat: 밟고 지나감, wall: 벽에 거는 것, small: 바닥·탁자 위 어디든(겹쳐도 됨),
 // struct: 칸막이 (방 구조 바꾸기), top: 윗면 높이(소품을 올릴 수 있음)

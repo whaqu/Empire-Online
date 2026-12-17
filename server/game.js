@@ -4,13 +4,14 @@
 // store: { put(key, obj), del(key) }   — 변경분만 쓴다
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
-import { checkLayout, furnitureOf, roomDims } from '../public/shared/interior.js';
+import { checkLayout, furnitureOf, roomDims, isWalkin, walkinGeo, growOptions, starterFor } from '../public/shared/interior.js';
+import { regionSlots } from '../public/shared/freebuild.js';
 import { natMarket } from './natmarket.js';
 import { residents } from './residents.js';
 import { freeBuild } from './freebuild.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
-  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, INTERIOR, FURNITURE, WORK, SERVICE,
+  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
@@ -139,6 +140,11 @@ export class Game {
       const pid = conn.att && conn.att.pid;
       const p = pid && this.players.get(pid);
       if (!p) return;
+      // 여러 칸 건물의 나머지 칸을 눌렀으면 머리 칸으로
+      if (Number.isInteger(m.i) && Number.isInteger(m.s) && m.t !== 'fbnew' && m.t !== 'build') {
+        const pc = this.parcels.get(m.i), b = pc && pc.b[m.s];
+        if (b && b.k === 'part') m.s = b.ref;
+      }
       const fn = this['c_' + m.t];
       if (typeof fn === 'function') {
         const err = fn.call(this, p, m, now, conn);
@@ -245,9 +251,24 @@ export class Game {
 
   // 비밀번호 시스템 이전에 만든 테스트 계정(비밀번호 없음)은 로그인할 수 없으므로 시작할 때 정리한다
   purgeLegacy() {
+    let migrated = false;
+    // 크기가 없던 옛 집·상점·주점은 1칸 크기의 걸어 들어가는 건물로 (안 맞는 가구는 값 돌려줌)
+    for (const [i, pc] of this.parcels) pc.b.forEach((b) => {
+      if (!b || !BUILDINGS[b.k] || !BUILDINGS[b.k].walkin || (b.x && b.x.sz)) return;
+      const { ext, ...rest } = b.x || {};
+      b.x = { ...rest, sz: '1' };
+      if (b.f) {
+        let items = b.f.slice(), back = 0;
+        for (let g = 0; g < 100; g++) { const c = checkLayout(b.k, items, b.x); if (!c.err) break; if (c.bad < 0) { back += items.reduce((a, it) => a + FURNITURE[it[0]].price, 0); items = []; break; } back += FURNITURE[items[c.bad][0]].price; items.splice(c.bad, 1); }
+        b.f = items;
+        const o = b.own && this.players.get(b.own);
+        if (o && back) { o.gold += back; this.mark('p:' + o.id); }
+      }
+      this.mark('pc:' + i); migrated = true;
+    });
     const old = [...this.players.values()].filter((q) => !q.pw);
     for (const q of old) this.removePlayer(q, Date.now());
-    if (old.length) this.flush();
+    if (old.length || migrated) this.flush();
     return old.length;
   }
 
@@ -613,7 +634,8 @@ export class Game {
     const pc = this.parcels.get(m.i), b = pc && pc.b[m.s];
     if (!b) return;
     if (!this.canEnter(p, pc, b, now)) return '들어갈 수 없는 건물이에요.';
-    if (!this.near(p, slotCenter(m.i, m.s), WORLD.buildHalf + 3, now)) return '건물 앞으로 가까이 가야 해요.';
+    const nearAt = isWalkin(b) ? walkinGeo(m.i, m.s, b).door : slotCenter(m.i, m.s);
+    if (!this.near(p, nearAt, isWalkin(b) ? 3 : WORLD.buildHalf + 3, now)) return '건물 앞으로 가까이 가야 해요.';
     this.settleGather(p, conn, now);
     this.goInside(p, conn, m.i, m.s, now, null);
   }
@@ -654,8 +676,9 @@ export class Game {
     const at = conn.att.in;
     this.leaveBuilding(p, conn);
     // 문 밖에 선다
+    const hb = this.parcels.get(at.i) && this.parcels.get(at.i).b[at.s];
     const c = slotCenter(at.i, at.s);
-    const out = { x: c.x, y: c.y + WORLD.buildHalf + 0.7 };
+    const out = isWalkin(hb) ? (({ door }) => ({ x: door.x, y: door.y + 0.45 }))(walkinGeo(at.i, at.s, hb)) : { x: c.x, y: c.y + WORLD.buildHalf + 0.7 };
     const pos = walkable(out.x, out.y) ? out : posAt(conn.att.mv, now);
     conn.att.mv = { fx: pos.x, fy: pos.y, tx: pos.x, ty: pos.y, t0: now, sp: PLAYER.speed };
     conn.saveAtt();
@@ -703,18 +726,28 @@ export class Game {
     const at = this.insideBuilding(conn);
     if (!at) return;
     const b = at.b;
-    if (!INTERIOR.size[b.k]) return;
+    if (!roomDims(b.k, b.x)) return;
     if (!this.canFurnish(p, at.pc, b, now)) return '이 건물은 증축할 권한이 없어요.';
     const x = { ...(b.x || {}) };
-    const used = ((x.fl || 1) - 1) + (x.ext || 0);
+    const used = ((x.fl || 1) - 1) + (x.ext || 0) + (x.grow || 0);
     if (used >= INTERIOR.slotsFor(b.lv)) return b.lv >= BUILDINGS[b.k].maxLevel ? '더 증축할 수 없어요.' : '건물을 업그레이드하면 한 번 더 증축할 수 있어요.';
+    let items = furnitureOf(b).slice(), back = 0, newSlots = null, shift = null;
     if (m.kind === 'floor') {
       if ((x.fl || 1) >= INTERIOR.maxFloors) return '더 높이 올릴 수 없어요.';
       x.fl = (x.fl || 1) + 1;
+    } else if (m.kind === 'room' && isWalkin(b)) {
+      // 걸어 들어가는 건물: 옆 빈 칸까지 땅 크기를 넓힌다 (밖 모양도 같이 커짐)
+      const to = String(m.to || '');
+      if (!growOptions(at.pc, at.s, x.sz).includes(to)) return '옆 칸이 비어 있어야 넓힐 수 있어요.';
+      const g0 = walkinGeo(at.i, at.s, b);
+      x.sz = to; x.grow = (x.grow || 0) + 1;
+      const g1 = walkinGeo(at.i, at.s, { ...b, x });
+      shift = { dx: (g0.cx - g1.cx) / WALKIN.scale, dz: (g0.cy - g1.cy) / WALKIN.scale };
+      items = items.map((it) => [it[0], +(it[1] + shift.dx).toFixed(2), +(it[2] + shift.dz).toFixed(2), it[3], it[4] || 0, it[5] || 0]);
+      newSlots = regionSlots(to, at.s);
     } else if (m.kind === 'room') x.ext = (x.ext || 0) + 1;
     else return;
     // 새 계단 자리에 걸리는 가구는 치우고 값을 모두 돌려준다
-    let items = furnitureOf(b).slice(), back = 0;
     for (let guard = 0; guard < 100; guard++) {
       const chk = checkLayout(b.k, items, x);
       if (!chk.err) { items = chk.items; break; }
@@ -731,6 +764,14 @@ export class Game {
       }
     }
     b.x = x; b.f = items;
+    if (newSlots) {
+      for (const q of newSlots) if (q !== at.s && !at.pc.b[q]) at.pc.b[q] = { k: 'part', ref: at.s, lv: 1, done: 0 };
+      // 이 집 침대에서 시작하던 사람들의 침대 좌표도 옮긴다
+      for (const q of this.players.values()) if (q.home && q.home.i === at.i && q.home.s === at.s) { q.home = { ...q.home, x: +(q.home.x + shift.dx).toFixed(2), z: +(q.home.z + shift.dz).toFixed(2) }; this.mark('p:' + q.id); }
+      this.sendParcel(at.i);
+      // 안에 있는 사람들은 새 방 기준으로 다시 들어온 것처럼
+      for (const w of this.whoInside(at.i, at.s)) { const c = this.online.get(w.id), q = this.players.get(w.id); if (c && q) c.send({ ...this.interiorMsg(q, at.pc, b, at.i, at.s, now), shift }); }
+    }
     if (back) { p.gold += back; this.mark('p:' + p.id); this.sendTo(p.id, this.me(p)); }
     this.mark('pc:' + at.i);
     this.sendInterior(at.i, at.s);
@@ -780,6 +821,8 @@ export class Game {
   spawnFor(p, now) {
     const home = this.homeBed(p, now);
     if (home) {
+      const hb = this.parcels.get(home.i).b[home.s];
+      if (isWalkin(hb)) { const g = walkinGeo(home.i, home.s, hb); return { x: g.door.x, y: g.door.y + 0.45, home }; }
       const c = slotCenter(home.i, home.s);
       return { x: c.x, y: c.y + WORLD.buildHalf + 0.7, home };
     }
@@ -1183,7 +1226,7 @@ export class Game {
       if (sl) { sl.gold += get; this.mark('p:' + sl.id); this.sendTo(sl.id, this.me(sl)); this.toast(sl.id, `땅이 ${au.bid}골드에 낙찰됐어요. 수수료 ${fee}골드를 빼고 ${get}골드를 받았어요.`); }
     }
     pc.o = 'p:' + buyer.id;
-    pc.b = pc.b.map((b) => (b && BUILDINGS[b.k].personal ? (({ rs, ...rest }) => ({ ...rest, own: buyer.id }))(b) : null));
+    pc.b = pc.b.map((b, q, all) => (b && (BUILDINGS[b.k].personal || (b.k === 'part' && all[b.ref] && BUILDINGS[all[b.ref].k].personal)) ? (b.k === 'part' ? b : (({ rs, ...rest }) => ({ ...rest, own: buyer.id }))(b)) : null));
     delete pc.au;
     this.auctions.delete(i);
     this.mark('pc:' + i);
@@ -1336,7 +1379,7 @@ export class Game {
       this.abortAuction(i);
       if (heir) {
         v.o = 'p:' + heir.id;
-        v.b = v.b.map((b) => (b && b.k === 'house' ? b : null));
+        v.b = v.b.map((b, q, all) => (b && (b.k === 'house' || (b.k === 'part' && all[b.ref] && all[b.ref].k === 'house')) ? b : null));
       } else this.parcels.delete(i);
       this.mark('pc:' + i);
       this.sendParcel(i);
@@ -1404,24 +1447,32 @@ export class Game {
     if (pc.h && !held) return `${pc.h.pn}님이 분양받은 땅이에요.`;
     if (held && !def.holdable) return '분양받은 땅에는 집·상점·주점만 지을 수 있어요.';
     if (pc.au) return '경매 중인 땅에는 지을 수 없어요.';
-    if (pc.b[slot]) return '이미 건물이 있어요.';
-    if (!this.near(p, slotCenter(i, slot), PLAYER.interactRange + 2, now)) return '지을 곳 가까이 가야 해요.';
+    // 걸어 들어가는 건물은 땅 크기를 고른다 (slot = 왼쪽 위 칸)
+    const size = def.walkin ? (FREEBUILD.sizes[m.size] ? String(m.size) : '1') : null;
+    const slots = def.walkin ? regionSlots(size, slot) : [slot];
+    if (!slots) return '그 자리에는 그 크기로 지을 수 없어요.';
+    if (slots.some((q) => pc.b[q])) return slots.length > 1 ? '고른 칸에 이미 건물이 있어요.' : '이미 건물이 있어요.';
+    if (!this.near(p, slotCenter(i, slot), PLAYER.interactRange + 2 + (slots.length > 1 ? 4 : 0), now)) return '지을 곳 가까이 가야 해요.';
+    const mult = def.walkin ? WALKIN.costMult[size] : 1;
+    const cost = Object.fromEntries(Object.entries(def.cost).map(([k, v]) => [k, v * mult]));
+    const nb = { k: kind, lv: 1, done: now + def.time * 1000 * (1 + (mult - 1) * 0.5) };
+    if (size) nb.x = { sz: size };
     if ((def.personal && pc.o === 'p:' + p.id) || held) {
-      for (const [k, v] of Object.entries(def.cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
-      for (const [k, v] of Object.entries(def.cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
-      pc.b[slot] = { k: kind, lv: 1, done: now + def.time * 1000, own: p.id };
+      for (const [k, v] of Object.entries(cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
+      for (const [k, v] of Object.entries(cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
+      nb.own = p.id;
       this.mark('p:' + p.id);
       this.sendTo(p.id, this.me(p));
     } else {
       if (!n) return '나라 건물은 건국 후에 지을 수 있어요.';
       if (n.emperor !== p.id && rankOf(p.fame) < NATION.buildRankMin) return '나라 건물은 황제나 기사 이상만 지을 수 있어요.';
       this.settleNation(n, now);
-      for (const [k, v] of Object.entries(def.cost)) if ((n.stock[k] || 0) < v) return `국고에 ${RES[k].name}이(가) 부족해요 (${v}개).`;
-      for (const [k, v] of Object.entries(def.cost)) n.stock[k] -= v;
-      pc.b[slot] = { k: kind, lv: 1, done: now + def.time * 1000 };
+      for (const [k, v] of Object.entries(cost)) if ((n.stock[k] || 0) < v) return `국고에 ${RES[k].name}이(가) 부족해요 (${v}개).`;
+      for (const [k, v] of Object.entries(cost)) n.stock[k] -= v;
       this.mark('n:' + n.id);
       this.sendNation(n, now);
     }
+    for (const q of slots) pc.b[q] = q === slot ? nb : { k: 'part', ref: slot, lv: 1, done: 0 };
     this.mark('pc:' + i);
     this.sendParcel(i);
     this.addXp(p, 20);
@@ -1470,6 +1521,7 @@ export class Game {
     if (!ok) return '철거 권한이 없어요.';
     if (b.k === 'custom') return this.fbDemolish(p, m.i, m.s);
     pc.b[m.s] = null;
+    pc.b = pc.b.map((q) => (q && q.k === 'part' && q.ref === m.s ? null : q));
     this.mark('pc:' + m.i);
     this.sendParcel(m.i);
   }

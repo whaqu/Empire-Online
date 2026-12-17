@@ -2,6 +2,7 @@
 // 지도는 네트워크로 보내지 않는다. 청크 단위로 필요할 때만 계산한다.
 import { WORLD, NODES, NPC, LAND, FREEBUILD } from './data.js';
 import { occupancy, regionOrigin } from './freebuild.js';
+import { isWalkin, walkinGeo } from './interior.js';
 
 export const T = { WATER: 0, SAND: 1, GRASS: 2, FOREST: 3, MOUNT: 4, TOWN: 5, ROCKY: 6 };
 export const NODE_KINDS = ['tree', 'rock', 'coal', 'ore'];
@@ -123,8 +124,19 @@ export function buildingAt(x, y) {
   if (!v) return false;
   const o = parcelOrigin(i);
   const slot = Math.min(1, Math.floor((x - o.x) / (P / 2))) + 2 * Math.min(1, Math.floor((y - o.y) / (P / 2)));
-  const b = v.b[slot];
+  let b = v.b[slot];
   if (!b) return false;
+  if (b.k === 'part') {
+    // 여러 칸 건물: 머리 칸의 바깥벽 사각형으로 막는다
+    const h = v.b[b.ref];
+    if (!isWalkin(h)) return false;
+    const g = walkinGeo(i, b.ref, h);
+    return Math.abs(x - g.cx) <= g.hw && Math.abs(y - g.cy) <= g.hd;
+  }
+  if (isWalkin(b)) {
+    const g = walkinGeo(i, slot, b);
+    return Math.abs(x - g.cx) <= g.hw && Math.abs(y - g.cy) <= g.hd;
+  }
   if (b.k === 'custom') {
     // 자유 건축: 낮은 곳에 블록이 있는 칸만 막힌다 (문·빈 곳은 지나감)
     const s0 = b.cb ? slot : b.ref, head = v.b[s0];

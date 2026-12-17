@@ -1,7 +1,28 @@
 // 건물 내부 규칙: 서버 검증과 클라이언트 화면이 같은 코드를 쓴다.
 // 방은 원점 중심, x ∈ [-W/2, W/2], z ∈ [-D/2, D/2]. 문은 1층 +z 벽 가운데.
 // 가구 한 개 = [종류, x, z, 회전(0~3), 층, 색]
-import { INTERIOR, FURNITURE, FURN_COLORS } from './data.js';
+import { INTERIOR, FURNITURE, FURN_COLORS, WALKIN, BUILDINGS, WORLD, FREEBUILD } from './data.js';
+import { regionSlots } from './freebuild.js';
+
+// 걸어 들어가는 건물인가 (크기가 정해진 집·상점·주점)
+export const isWalkin = (b) => !!(b && BUILDINGS[b.k] && BUILDINGS[b.k].walkin && b.x && b.x.sz);
+// 여러 칸 건물: 나머지 칸이면 머리 칸으로
+export function headOf(pc, s) {
+  const b = pc && pc.b[s];
+  if (!b) return null;
+  if (b.k === 'part' || (b.k === 'custom' && !b.cb)) { const h = pc.b[b.ref]; return h ? { b: h, s: b.ref } : null; }
+  return { b, s };
+}
+// 세상 안에서 걸어 들어가는 건물의 위치: 중심, 바깥 크기, 문 (세상 좌표)
+export function walkinGeo(i, s0, b) {
+  const R = roomDims(b.k, b.x), K = WALKIN.scale, P = WORLD.parcel, half = P / 2;
+  const row = WORLD.size / P;
+  const ox = (i % row) * P + (s0 % 2) * half, oy = Math.floor(i / row) * P + Math.floor(s0 / 2) * half;
+  const z = FREEBUILD.sizes[b.x.sz];
+  const cx = ox + z.cols * half / 2, cy = oy + z.rows * half / 2;
+  const hw = (R.W / 2 + WALKIN.wall) * K, hd = (R.D / 2 + WALKIN.wall) * K;
+  return { K, cx, cy, hw, hd, R, door: { x: cx, y: cy + hd }, doorHalf: INTERIOR.doorW / 2 * K };
+}
 
 // 회전(0~3)을 반영한 가로·세로
 export function footprint(k, r) {
@@ -11,10 +32,55 @@ export function footprint(k, r) {
 
 // 증축 상태(b.x)를 반영한 방 크기와 층 수
 export function roomDims(kind, x) {
+  const fl = (x && x.fl) || 1;
+  if (x && x.sz && BUILDINGS[kind] && BUILDINGS[kind].walkin) {
+    // 땅 크기에서 바로 계산: 칸 4타일 → 안 단위, 벽·여유를 뺀다
+    const z = FREEBUILD.sizes[x.sz], per = (WORLD.parcel / 2) / WALKIN.scale, cut = 2 * (WALKIN.wall + WALKIN.margin);
+    return { W: +(z.cols * per - cut).toFixed(3), D: +(z.rows * per - cut).toFixed(3), floors: fl, H: INTERIOR.height };
+  }
   const base = INTERIOR.size[kind];
   if (!base) return null;
-  const ext = (x && x.ext) || 0, fl = (x && x.fl) || 1;
+  const ext = (x && x.ext) || 0;
   return { W: base[0] + ext * INTERIOR.extW, D: base[1], floors: fl, H: INTERIOR.height };
+}
+
+// 고정 설치물 (1층). 걸어 들어가는 가게는 방 크기에 맞춰 놓는다
+export function fixedOf(kind, x) {
+  if (!(x && x.sz)) return INTERIOR.fixed[kind] || [];
+  const R = roomDims(kind, x);
+  if (kind === 'shop') return [
+    { k: 'counter', x: 0, z: -R.D / 2 + 1.75, w: Math.min(6.4, R.W - 1.4), d: 0.9 },
+    { k: 'shopshelf', x: 0, z: -R.D / 2 + 0.25, w: Math.min(6, R.W - 0.6), d: 0.45 },
+  ];
+  if (kind === 'tavern') return [
+    { k: 'bar', x: 0, z: -R.D / 2 + 1.95, w: Math.min(7.4, R.W - 1.2), d: 1.0 },
+    { k: 'backbar', x: 0, z: -R.D / 2 + 0.4, w: Math.min(7, R.W - 0.6), d: 0.75 },
+  ];
+  return [];
+}
+export function clerkSpotOf(kind, x) {
+  if (!(x && x.sz)) return INTERIOR.clerkSpot[kind] || null;
+  const R = roomDims(kind, x);
+  if (kind === 'shop') return [0, -R.D / 2 + 0.95];
+  if (kind === 'tavern') return [0, -R.D / 2 + 1.05];
+  return null;
+}
+// 창문 자리 (안·밖이 같은 곳에): { side: 'f'|'l'|'r'|'b', p: 벽 위치, f: 층 }
+export function windowsOf(R, f) {
+  const out = [], dw = INTERIOR.doorW;
+  if (f === 0) {
+    const off = dw / 2 + Math.min(1.3, (R.W - dw) / 4);
+    if (off + 0.55 <= R.W / 2 - 0.15) out.push({ side: 'f', p: -off }, { side: 'f', p: off });
+  } else if (R.W >= 3.4) {
+    if (R.W >= 6) out.push({ side: 'f', p: -R.W / 4 }, { side: 'f', p: R.W / 4 }); else out.push({ side: 'f', p: 0 });
+  }
+  // 옆벽: 깊이가 있으면 하나씩 (계단 쪽 벽은 피함)
+  if (R.D >= 3.4) {
+    const st = f % 2 ? 'l' : 'r';
+    for (const sd of ['l', 'r']) if (sd !== st || R.floors <= 1 || f === R.floors - 1) out.push({ side: sd, p: R.D >= 7 ? -R.D / 4 : -0.3 });
+  }
+  if (R.W >= 7) out.push({ side: 'b', p: R.W / 4 });
+  return out;
 }
 
 // f층에서 f+1층으로 올라가는 계단 (층마다 좌우 번갈아). 오른쪽 벽이면 side=1.
@@ -25,14 +91,16 @@ export function stairsOf(kind, x, f) {
   const S = INTERIOR.stairs;
   const side = f % 2 ? -1 : 1;
   const cx = side * (R.W / 2 - 0.12 - S.w / 2);
-  const zb = R.D / 2 - S.front, zt = zb - S.run;
-  return { f, side, x: cx, z: (zb + zt) / 2, w: S.w, d: S.run, zb, zt };
+  // 좁은 집은 계단을 짧고 가파르게 (위층 내리는 자리 0.7 확보)
+  const run = Math.max(S.minRun, Math.min(S.run, R.D - 1.6)), front = Math.max(0.5, Math.min(S.front, R.D - run - 0.9));
+  const zb = R.D / 2 - front, zt = zb - run;
+  return { f, side, x: cx, z: (zb + zt) / 2, w: S.w, d: run, zb, zt };
 }
 
 // 가구를 놓을 수 없는 곳 (층별): 고정 설치물, 올라가는 계단과 그 앞, 내려가는 계단 구멍과 착지 자리
 export function blockedOf(kind, x, f) {
   const out = [];
-  if (f === 0) for (const q of INTERIOR.fixed[kind] || []) out.push({ x: q.x, z: q.z, w: q.w, d: q.d, fixed: q.k });
+  if (f === 0) for (const q of fixedOf(kind, x)) out.push({ x: q.x, z: q.z, w: q.w, d: q.d, fixed: q.k });
   const up = stairsOf(kind, x, f);
   if (up) out.push({ x: up.x, z: up.z + 0.5, w: up.w, d: up.d + 1.0, stair: true });
   const down = stairsOf(kind, x, f - 1);
@@ -85,7 +153,7 @@ export function checkLayout(kind, items, xs) {
 export function walkBlocks(kind, xs, items) {
   const R = roomDims(kind, xs);
   const out = [];
-  for (let f = 0; f < R.floors; f++) out[f] = f === 0 ? (INTERIOR.fixed[kind] || []).map((q) => ({ x: q.x, z: q.z, w: q.w, d: q.d })) : [];
+  for (let f = 0; f < R.floors; f++) out[f] = f === 0 ? fixedOf(kind, xs).map((q) => ({ x: q.x, z: q.z, w: q.w, d: q.d })) : [];
   for (const raw of items || []) {
     const it = norm(raw), def = FURNITURE[it.k];
     if (!def || def.flat || def.small || def.wall || !out[it.fl]) continue;
@@ -100,7 +168,7 @@ export function walkBlocks(kind, xs, items) {
 }
 
 // 소품이 올라갈 높이: 같은 층에서 윗면이 있는 가구·설치물 위에 있으면 그 높이
-export function surfaceY(kind, items, idx) {
+export function surfaceY(kind, items, idx, xs) {
   const it = norm(items[idx]);
   let y = 0;
   const inside = (q, w, d) => Math.abs(it.x - q.x) <= w / 2 && Math.abs(it.z - q.z) <= d / 2;
@@ -111,12 +179,33 @@ export function surfaceY(kind, items, idx) {
     const { w, d } = footprint(q.k, q.r);
     if (inside(q, w, d)) y = Math.max(y, def.top);
   }
-  if (it.fl === 0) for (const q of INTERIOR.fixed[kind] || []) if (INTERIOR.fixedTop[q.k] && inside(q, q.w, q.d)) y = Math.max(y, INTERIOR.fixedTop[q.k]);
+  if (it.fl === 0) for (const q of fixedOf(kind, xs)) if (INTERIOR.fixedTop[q.k] && inside(q, q.w, q.d)) y = Math.max(y, INTERIOR.fixedTop[q.k]);
   return y;
 }
 
 // 건물의 현재 가구 (아직 꾸미지 않은 집은 기본 가구)
 export function furnitureOf(b) {
   if (b.f) return b.f;
-  return (INTERIOR.starter[b.k] || []).map((a) => a.slice());
+  return starterFor(b.k, b.x);
+}
+// 기본 가구를 방 크기에 맞춰 놓는다 (안 맞는 것은 뺀다)
+export function starterFor(kind, xs) {
+  const R = roomDims(kind, xs), list = INTERIOR.starter[kind] || [];
+  if (!R) return [];
+  let out = [];
+  for (const [k, c, a, bb, r] of list) {
+    const x = c === 'nw' ? -R.W / 2 + a : c === 'ne' ? R.W / 2 - a - 0.3 : c === 'w' ? -R.W / 2 + a : 0;
+    const z = c === 'w' ? -R.D / 2 + bb + 1.4 : -R.D / 2 + bb;
+    const tryIt = [...out, [k, +x.toFixed(2), +z.toFixed(2), r, 0, 0]];
+    if (!checkLayout(kind, tryIt, xs).err) out = tryIt;
+  }
+  return out;
+}
+// 증축으로 넓힐 수 있는 크기 (머리 칸 그대로, 더 큰 땅 크기)
+export function growOptions(pc, s0, sz) {
+  const cur = regionSlots(sz, s0) || [s0];
+  return ['h', 'v', 'all'].filter((z) => {
+    const slots = regionSlots(z, s0);
+    return slots && slots.length > cur.length && cur.every((q) => slots.includes(q)) && slots.every((q) => cur.includes(q) || !pc.b[q]);
+  });
 }
