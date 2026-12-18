@@ -10,7 +10,7 @@ const hit = (a, b, pad = 4) => a.left < b.right + pad && b.left < a.right + pad 
 let last = '';
 export function layoutUI() {
   const body = document.body, hud = $('hud'), mini = $('mini'), quest = $('quest'), eye = $('eyebtn'), door = $('doorbtn');
-  body.classList.toggle('sheet-open', vis($('sheet')));
+  body.classList.toggle('sheet-open', !!vis($('sheet')));
   if (!hud) return;
   // 위쪽 표시줄 높이 (미니맵 제외) → 퀘스트 카드 위치
   let hb = 0;

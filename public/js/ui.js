@@ -387,10 +387,10 @@ export class UI {
     }
     // 서랍: 기본은 접힘, 움직이면 접힘, 탭을 누르면 열림 (채집 중에는 진행 카드가 자동으로 나옴)
     const moving = me && me.mv && posAt(me.mv, now()).moving;
-    const auto = this.sel && this.sel.auto;
+    const auto = !!(this.sel && this.sel.auto);   // 꼭 true/false: undefined면 classList.toggle이 매번 뒤집혀 카드가 깜빡임
     if (moving && !auto) { this.drawerOpen = false; this.ctxMore = false; }
     if (moving && auto) this.ctxBig = false;
-    const open = !!html && (gathering || this.drawerOpen || auto);
+    const open = !!html && !!(gathering || this.drawerOpen || auto);
     el.classList.toggle('mini', !!(auto && !this.ctxBig && !gathering));
     tab.classList.toggle('hidden', !html || open);
     if (html) { const t = title.length > 9 ? title.slice(0, 9) + '…' : title; if (tab.dataset.t !== t) { tab.dataset.t = t; tab.textContent = '▸ ' + t; } }

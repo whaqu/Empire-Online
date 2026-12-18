@@ -99,7 +99,7 @@ export class Hud {
   run(k) { const a = this.acts[k]; if (a) { a.run(); this.key = ''; } }
   tick() {
     const hide = this.busy() || !S.me;
-    this.bar.classList.toggle('hidden', hide);
+    this.bar.classList.toggle('hidden', !!hide);
     if (hide) return;
     this.acts = computeActions(this.ui);
     const key = this.acts.map((a) => a.id + a.label + a.sub).join('|');
