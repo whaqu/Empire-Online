@@ -9,6 +9,7 @@ import { buildModels, hex } from './models.js';
 import { chunkGeometry, waterGeometry, chunksAround, groundH, decorations } from './terrain.js';
 import { S, now, nodeAmount } from './state.js';
 import { FxView } from './fxscene.js';
+import { defenseModels } from './defmodels.js';
 
 const GRAY = hex('#9a927f');
 const DECOR = ['grass0', 'grass1', 'grassF', 'wild', 'flowerW', 'flowerY', 'flowerR', 'flowerP', 'dandelion', 'clover', 'fern', 'bush', 'bush2', 'pebbles', 'reeds', 'mushroom'];
@@ -84,7 +85,7 @@ export function walkinFloorY(g) {
 export class Scene {
   constructor(r) {
     this.r = r;
-    const M = buildModels();
+    const M = Object.assign(buildModels(), defenseModels());
     this.blockGeo = Object.fromEntries(BLOCK_KEYS.map((k) => [k, M[k]]));
     this.m = {};
     for (const [k, geo] of Object.entries(M)) this.m[k] = r.mesh(geo, 16);
@@ -114,7 +115,7 @@ export class Scene {
     this.selected = null;
     this.marker = null;
     r.begin(this.m.town); r.add(this.m.town, CENTER.x, 0.0, CENTER.y, 0, 1, 1, 1, 1); r.upload(this.m.town);
-    this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|tower|wall)\d$/.test(k));
+    this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|tower|wall|cannon|guard)\d$/.test(k));
     this.shells = new Map();   // 걸어 들어가는 건물 바깥 모양 (종류·크기·층·단계별 메시)
     this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, ...BLOCK_KEYS, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'flag', 'bush', 'bush2', 'post'];
   }
@@ -349,6 +350,38 @@ export class Scene {
       }
       const fx = x + Math.sin(rot) * 0.8, fz = z + Math.cos(rot) * 0.8;
       r.add(m.flag, fx, groundH(fx, fz), fz, rot - Math.PI / 2, col[0], col[1], col[2], 0.9);
+    }
+    // 필드 군대: 병사 대형 + 깃발 (병사 수만큼, 최대 16명)
+    for (const a of S.armies.values()) {
+      const pos = posAt(a.mv, tn);
+      if (a.sx === undefined) { a.sx = pos.x; a.sy = pos.y; }
+      a.sx += (pos.x - a.sx) * Math.min(1, dt * 8); a.sy += (pos.y - a.sy) * Math.min(1, dt * 8);
+      const x = a.sx, z = a.sy;
+      if (this.view && !inPoly(this.view, x, z)) continue;
+      const rot = pos.moving ? Math.atan2(a.mv.tx - a.mv.fx, a.mv.ty - a.mv.fy) : (a.rot || 0);
+      a.rot = rot;
+      const col = this.colorOf(a.n), size = (a.u.inf || 0) + (a.u.cav || 0) + (a.u.art || 0);
+      const n = Math.min(16, Math.max(1, Math.ceil(size / 3)));
+      const fight = S.shots.some((s) => performance.now() - s.at < 1500 && Math.hypot(s.x1 - x, s.y1 - z) < 3);
+      for (let i = 0; i < n; i++) {
+        const row = Math.floor(i / 4), cl = (i % 4) - 1.5;
+        const ox = Math.cos(rot) * cl * 0.5 - Math.sin(rot) * row * 0.6;
+        const oz = -Math.sin(rot) * cl * 0.5 - Math.cos(rot) * row * 0.6;
+        const sx = x + ox, sz = z + oz;
+        r.add(m.soldier, sx, groundH(sx, sz), sz, rot + (fight ? Math.sin(t * 9 + i) * 0.3 : 0), col[0], col[1], col[2], 0.85, t * (pos.moving ? 8 : fight ? 14 : 0) + row * 0.6, pos.moving || fight ? 0.55 : 0, fight ? 1 : 0);
+        r.add(m.shadow, sx, groundH(sx, sz), sz, 0, 0, 0, 0, 0.28);
+      }
+      const fx = x + Math.sin(rot) * 0.9, fz = z + Math.cos(rot) * 0.9;
+      r.add(m.flag, fx, groundH(fx, fz), fz, rot - Math.PI / 2, col[0], col[1], col[2], 1.1);
+    }
+    // 포탄·화살: 날아가는 동안 그리고, 떨어지면 폭발
+    const pn = performance.now();
+    for (const s of S.shots) {
+      const dur = s.k === 'guard' ? 450 : 900, k = (pn - s.at) / dur;
+      if (k > 1) { if (!s.boom) { s.boom = 1; this.burst(s.x1, groundH(s.x1, s.y1) + 0.4, s.y1, s.k === 'guard' ? 'stone' : 'coal', s.k === 'cannon' ? 26 : 10, s.k === 'cannon' ? 3 : 1.6); } continue; }
+      const x = s.x0 + (s.x1 - s.x0) * k, z = s.y0 + (s.y1 - s.y0) * k;
+      const y = groundH(x, z) + 1.5 + Math.sin(k * Math.PI) * (s.k === 'guard' ? 1.2 : 3.5);
+      r.add(s.k === 'guard' ? m.arrow : m.chip, x, y, z, Math.atan2(s.x1 - s.x0, s.y1 - s.y0), 0.15, 0.15, 0.15, s.k === 'cannon' ? 2.4 : 1.4);
     }
     for (const [x, y, z, s, a] of this.emitters || []) {
       for (let i = 0; i < 6; i++) {

@@ -5,7 +5,7 @@ import { nodeById, setNodeGone, parcelIndex, setMachineAt, parcelOrigin } from '
 export const S = {
   you: null, offset: 0, steerUntil: 0, me: null, nx: null, slow: false,
   players: new Map(), nations: new Map(), parcels: new Map(), nodes: new Map(),
-  forts: [], marches: new Map(), trades: new Map(),
+  forts: [], marches: new Map(), trades: new Map(), armies: new Map(), shots: [], feed: [],
   ver: 0, nodeVer: 0, parcelVer: 0, inside: null,
   listeners: [],
 };
@@ -52,6 +52,8 @@ export function apply(m) {
       S.forts = m.forts;
       S.marches.clear();
       for (const mr of m.marches) S.marches.set(mr.id, mr);
+      S.armies.clear();
+      for (const a of m.armies || []) S.armies.set(a.id, a);
       S.nodeVer++; S.parcelVer++;
       break;
     }
@@ -76,6 +78,9 @@ export function apply(m) {
     case 'nd': S.nodes.set(m.id, m.g ? { a: 0, t: m.at, g: 1 } : { a: m.a, t: m.at }); S.nodeVer++; break;
     case 'mr': S.marches.set(m.m.id, m.m); break;
     case 'mrdel': S.marches.delete(m.id); break;
+    case 'ar': { const o = S.armies.get(m.a.id); if (o) { m.a.sx = o.sx; m.a.sy = o.sy; m.a.prevU = o.u; } m.a.recv = performance.now(); S.armies.set(m.a.id, m.a); break; }
+    case 'ardel': S.armies.delete(m.id); break;
+    case 'shot': S.shots.push({ ...m, at: performance.now() }); if (S.shots.length > 40) S.shots.shift(); break;
     case 'fort': { const f = S.forts.find((x) => x.id === m.id); if (f) f.down = m.down; S.parcelVer++; break; }
     case 'trade': S.trades.set(m.o.id, m.o); break;
     case 'tradeend': S.trades.delete(m.id); break;

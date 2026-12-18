@@ -12,9 +12,10 @@ import { freeBuild } from './freebuild.js';
 import { stall } from './stall.js';
 import { landRes } from './landres.js';
 import { factory, machineCellFn, setMachineAt } from './factory.js';
+import { war } from './war.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
-  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
+  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
@@ -59,6 +60,7 @@ export class Game {
     this.online = new Map();    // pid -> conn
     this.dirty = new Set();
     this.auctions = new Set();  // 경매 중인 필지 번호
+    this.armies = new Map();    // 필드 군대 (server/war.js)
     this.leases = new Map();    // 입주자 pid -> { i, s } (집 임대)
     this.trades = new Map();    // 개인 거래 제안 (메모리만, 5분 뒤 만료)
     this.tradeSeq = 1;
@@ -82,6 +84,7 @@ export class Game {
     else if (kind === 'pc') { this.parcels.set(Number(id), v); if (v.au) this.auctions.add(Number(id)); v.b.forEach((b, sl) => { if (b && b.rs) for (const r of b.rs) this.leases.set(r.p, { i: Number(id), s: sl }); }); }
     else if (kind === 'nd') this.nodes.set(Number(id), v);
     else if (kind === 'm') this.marches.set(id, v);
+    else if (kind === 'a') this.armies.set(id, v);
     else if (kind === 'f') this.forts.set(id, v);
     else if (kind === 'meta') this.meta = v;
   }
@@ -91,7 +94,7 @@ export class Game {
   flush() {
     for (const key of this.dirty) {
       const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
-      const map = { p: this.players, n: this.nations, pc: this.parcels, nd: this.nodes, m: this.marches, f: this.forts }[kind];
+      const map = { p: this.players, n: this.nations, pc: this.parcels, nd: this.nodes, m: this.marches, f: this.forts, a: this.armies }[kind];
       let v;
       if (kind === 'meta') v = this.meta;
       else v = map.get(kind === 'pc' || kind === 'nd' ? Number(id) : id);
@@ -434,6 +437,7 @@ export class Game {
     const snap = {
       t: 'welcome', now, you: p.id, players, nations, parcels, nodes, forts,
       marches: [...this.marches.values()].map((m) => this.pubMarch(m)),
+      armies: [...this.armies.values()].map((a) => this.pubArmy(a)),
       me: this.me(p), slow: this.usageLevel() >= 1,
     };
     if (p.nation) snap.nx = this.privNation(this.nations.get(p.nation), now);
@@ -1677,6 +1681,12 @@ export class Game {
     const army = {};
     for (const k of UNIT_KEYS) army[k] = clampInt(m.army && m.army[k], 0, n.garrison[k]);
     if (!armySize(army)) return '보낼 병력을 골라 주세요.';
+    if (!m.fort) {
+      // 나라 공격은 필드 군대로: 목표 땅(없으면 그 나라 궁전 땅)으로 출격
+      const o = this.nations.get(m.n);
+      if (!o || o.id === n.id) return;
+      return this.sortie(n, p.id, army, Number.isInteger(m.ti) ? m.ti : o.capital, now);
+    }
     let target, tp, to;
     if (m.fort) {
       const f = fortDefs().find((x) => x.id === m.fort);
@@ -1722,6 +1732,7 @@ export class Game {
       if (pc.au.end <= now) { this.endAuction(i); any = true; }
     }
     if (this.dueRent(now)) any = true;
+    this.warTick(now);
     if (any) this.flush();
   }
 
@@ -1866,6 +1877,7 @@ export class Game {
     if (n && m.stock) { for (const [k, v] of Object.entries(m.stock)) if (RES[k]) n.stock[k] = (n.stock[k] || 0) + v; n.gold += m.ngold || 0; this.sendNation(n, now); }
     if (n && m.gar) { for (const k of UNIT_KEYS) n.garrison[k] += m.gar[k] || 0; this.sendNation(n, now); }
     if (m.fastBuild && n) this.eachBuilding(n, (b, t, i) => { if (b.done > now) { b.done = now; this.mark('pc:' + i); this.sendParcel(i); } });
+    if (m.warNow && n) { for (const o of this.nations.values()) { o.created = 0; if (n.wars[o.id] !== undefined) { n.wars[o.id] = 0; o.wars[n.id] = 0; } this.sendNation(o, now); } }
     if (m.tp) { const c = this.online.get(p.id); c.att.mv = { fx: m.tp.x, fy: m.tp.y, tx: m.tp.x, ty: m.tp.y, t0: now, sp: PLAYER.speed }; this.broadcast({ t: 'mv', id: p.id, mv: c.att.mv }); }
     this.mark('p:' + p.id); if (n) this.mark('n:' + n.id);
     this.sendTo(p.id, this.me(p));
@@ -1885,6 +1897,7 @@ export class Game {
     for (const mr of this.marches.values()) t = Math.min(t, mr.arr);
     for (const i of this.auctions) { const pc = this.parcels.get(i); if (pc && pc.au) t = Math.min(t, pc.au.end); }
     t = Math.min(t, this.nextRent());
+    if (this.warAwake()) t = Math.min(t, (this.warLast || this.now || Date.now()) + WAR.tickMs);
     return t;
   }
 
@@ -1898,4 +1911,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, natMarket, residents, freeBuild, stall, landRes, factory);
+Object.assign(Game.prototype, natMarket, residents, freeBuild, stall, landRes, factory, war);

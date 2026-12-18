@@ -382,3 +382,9 @@ body.fbedit #eyebtn, body.inside #eyebtn, body.sheet-open #eyebtn, body.sheet-op
 #fxbar .fxrow { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 body.fxmode #ctx, body.fxmode #ctxtab, body.fxmode #doorbtn, body.fxmode #dock, body.fxmode #joy { display: none !important; }
 @media (max-width: 640px) { #fxbar .fxtools { grid-template-columns: repeat(4, 1fr); } #fxbar .fxhead { flex-wrap: wrap; } }
+
+/* 군대 이름표 */
+.blbl.army { background: rgba(110, 20, 16, 0.85); border: 1px solid rgba(255,120,100,.4); font-size: 12px; padding: 3px 8px; border-radius: 9px; }
+.blbl.army.mine { background: rgba(20, 60, 110, 0.85); border-color: rgba(120,180,255,.45); }
+.blbl .cpbar { display: block; height: 5px; margin: 3px 0 2px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; }
+.blbl .cpbar i { display: block; height: 100%; background: linear-gradient(90deg, #ffd36b, #ff7a3a); }

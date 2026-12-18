@@ -141,8 +141,10 @@ export const BUILDINGS = {
   barracks:  { name: '병영',   cost: { plank: 40, stone: 60 }, time: 60, maxLevel: 3, walkin: true },
   shop:      { name: '상점',   cost: { plank: 30, stone: 30 }, time: 50, maxLevel: 3, enterable: true, holdable: true, walkin: true },
   tavern:    { name: '주점',   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true, holdable: true, walkin: true },
-  tower:     { name: '포탑',   cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18, walkin: true },
+  tower:     { name: '자동 포탑', cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18, walkin: true },
   wall:      { name: '성벽',   cost: { stone: 120 }, time: 50, maxLevel: 3, hpBonus: 0.15 },
+  cannon:    { name: '대포',   cost: { stone: 40, iron: 30 }, time: 40, maxLevel: 3 },
+  guard:     { name: '근위대 초소', cost: { plank: 40, stone: 40, iron: 15 }, time: 45, maxLevel: 3 },
   custom:    { name: '자유 건축', cost: {}, time: 0, maxLevel: 1, buildable: false },
   part:      { name: '건물', cost: {}, time: 0, maxLevel: 1, buildable: false },   // 여러 칸 건물의 나머지 칸 (ref = 머리 칸)
 };
@@ -183,6 +185,23 @@ export const USAGE = {
   msgPerSecMax: 8,      // 연결당 초당 최대 메시지
   moveMinMs: 100,       // 이동 명령 최소 간격 (보통)
   moveMinMsSlow: 600,   // 절약 모드
+};
+
+// 필드 전쟁: 황제가 병영의 병사를 적 땅으로 출격시킨다. 적 땅에 captureSec 초 버티면 그 땅은 우리 나라 땅.
+// 막는 법: 자동 포탑(사거리 안 적을 저절로 쏨), 대포(사람이 옆에서 쏨, 한 방이 셈), 근위대 초소(근위병이 나와 싸움),
+// 성벽(그 땅의 성벽을 다 부숴야 점령 시작), 궁전 땅은 수비군(병영 병사)도 싸움. 궁전 땅을 빼앗기면 나라 전체가 넘어감.
+export const WAR = {
+  captureSec: 60,
+  tickMs: 1000,
+  speed: 2.2,            // 행군 속도 (타일/초)
+  atkRate: 0.22,         // 1초 전투 피해 = 공격력 합 × 이 값
+  armyRange: 4,          // 군대끼리 싸우는 거리
+  towerRange: 9, towerDps: 7,          // 자동 포탑 (× 레벨 배율)
+  cannonRange: 13, cannonDmg: 140, cannonCd: 8,
+  guardRange: 6, guardHp: 160, guardDps: 9, guardRegen: 2,   // 근위대 초소 하나 (× 레벨)
+  wallHp: 450,           // 성벽 하나 (× 레벨)
+  maxArmies: 4,          // 나라당 동시에 나가 있는 군대
+  saveEverySec: 15,      // 전투 중 군대 저장 간격 (행 쓰기 절약)
 };
 
 export const NPC = {

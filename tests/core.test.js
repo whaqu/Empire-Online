@@ -140,26 +140,13 @@ test('합류, 전쟁, 약탈, 점령 시 패배국이 점령국에 합류', () =
   assert.ok(A.pl.conn.errs().some((e) => e.includes('준비')));
   clock.advance(NATION.shieldMin * 60000 + 1000);
 
-  // 약탈: 방어군 0, 궁전 체력이 높아서(레벨) 못 부숨
-  B.n.stock = { wood: 100 };
-  game.parcels.get(B.pi).b.find((b) => b && b.k === 'capital').lv = 3;
-  A.pl.send({ t: 'attack', n: B.n.id, army: { inf: 4 } });
-  const mr = [...game.marches.values()][0];
-  clock.advance(mr.arr - clock.now + 10);
-  game.alarm(clock.now);
-  assert.equal(B.n.stock.wood, 70, '30% 약탈');
-  assert.ok(game.nations.has(B.n.id));
-  const back = [...game.marches.values()][0];
-  clock.advance(back.arr - clock.now + 10);
-  game.alarm(clock.now);
-  assert.equal(game.marches.size, 0);
-
-  // 점령
-  game.parcels.get(B.pi).b.find((b) => b && b.k === 'capital').lv = 1;
+  // 필드 군대: 걸어가서 궁전 땅에 60초 버티면 나라째 점령 (수비군 없음)
+  B.n.garrison = { inf: 0, cav: 0, art: 0 };
   A.pl.send({ t: 'attack', n: B.n.id, army: { inf: 50, art: 10 } });
-  const mr2 = [...game.marches.values()][0];
-  clock.advance(mr2.arr - clock.now + 10);
-  game.alarm(clock.now);
+  assert.equal(game.armies.size, 1, A.pl.conn.errs().join('/'));
+  let secs = 0;
+  for (; secs < 900 && game.nations.has(B.n.id); secs++) { clock.advance(1000); game.alarm(clock.now); }
+  assert.ok(secs > 60, '60초 넘게 걸림');
   assert.ok(!game.nations.has(B.n.id), '패배국 소멸');
   assert.equal(B.pl.p.nation, A.n.id, '패배국 황제 합류');
   assert.equal(c.p.nation, A.n.id, '패배국 백성 합류');
