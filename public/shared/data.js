@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-18e';
+export const VERSION = '2026-12-18f';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -475,4 +475,5 @@ export const BOAT = {
 // 🎁 운영자 선물: 이름이 같은 사람에게 한 번만 준다 (id로 중복 방지). found: true = 건국 비용(NATION.foundCost)만큼.
 export const GIFTS = [
   { id: 'g20261218-cheetos-found', name: '치토스', found: true },
+  { id: 'g20261218-cheetos-res50', name: '치토스', give: { gold: 1000, ...Object.fromEntries(Object.keys(RES).map((k) => [k, 50])) }, msg: '모든 자원 50개씩 + 1000골드' },
 ];

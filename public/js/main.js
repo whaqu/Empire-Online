@@ -321,7 +321,7 @@ ui.goIn = goIn;   // 들어가기는 행동 바(E)가 맡음
 const eyeBtn = document.createElement('button');
 eyeBtn.id = 'eyebtn'; eyeBtn.className = 'btn'; eyeBtn.textContent = '👁'; eyeBtn.title = '1인칭 보기 (V)';
 document.body.appendChild(eyeBtn);
-const toggleFp = () => { fp.manual = !fp.manual; eyeBtn.classList.toggle('on', fp.manual); ui.toast(fp.manual ? '1인칭 보기 (V로 되돌리기)' : '쿼터뷰로 돌아왔어요'); };
+const toggleFp = () => { fp.manual = !fp.manual; if (fp.manual) { fp.on = true; requestLock(); } eyeBtn.classList.toggle('on', fp.manual); ui.toast(fp.manual ? '1인칭 보기 (V로 되돌리기)' : '쿼터뷰로 돌아왔어요'); };
 eyeBtn.addEventListener('click', toggleFp);
 window.addEventListener('keydown', (e) => { if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.metaKey && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && !(inter && inter.active) && !fb.active) toggleFp(); });
 function doorPrompt() {
@@ -349,11 +349,20 @@ function doorPrompt() {
 }
 
 // ---------- 1인칭 마우스 잠금 (PC): 화면을 누르면 마우스가 잠기고 움직이는 대로 둘러봄, Esc로 풀기 ----------
-const lockable = () => !TOUCH && ((fp.on && fp.k >= 1) || (inter.active && inter.st && !inter.st.edit)) && !(fb && fb.active);
-canvas.addEventListener('click', () => {
+// 터치 화면이 달린 PC도 있으니 '기기'가 아니라 '마지막으로 쓴 입력'으로 판단 (마우스·키보드면 잠금)
+let lastPtr = TOUCH ? 'touch' : 'mouse';
+window.addEventListener('pointerdown', (e) => { lastPtr = e.pointerType || 'mouse'; }, true);
+window.addEventListener('keydown', () => { if (lastPtr !== 'touch') lastPtr = 'mouse'; }, true);
+const lockable = () => lastPtr === 'mouse' && (fp.on || (inter.active && inter.st && !inter.st.edit)) && !(fb && fb.active) && !ui.panel;
+function requestLock() {
   if (!lockable() || document.pointerLockElement === canvas) return;
-  try { const r0 = canvas.requestPointerLock({ unadjustedMovement: true }); if (r0 && r0.catch) r0.catch(() => canvas.requestPointerLock()); } catch { canvas.requestPointerLock(); }
-});
+  try { const r0 = canvas.requestPointerLock({ unadjustedMovement: true }); if (r0 && r0.catch) r0.catch(() => { try { const r1 = canvas.requestPointerLock(); if (r1 && r1.catch) r1.catch(() => {}); } catch {} }); }
+  catch { try { canvas.requestPointerLock(); } catch {} }
+}
+canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') requestLock(); });
+// 1인칭이 켜지는 순간 자동으로 잠금 (V·👁·들어가기 직후). 브라우저가 거절하면 화면 한 번 클릭으로 잠김.
+let wasLockable = false;
+setInterval(() => { const l = lockable(); if (l && !wasLockable) requestLock(); wasLockable = l; }, 120);
 document.addEventListener('pointerlockchange', () => {
   const on = document.pointerLockElement === canvas;
   document.body.classList.toggle('locked', on);

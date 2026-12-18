@@ -15,7 +15,7 @@ export const gifts = {
       }
       p.gifts = [...(p.gifts || []), g.id];
       this.mark('p:' + p.id);
-      if (this.online && this.online.has(p.id)) { this.sendTo(p.id, this.me(p)); this.toast(p.id, '🎁 선물이 도착했어요! 나라를 세울 재료예요.'); }
+      if (this.online && this.online.has(p.id)) { this.sendTo(p.id, this.me(p)); this.toast(p.id, `🎁 선물이 도착했어요! ${g.msg || '나라를 세울 재료예요.'}`); }
     }
   },
   giveAllGifts() { for (const p of this.players.values()) this.giveGifts(p); },
