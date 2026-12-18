@@ -1,12 +1,14 @@
 // 공장 흐름 계산 (서버·브라우저 공통). 순수 함수.
 // fx = { m: [[x, y, kind, dir], ...] }  x,y = 필지 안 칸(0..7)
 // nodeAt(x, y) → 그 칸의 나무·바위 종류(살아 있을 때) 또는 null
-import { FACTORY, NODES, RES } from './data.js';
+import { FACTORY, NODES, RES, CROPS } from './data.js';
 
 export const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const key = (x, y) => y * 8 + x;
 
-export function solve(fx, nodeAt) {
+// opts.grow: 자라는 속도 배수 (농가 보너스)
+export function solve(fx, nodeAt, opts = {}) {
+  const grow = opts.grow || 1;
   const K = FACTORY.kinds;
   const cells = new Map();
   for (const mm of (fx && fx.m) || []) cells.set(key(mm[0], mm[1]), mm);
@@ -43,6 +45,13 @@ export function solve(fx, nodeAt) {
         return 0;   // 받아 줄 곳 없음 → 막힘
       }
     };
+    // 밭: 앞이 받아 주면 자동 농장 (다 자라는 대로 거두고 다시 심음)
+    for (const mm of cells.values()) {
+      if (mm[2] !== 'field' || !CROPS[mm[4]]) continue;
+      const c = CROPS[mm[4]], rate = (c.yield / c.grow) * grow;
+      const got = emit(mm, mm[4], rate);
+      mach.set(key(mm[0], mm[1]), { ok: got > 1e-9, auto: got > 1e-9, rate: got, res: mm[4], why: got > 1e-9 ? '' : '손으로 거두기' });
+    }
     for (const mm of cells.values()) {
       const d = K[mm[2]];
       if (!d || !d.on) continue;
@@ -81,6 +90,13 @@ export function solve(fx, nodeAt) {
     if (o && o.rate > 1e-9 && !(o.sent > 1e-9)) { st.ok = false; st.why = '내보낼 곳 없음'; }
   }
   return res;
+}
+
+// 손 농사 밭: 자란 정도 0..1 (자동 밭은 늘 돌아감)
+export function fieldGrowth(mm, now, grow = 1) {
+  const c = CROPS[mm[4]];
+  if (!c || !mm[5]) return 0;
+  return Math.min(1, ((now - mm[5]) / 1000) / (c.grow / grow));
 }
 
 // 상자 수에 따른 저장 한도

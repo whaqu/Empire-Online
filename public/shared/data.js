@@ -37,7 +37,19 @@ export const RES = {
   plank: { name: '목재',   sell: 6,  buy: 14 },
   iron:  { name: '철',     sell: 12, buy: 28 },
   parts: { name: '부품',   sell: 30, buy: 70 },
+  wheat: { name: '밀',     sell: 3,  buy: 7 },
+  potato:{ name: '감자',   sell: 3,  buy: 7 },
+  pumpkin:{ name: '호박',  sell: 10, buy: 22 },
+  bread: { name: '빵',     sell: 16, buy: 34 },
 };
+// 농사: 밭(공장 칸 'field')에 씨를 뿌리면 자란다. 다 자라면 손으로 거두거나,
+// 밭이 바라보는 쪽에 컨베이어·상자·가공기가 있으면 저절로 거두고 다시 심는다(자동 농장).
+export const CROPS = {
+  wheat:   { name: '밀',   grow: 150, yield: 6, seed: 4 },
+  potato:  { name: '감자', grow: 240, yield: 9, seed: 6 },
+  pumpkin: { name: '호박', grow: 420, yield: 4, seed: 12 },
+};
+export const FARM = { farmBoost: 0.35 };   // 같은 땅에 농가가 있으면 자라는 속도 +35%
 export const RES_KEYS = Object.keys(RES);
 export const RAW_KEYS = ['wood', 'stone', 'coal', 'ore'];
 
@@ -91,6 +103,8 @@ export const FACTORY = {
     asm:    { name: '자동 조립기', icon: '⚙', cost: { plank: 20, iron: 25 }, recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 8 }, desc: '철 2 + 목재 1 → 부품 1' },
     box:    { name: '상자',        icon: '📦', cost: { plank: 10 }, desc: '들어온 것을 모아요 (가져가기)' },
     sell:   { name: '자동 판매대', icon: '💰', cost: { plank: 15, iron: 5 }, desc: '들어온 것을 바로 골드로 팔아요' },
+    field:  { name: '밭',          icon: '🌾', cost: { wood: 2 }, field: true, desc: '씨를 뿌려 키워요. 앞에 컨베이어·상자가 있으면 저절로 거둬요' },
+    bake:   { name: '자동 제빵기', icon: '🍞', cost: { stone: 30, plank: 10, iron: 6 }, recipe: { in: { wheat: 3 }, out: { bread: 1 }, cycle: 6 }, desc: '밀 3 → 빵 1' },
   },
 };
 
@@ -123,7 +137,7 @@ export const NATION = {
     { min: 300, name: '귀족' },
   ],
   buildRankMin: 2,        // 기사 이상이 국가 건물 건설 가능 (황제는 항상)
-  donateFame: { wood: 1, stone: 1, coal: 1.5, ore: 2, fish: 1, plank: 3, iron: 6, parts: 15, gold: 0.1 },
+  donateFame: { wood: 1, stone: 1, coal: 1.5, ore: 2, fish: 1, plank: 3, iron: 6, parts: 15, wheat: 1, potato: 1, pumpkin: 3, bread: 5, gold: 0.1 },
 };
 
 // 건물: 비용(국고), 건설 시간(초), 크기 등급, 효과
@@ -140,6 +154,9 @@ export const BUILDINGS = {
                recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 15 } },
   barracks:  { name: '병영',   cost: { plank: 40, stone: 60 }, time: 60, maxLevel: 3, walkin: true },
   shop:      { name: '상점',   cost: { plank: 30, stone: 30 }, time: 50, maxLevel: 3, enterable: true, holdable: true, walkin: true },
+  farm:      { name: '농가',   cost: { wood: 40, stone: 20 }, time: 30, personal: true, holdable: true, walkin: true, maxLevel: 3 },
+  mill:      { name: '방앗간', cost: { wood: 60, stone: 50 }, time: 50, maxLevel: 3, walkin: true,
+               recipe: { in: { wheat: 3 }, out: { bread: 1 }, cycle: 8 } },
   tavern:    { name: '주점',   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true, holdable: true, walkin: true },
   tower:     { name: '자동 포탑', cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18, walkin: true },
   wall:      { name: '성벽',   cost: { stone: 120 }, time: 50, maxLevel: 3, hpBonus: 0.15 },

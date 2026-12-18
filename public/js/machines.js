@@ -132,6 +132,18 @@ export function machineModels() {
     b.box(0, 0.5, 0.05, 0.7, 0.03, 0.5, hex('#d9b77c'));   // 안에 든 것
     M.box = b.done();
   }
+  // 🍞 자동 제빵기: 돌 화덕 + 굴뚝 + 빵 선반
+  {
+    const b = new B();
+    plate(b);
+    b.box(0, 0.08, 0, 0.84, 0.55, 0.8, hex('#c9b79a')).sphere(0, 0.62, 0, 0.42, hex('#c9b79a'), { sy: 0.55, sub: 1 });
+    b.cyl(-0.22, 0.6, -0.22, 0.09, 0.7, BRICK, 8);
+    b.P(8).box(0.42, 0.16, 0, 0.03, 0.22, 0.3, EMBER).P(0);
+    for (let k = 0; k < 3; k++) b.sphere(0.2 - k * 0.2, 0.68, 0.36, 0.07, hex('#c9862e'), { sy: 0.6, sub: 0, seed: k });
+    chute(b, 0.35);
+    arrow(b, 0.09, 0.3);
+    M.bake = b.done();
+  }
   // 💰 자동 판매대: 차양 달린 가판 + 금화 간판
   {
     const b = new B();
@@ -143,10 +155,47 @@ export function machineModels() {
     b.box(-0.3, 0.6, -0.05, 0.2, 0.14, 0.16, WOODD);
     M.sell = b.done();
   }
+  // 🌾 밭: 갈아 놓은 이랑
+  {
+    const b = new B();
+    b.box(0, -0.04, 0, 0.98, 0.08, 0.98, hex('#6b4a2e'));
+    for (let k = 0; k < 4; k++) b.box(0, 0.04, -0.36 + k * 0.24, 0.9, 0.06, 0.12, hex('#7d5636'));
+    for (const sx of [-1, 1]) b.box(sx * 0.49, -0.02, 0, 0.02, 0.1, 0.98, hex('#5a3d24'));
+    M.field = b.done();
+  }
+  // 작물 (잎 색은 인스턴스: 어릴 땐 초록, 익으면 금빛)
+  {
+    const b = new B();
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+      const x = -0.33 + c * 0.22 + (r % 2) * 0.05, z = -0.36 + r * 0.24;
+      b.cyl(x, 0.06, z, 0.012, 0.5, TEAM, 4).box(x, 0.5, z, 0.04, 0.16, 0.04, TEAM, 0, 0.1);
+    }
+    M.cropwheat = b.done();
+  }
+  {
+    const b = new B();
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) {
+      const x = -0.3 + c * 0.3, z = -0.36 + r * 0.24;
+      b.sphere(x, 0.14, z, 0.11, TEAM, { sy: 0.7, sub: 1, jit: 0.08, seed: r * 3 + c });
+      b.sphere(x + 0.05, 0.2, z - 0.03, 0.07, TEAM, { sy: 0.7, sub: 0, seed: r + c });
+    }
+    M.croppotato = b.done();
+  }
+  {
+    const b = new B();
+    for (let k = 0; k < 3; k++) {
+      const x = -0.25 + k * 0.25, z = (k % 2 ? 0.15 : -0.15);
+      b.sphere(x, 0.14, z, 0.14, hex('#e07a24'), { sy: 0.8, sub: 1, seed: k });
+      b.cyl(x, 0.24, z, 0.015, 0.06, hex('#4a6a2a'), 4);
+    }
+    for (let k = 0; k < 5; k++) b.sphere(-0.35 + k * 0.17, 0.08, 0.32 - (k % 2) * 0.64, 0.09, TEAM, { sy: 0.5, sub: 0, seed: k + 9 });
+    M.croppumpkin = b.done();
+  }
   // 컨베이어 위 짐 (색은 인스턴스)
   { const b = new B(); b.box(0, 0, 0, 0.22, 0.18, 0.22, TEAM); b.box(0, 0.18, 0, 0.23, 0.02, 0.23, TEAM); M.fxitem = b.done(); }
   // 칸 표시 (편집할 때 바닥 사각형)
   { const b = new B(); b.P(8).box(0, 0, 0, 0.96, 0.03, 0.96, TEAM).P(0); M.fxcell = b.done(); }
   return M;
 }
-export const MACHINE_KEYS = ['drill', 'lumber', 'belt', 'saw', 'smelt', 'asm', 'box', 'sell'];
+export const MACHINE_KEYS = ['drill', 'lumber', 'belt', 'saw', 'smelt', 'asm', 'box', 'sell', 'field', 'bake'];
+export const CROP_KEYS = ['cropwheat', 'croppotato', 'croppumpkin'];

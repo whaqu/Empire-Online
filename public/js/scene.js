@@ -3,7 +3,7 @@ import { NODES, FREEBUILD } from '../shared/data.js';
 import { unpackBlock, regionOrigin, regionDims } from '../shared/freebuild.js';
 import { BLOCK_KEYS } from './blocks.js';
 import { isWalkin, walkinGeo } from '../shared/interior.js';
-import { shellGeo, shellChimney } from './furniture.js';
+import { shellGeo, shellChimney, millHub } from './furniture.js';
 import { buildingAt, builtAt, chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
 import { buildModels, hex } from './models.js';
 import { chunkGeometry, waterGeometry, chunksAround, groundH, decorations } from './terrain.js';
@@ -251,7 +251,8 @@ export class Scene {
           let sm = this.shells.get(key);
           if (!sm) { sm = r.mesh(shellGeo(b.k, b.x, b.lv), 4); this.shells.set(key, sm); r.begin(sm); }
           const tc = v.o.startsWith('n:') ? col : ROOF;
-          r.add(sm, g.cx, gy, g.cy, 0, tc[0], tc[1], tc[2], g.K);
+          if (b.k === 'mill') r.add(sm, g.cx, gy, g.cy, 0, tc[0], tc[1], tc[2], g.K, b.done <= now() ? 0.9 : 0, millHub(b.x), 0);
+          else r.add(sm, g.cx, gy, g.cy, 0, tc[0], tc[1], tc[2], g.K);
           const ch = shellChimney(b.k, b.x);
           if (ch) this.emitters.push([g.cx + ch.x * g.K, gy + ch.y * g.K, g.cy + ch.z * g.K, ch.big ? 1.2 : 0.6, ch.big ? 0.5 : 0.75]);
           return;

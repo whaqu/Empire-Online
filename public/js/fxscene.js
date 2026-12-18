@@ -2,7 +2,10 @@
 import { FACTORY } from '../shared/data.js';
 import { solve, DIRS } from '../shared/factory.js';
 import { parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
-import { machineModels, MACHINE_KEYS } from './machines.js';
+import { machineModels, MACHINE_KEYS, CROP_KEYS } from './machines.js';
+import { fieldGrowth } from '../shared/factory.js';
+import { FARM } from '../shared/data.js';
+import { now } from './state.js';
 import { groundH } from './terrain.js';
 import { S } from './state.js';
 import { hex } from './models.js';
@@ -14,12 +17,15 @@ export const RES_COL = {
 const SPIN = { drill: 9, lumber: 14, saw: 16, asm: 2.2 };
 const BELT_SPEED = 1.4;   // 짐이 움직이는 빠르기 (칸/초, 보이기용)
 
+// 같은 땅에 다 지은 농가가 있으면 빨리 자람
+export function growOf(v) { return v.b.some((b) => b && b.k === 'farm' && b.done <= now()) ? 1 + FARM.farmBoost : 1; }
+
 export class FxView {
   constructor(r) {
     this.r = r;
     const M = machineModels();
     this.m = {}; this.g = {};
-    for (const k of [...MACHINE_KEYS, 'fxitem', 'fxcell']) this.m[k] = r.mesh(M[k], 16);
+    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, 'fxitem', 'fxcell']) this.m[k] = r.mesh(M[k], 16);
     for (const k of MACHINE_KEYS) this.g[k] = r.mesh(M[k], 2);   // 미리보기(반투명)
     this.ver = -1; this.list = []; this.sols = new Map();
     this.edit = null;    // { i, ghost: {x,y,k,d,ok} }
@@ -30,7 +36,7 @@ export class FxView {
   }
   solOf(i, v) {
     let c = this.sols.get(i);
-    if (!c || c.v !== v.fx || c.nv !== S.nodeVer) { c = { v: v.fx, nv: S.nodeVer, s: solve(v.fx, this.nodeAtFn(i)) }; this.sols.set(i, c); }
+    if (!c || c.v !== v.fx || c.nv !== S.nodeVer) { c = { v: v.fx, nv: S.nodeVer, s: solve(v.fx, this.nodeAtFn(i), { grow: growOf(v) }) }; this.sols.set(i, c); }
     return c.s;
   }
   update(t, inView) {
@@ -41,7 +47,7 @@ export class FxView {
       for (const [i, v] of S.parcels) if (v.fx && v.fx.m && v.fx.m.length) this.list.push(i);
       if (this.edit && !this.list.includes(this.edit.i)) this.list.push(this.edit.i);
     }
-    for (const k of [...MACHINE_KEYS, 'fxitem', 'fxcell']) r.begin(m[k]);
+    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, 'fxitem', 'fxcell']) r.begin(m[k]);
     for (const k of MACHINE_KEYS) r.begin(this.g[k]);
     const col = (i) => { const v = S.parcels.get(i); const n = v && v.o.startsWith('n:') ? S.nations.get(v.o.slice(2)) : null; return n ? hex(n.color) : hex('#8f7f62'); };
     for (const i of this.list) {
@@ -58,6 +64,13 @@ export class FxView {
         const sp = run && SPIN[k] ? SPIN[k] : 0;
         const piv = k === 'lumber' ? [0.42, -0.05] : k === 'saw' ? [0.6, 0.12] : [0, 0];
         r.add(m[k], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1, sp, piv[0], piv[1]);
+        if (k === 'field' && mm[4]) {
+          // 작물: 자동 밭은 늘 무르익은 모습이 오르내림, 손 밭은 심은 뒤 자란 만큼
+          const g = st && st.auto ? 0.65 + 0.35 * Math.abs(Math.sin(t * 0.3 + x + y)) : fieldGrowth(mm, now(), growOf(v));
+          const ripe = g >= 1, sc = 0.25 + 0.75 * g;
+          const col = mm[4] === 'wheat' ? (ripe ? [0.92, 0.74, 0.3] : [0.45 + 0.3 * g, 0.62, 0.25]) : [0.3 + 0.1 * g, 0.55, 0.22];
+          r.add(m['crop' + mm[4]], cx, gy + 0.04, cz, (x * 7 + y * 3) % 4 * 0.2, col[0], col[1], col[2], sc);
+        }
         if (k !== 'belt') continue;
         // 컨베이어 위 짐: 흐름(개/초)에 맞춰 간격을 두고 움직인다
         const L = sol.load.get(y * 8 + x);
@@ -89,13 +102,14 @@ export class FxView {
         r.add(this.g[gh.k], cx, groundH(cx, cz) + 0.01, cz, -gh.d * Math.PI / 2, c[0], c[1], c[2], 1);
       }
     }
-    for (const k of [...MACHINE_KEYS, 'fxitem', 'fxcell']) r.upload(m[k]);
+    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, 'fxitem', 'fxcell']) r.upload(m[k]);
     for (const k of MACHINE_KEYS) r.upload(this.g[k]);
   }
-  shadow() { for (const k of MACHINE_KEYS) this.r.shadowDraw(this.m[k]); }
+  shadow() { for (const k of [...MACHINE_KEYS, ...CROP_KEYS]) this.r.shadowDraw(this.m[k]); }
   draw() {
     const r = this.r;
     for (const k of MACHINE_KEYS) r.draw(this.m[k]);
+    for (const k of CROP_KEYS) r.draw(this.m[k], 0, 1, false);
     r.draw(this.m.fxitem);
     if (this.edit) { r.draw(this.m.fxcell, 0, 0.38, false); for (const k of MACHINE_KEYS) r.draw(this.g[k], 0, 0.55, false); }
   }

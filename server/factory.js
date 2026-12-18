@@ -13,7 +13,7 @@ export function machineCellFn(parcels) {
     const v = parcels.get(parcelIndex(x, y));
     if (!v || !v.fx || !v.fx.m || !v.fx.m.length) return false;
     const o = parcelOrigin(parcelIndex(x, y)), lx = Math.floor(x - o.x), ly = Math.floor(y - o.y);
-    return v.fx.m.some((mm) => mm[0] === lx && mm[1] === ly);
+    return v.fx.m.some((mm) => mm[0] === lx && mm[1] === ly && mm[2] !== 'field' && mm[2] !== 'rail');
   };
 }
 
@@ -28,7 +28,7 @@ export const factory = {
   settleFx(i, pc, now) {
     const fx = pc.fx;
     if (!fx) return null;
-    const sol = solve(fx, this.fxNodeAt(i));
+    const sol = solve(fx, this.fxNodeAt(i), { grow: this.growOf(pc) });
     const dt = Math.min(FACTORY.maxCatchSec, Math.max(0, (now - (fx.t || now)) / 1000));
     if (dt > 0) accrue(fx, sol, dt);
     fx.t = now;
@@ -53,6 +53,7 @@ export const factory = {
     const fx = pc.fx || { m: [], st: {}, t: now };
     if (fx.m.some((mm) => mm[0] === x && mm[1] === y)) return '이미 기계가 있는 칸이에요.';
     if (fx.m.length >= FACTORY.maxPerParcel) return `한 땅에 기계는 ${FACTORY.maxPerParcel}개까지예요.`;
+    if (def.field && (pc.fx && pc.fx.m.filter((q) => q[2] === 'field').length >= 40)) return '밭은 한 땅에 40칸까지예요.';
     const o = parcelOrigin(i), wx = o.x + x + 0.5, wy = o.y + y + 0.5;
     if (tileAt(wx, wy) === T.WATER || tileAt(wx, wy) === T.MOUNT) return '물·산에는 놓을 수 없어요.';
     for (const [ax, ay] of [[0, 0], [-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]]) if (buildingAt(wx + ax, wy + ay)) return '건물이 있는 자리예요.';
@@ -62,7 +63,7 @@ export const factory = {
     for (const [k, v] of Object.entries(def.cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
     this.settleFx(i, pc, now);
     for (const [k, v] of Object.entries(def.cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
-    fx.m.push([x, y, m.k, d]);
+    fx.m.push(def.field ? [x, y, m.k, d, null, 0] : [x, y, m.k, d]);
     pc.fx = fx;
     this.mark('pc:' + i); this.mark('p:' + p.id);
     this.sendTo(p.id, this.me(p));

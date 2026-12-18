@@ -1,7 +1,8 @@
 // 공장 만들기 화면: 땅 위 칸을 눌러 기계를 놓고, 같은 칸을 다시 누르면 방향을 돌리고, 치우기 도구로 치운다.
 // 판정은 서버(server/factory.js). 여기서는 미리보기(놓을 수 있나)와 명령만.
-import { FACTORY, RES, NODES } from '../shared/data.js';
-import { solve, storeCap } from '../shared/factory.js';
+import { FACTORY, RES, NODES, CROPS } from '../shared/data.js';
+import { solve, storeCap, fieldGrowth } from '../shared/factory.js';
+import { growOf } from './fxscene.js';
 import { parcelIndex, parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
 import { S, now } from './state.js';
 
@@ -24,13 +25,16 @@ export function fxSummary(i, v, scene) {
   const sol = scene.fx.solOf(i, v), st = fxStore(i, v, sol);
   const items = Object.entries(st).filter(([, n]) => n >= 1).map(([k, n]) => (k === 'gold' ? `💰 ${Math.floor(n)}골드` : `${RES[k].name} ${Math.floor(n)}`));
   const flow = [...Object.entries(sol.store).map(([k, r]) => `${RES[k].name} ${fmtRate(r)}`), ...(sol.gold ? [`💰 ${fmtRate(sol.gold)}`] : [])];
-  return `🏭 기계 ${v.fx.m.length}개${flow.length ? ' · ' + flow.join(', ') : ' · 흐름 없음'}${items.length ? `<br>📦 ${items.join(', ')}` : ''}`;
+  const fields = v.fx.m.filter((q) => q[2] === 'field');
+  const ripe = fields.filter((q) => q[4] && !(sol.mach.get(q[1] * 8 + q[0]) || {}).auto && fieldGrowth(q, now(), growOf(v)) >= 1).length;
+  const farmTxt = fields.length ? ` · 🌾 밭 ${fields.length}칸${ripe ? ` (다 자람 ${ripe})` : ''}` : '';
+  return `🏭 기계 ${v.fx.m.length - fields.length}개${farmTxt}${flow.length ? ' · ' + flow.join(', ') : ''}${items.length ? `<br>📦 ${items.join(', ')}` : ''}`;
 }
 
 export class FxEdit {
   constructor(ui, scene) {
     this.ui = ui; this.scene = scene;
-    this.active = false; this.i = -1; this.k = 'belt'; this.d = 0; this.tool = 'put';
+    this.active = false; this.i = -1; this.k = 'belt'; this.d = 0; this.tool = 'put'; this.crop = 'wheat';
     this.el = document.createElement('div');
     this.el.id = 'fxbar'; this.el.className = 'hidden';
     document.body.appendChild(this.el);
@@ -41,7 +45,7 @@ export class FxEdit {
       if (k === 'r') { this.d = (this.d + 1) & 3; this.refreshGhost(); this.render(true); }
       else if (k === 'escape') this.close();
       else if (k === 'x') { this.tool = 'del'; this.render(true); }
-      else if (/^[1-8]$/.test(k)) { this.k = Object.keys(FACTORY.kinds)[+k - 1]; this.tool = 'put'; this.refreshGhost(); this.render(true); }
+      else if (/^[0-9]$/.test(k)) { this.k = Object.keys(FACTORY.kinds)[(+k + 9) % 10]; this.tool = 'put'; this.refreshGhost(); this.render(true); }
     });
   }
   open(i) {
@@ -89,6 +93,7 @@ export class FxEdit {
     this.last = c;
     const mm = this.machineAt(c);
     if (this.tool === 'del') { if (mm) this.ui.send({ t: 'fxdel', i: this.i, x: c.x, y: c.y }); return; }
+    if (mm && mm[2] === 'field' && this.k === 'field') { this.ui.send({ t: 'plant', i: this.i, x: c.x, y: c.y, c: this.crop }); return; }
     if (mm) { this.ui.send({ t: 'fxrot', i: this.i, x: c.x, y: c.y }); return; }
     if (!this.canPut(c)) {
       const def = FACTORY.kinds[this.k];
@@ -107,6 +112,9 @@ export class FxEdit {
     else if (a === 'rot') this.d = (this.d + 1) & 3;
     else if (a === 'del') this.tool = this.tool === 'del' ? 'put' : 'del';
     else if (a === 'take') this.ui.send({ t: 'fxtake', i: this.i });
+    else if (a === 'crop') this.crop = b.dataset.c;
+    else if (a === 'plantall') this.ui.send({ t: 'plant', i: this.i, all: 1, c: this.crop });
+    else if (a === 'harvest') this.ui.send({ t: 'harvest', i: this.i });
     else if (a === 'done') { this.close(); return; }
     this.refreshGhost();
     this.render(true);
@@ -128,7 +136,9 @@ export class FxEdit {
       <div class="fxtools">${tools}</div>
       <div class="fxrow"><button class="btn small" data-f="rot">↻ 방향 ${arrows[this.d]}</button>
       <button class="btn small ${this.tool === 'del' ? 'danger' : ''}" data-f="del">🗑 치우기${this.tool === 'del' ? ' (켜짐)' : ''}</button>
-      <small class="desc">${FACTORY.kinds[this.k].desc} · 같은 칸 다시 누르면 방향 돌리기</small></div>`;
+      <button class="btn small" data-f="harvest">🌾 다 자란 것 거두기</button>
+      <small class="desc">${FACTORY.kinds[this.k].desc} · 같은 칸 다시 누르면 ${this.k === 'field' ? '씨 뿌리기' : '방향 돌리기'}</small></div>
+      ${this.k === 'field' ? `<div class="fxrow">${Object.entries(CROPS).map(([k, c]) => `<button class="btn small ${this.crop === k ? 'primary' : ''}" data-f="crop" data-c="${k}">${c.name} <small>${Math.round(c.grow / 60 * 10) / 10}분 · ${c.yield}개 · 씨 ${c.seed}골드</small></button>`).join('')}<button class="btn small" data-f="plantall">🌱 빈 밭 모두 심기</button></div>` : ''}`;
     if (force || html !== this.html) { this.html = html; this.el.innerHTML = html; }
   }
 }

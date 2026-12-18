@@ -691,6 +691,12 @@ export function shellGeo(kind, xs, lv) {
   }
   return b.done();
 }
+// 방앗간 풍차 축 높이 (안 단위) — 셰이더 회전 축
+export function millHub(xs) {
+  const R = roomDims('mill', xs), T = 0.36, ow = R.W / 2 + T, od = R.D / 2 + T, top = R.floors * R.H;
+  const along = R.W >= R.D, rz = along ? 2 * od : 2 * ow, rh = Math.max(1.4, rz * 0.42);
+  return top + rh * 0.6 - 0.04;
+}
 // 바깥 모양의 굴뚝 꼭대기 (연기용, 안 단위). 연기가 없으면 null
 export function shellChimney(kind, xs) {
   if (kind === 'tower' || kind === 'barracks' || kind === 'warehouse') return null;
@@ -745,6 +751,25 @@ function extras(b, kind, ow, od, top, rh, zf, dw, lv) {
     b.box(0, top - 1.25, zf + 0.18, 0.3, 0.25, 0.24, WOOD);
     for (let i = 0; i < 3; i++) b.box(dw / 2 + 0.55 + (i % 2) * 0.4, -0.04 + Math.floor(i / 2) * 0.32, zf + 0.11, 0.32, 0.32, 0.26, i % 2 ? WOOD : WOODL, 0.1 * i);
     b.box(-dw / 2 - 0.6, -0.04, zf + 0.11, 0.34, 0.34, 0.26, WOODL, 0.1);
+  } else if (kind === 'farm') {
+    // 농가: 건초 더미, 울타리, 수레바퀴, 우유통
+    for (let i = 0; i < 3; i++) b.hcyl(ow + 0.14, 0.2 + (i === 2 ? 0.36 : 0), -od + 0.8 + (i % 2) * 0.55 + (i === 2 ? 0.27 : 0), 0.16, 0.5, hex('#d8b65a'), Math.PI / 2, 10);
+    for (let k = 0; k < 5; k++) b.box(-ow - 0.1, -0.04, -od + 0.5 + k * 0.6, 0.06, 0.7, 0.06, WOOD);
+    for (const y of [0.25, 0.55]) b.box(-ow - 0.1, y, -od + 1.7, 0.04, 0.06, 2.45, WOODL);
+    b.hcyl(dw / 2 + 0.7, 0.42, zf + 0.1, 0.4, 0.06, WOOD, Math.PI / 2, 12).hcyl(dw / 2 + 0.7, 0.42, zf + 0.13, 0.08, 0.06, WOODD, Math.PI / 2, 8);
+    b.cyl(-dw / 2 - 0.6, -0.04, zf + 0.12, 0.14, 0.5, hex('#b9c0c6'), 10);
+  } else if (kind === 'mill') {
+    // 방앗간: 앞 지붕 꼭대기에 도는 풍차 날개 (파트 11, 축은 앞뒤)
+    const hy = top + rh * 0.6;
+    b.hcyl(0, hy, zf + 0.12, 0.16, 0.24, WOODD, Math.PI / 2, 10);
+    b.P(11);
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
+      b.box(ca * 0.85, hy - 0.04 + sa * 0.85, zf + 0.26, Math.abs(ca) * 1.7 + 0.08, Math.abs(sa) * 1.7 + 0.08, 0.05, WOODL);
+      b.box(ca * 1.0 + (-sa) * 0.18, hy - 0.04 + sa * 1.0 + ca * 0.18, zf + 0.28, Math.abs(ca) * 1.2 + Math.abs(sa) * 0.36, Math.abs(sa) * 1.2 + Math.abs(ca) * 0.36, 0.02, hex('#efe6cf'));
+    }
+    b.P(0);
+    for (let i = 0; i < 2; i++) b.box(dw / 2 + 0.55 + i * 0.4, -0.04, zf + 0.12, 0.32, 0.4, 0.24, hex('#e8dcc0'), 0.1 * i);   // 밀가루 포대
   } else if (kind === 'barracks') {
     // 깃대와 나라 깃발, 정면 방패 두 개, 과녁
     b.cyl(-ow - 0.12, -0.04, zf - 0.12, 0.06, top + rh + 1.4, IRON, 6).sphere(-ow - 0.12, top + rh + 1.4, zf - 0.12, 0.09, BRASS);

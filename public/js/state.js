@@ -20,7 +20,7 @@ setMachineAt((x, y) => {
   const i = parcelIndex(x, y), v = S.parcels.get(i);
   if (!v || !v.fx || !v.fx.m || !v.fx.m.length) return false;
   const o = parcelOrigin(i), lx = Math.floor(x - o.x), ly = Math.floor(y - o.y);
-  return v.fx.m.some((mm) => mm[0] === lx && mm[1] === ly);
+  return v.fx.m.some((mm) => mm[0] === lx && mm[1] === ly && mm[2] !== 'field' && mm[2] !== 'rail');
 });
 export function myNation() { return S.me && S.me.n ? S.nations.get(S.me.n) : null; }
 export function nodeAmount(id) {
