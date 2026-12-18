@@ -17,6 +17,7 @@ import { war } from './war.js';
 import { ai } from './ai.js';
 import { farm } from './farm.js';
 import { rail } from './rail.js';
+import { island } from './island.js';
 import { VERSION, BOAT,
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AI, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
@@ -24,7 +25,7 @@ import { VERSION, BOAT,
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
   nodeById, clipMove, posAt, walkable, setBlocker, setNodeGone, parcelOrigin, parcelInfo, parcelCenter, slotCenter, parcelIndex,
-  forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld,
+  forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld, tileAt, T, islandAt,
 } from '../public/shared/world.js';
 import { resolveBattle, armySize } from '../public/shared/combat.js';
 
@@ -1121,19 +1122,24 @@ export class Game {
     if (!this.near(p, parcelCenter(i), WORLD.parcel, now)) return '그 땅 가까이 가야 살 수 있어요.';
     const owner = p.nation ? 'n:' + p.nation : 'p:' + p.id;
     const owned = this.ownedBy(owner);
+    const countOwned = owned.filter((j) => !this.parcels.get(j).ann);   // 섬 편입 땅은 한도에 안 셈
     if (p.nation) {
       const n = this.nations.get(p.nation);
       if (rankOf(p.fame) < NATION.buildRankMin && n.emperor !== p.id) return '나라 땅은 기사 이상만 살 수 있어요.';
       const max = LAND.maxPerNationBase + LAND.maxPerNationPerMember * n.members.length;
-      if (owned.length >= max) return `나라 땅은 최대 ${max}필지예요.`;
-      if (!owned.some((j) => Math.abs(j % PARCELS_PER_ROW - i % PARCELS_PER_ROW) + Math.abs(Math.floor(j / PARCELS_PER_ROW) - Math.floor(i / PARCELS_PER_ROW)) <= 2))
-        return '나라 땅 근처(2칸 이내)만 넓힐 수 있어요.';
-    } else if (owned.length >= LAND.maxPerPlayer) return `개인은 최대 ${LAND.maxPerPlayer}필지까지예요.`;
+      if (countOwned.length >= max) return `나라 땅은 최대 ${max}필지예요.`;
+      // 섬은 바다 건너라 나라 땅과 안 이어짐: 그 섬에 첫 땅은 어디든 살 수 있고(교두보), 그다음부터는 그 섬 안의 나라 땅 근처만
+      const ci = parcelCenter(i), isl = islandAt(ci.x, ci.y);
+      const near2 = (j) => Math.abs(j % PARCELS_PER_ROW - i % PARCELS_PER_ROW) + Math.abs(Math.floor(j / PARCELS_PER_ROW) - Math.floor(i / PARCELS_PER_ROW)) <= 2;
+      const base = isl ? owned.filter((j) => { const c = parcelCenter(j); return islandAt(c.x, c.y) === isl; }) : owned;
+      if (base.length ? !base.some(near2) : !isl) return '나라 땅 근처(2칸 이내)만 넓힐 수 있어요.';
+    } else if (countOwned.length >= LAND.maxPerPlayer) return `개인은 최대 ${LAND.maxPerPlayer}필지까지예요.`;
     if (p.gold < info.price) return `돈이 부족해요 (${info.price}골드).`;
     p.gold -= info.price;
     this.parcels.set(i, { o: owner, b: [null, null, null, null] });
     this.mark('pc:' + i); this.mark('p:' + p.id);
     this.sendParcel(i);
+    this.checkIslandAnnex(owner, i);   // 섬의 2/3를 사면 나머지 땅도 이 나라 것
     this.addXp(p, 15);
     this.quest(p, 'land', 1);
     this.sendTo(p.id, this.me(p));
@@ -1145,6 +1151,7 @@ export class Game {
     const pc = this.parcels.get(i);
     if (!pc) return { err: '주인 없는 땅이에요.' };
     if (pc.au) return { err: '이미 경매 중인 땅이에요.' };
+    if (pc.ann) return { err: '섬 편입 땅은 팔 수 없어요.' };
     const n = p.nation && this.nations.get(p.nation);
     let kind = null;
     if (pc.o === 'p:' + p.id) kind = 'p';
@@ -1504,6 +1511,7 @@ export class Game {
     const slots = def.walkin ? regionSlots(size, slot) : [slot];
     if (!slots) return '그 자리에는 그 크기로 지을 수 없어요.';
     if (slots.some((q) => pc.b[q])) return slots.length > 1 ? '고른 칸에 이미 건물이 있어요.' : '이미 건물이 있어요.';
+    if (slots.some((q) => { const c = slotCenter(i, q); return tileAt(c.x, c.y) === T.WATER; })) return '물 위에는 지을 수 없어요.';
     if (pc.fx && pc.fx.m.some((mm) => slots.includes((mm[0] >> 2) + 2 * (mm[1] >> 2)))) return '그 칸에 공장 기계가 있어요. 먼저 치워 주세요.';
     if (!this.near(p, slotCenter(i, slot), PLAYER.interactRange + 2 + (slots.length > 1 ? 4 : 0), now)) return '지을 곳 가까이 가야 해요.';
     const mult = def.walkin ? WALKIN.costMult[size] : 1;
@@ -1947,4 +1955,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail);
+Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island);

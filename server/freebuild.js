@@ -1,7 +1,7 @@
 // 자유 건축: 땅 크기 고르기(만들기) → 블록 저장(재료 차액 정산) → 철거(재료 반환). Game 클래스에 붙는다.
 import { PLAYER, RES, WORLD } from '../public/shared/data.js';
 import { regionSlots, checkBlocks, costOf, countMats } from '../public/shared/freebuild.js';
-import { parcelOrigin } from '../public/shared/world.js';
+import { parcelOrigin, slotCenter, tileAt, T } from '../public/shared/world.js';
 
 
 export const freeBuild = {
@@ -54,6 +54,7 @@ export const freeBuild = {
     const slots = regionSlots(String(m.size), m.s);
     if (!slots) return '그 자리에는 그 크기로 지을 수 없어요.';
     if (slots.some((s) => pc.b[s])) return '고른 칸에 이미 건물이 있어요.';
+    if (slots.some((s) => { const c = slotCenter(m.i, s); return tileAt(c.x, c.y) === T.WATER; })) return '물 위에는 지을 수 없어요.';
     if (!this.fbNear(p, m.i, m.s, now)) return '지을 곳 가까이 가야 해요.';
     const base = { k: 'custom', lv: 1, done: 0, ...(r.own ? { own: r.own } : {}) };
     for (const s of slots) pc.b[s] = s === m.s ? { ...base, by: p.id, bn: p.name, cb: { sz: String(m.size), v: [] } } : { ...base, ref: m.s };

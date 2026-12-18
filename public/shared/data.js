@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-18f';
+export const VERSION = '2026-12-18g';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -467,6 +467,10 @@ export const ISLANDS = [
   { name: '거북섬', x: 62, y: 470, r: 26 },
   { name: '보물섬', x: 452, y: 474, r: 24 },
 ];
+// 섬 편입: 한 나라가 섬의 살 수 있는 땅(필지)의 annexRate 이상을 가지면, 그 섬의 나머지 필지(물가·바다 포함)가 그 나라 땅이 된다.
+export const ISLAND_RULE = {
+  annexRate: 2 / 3,
+};
 export const BOAT = {
   cost: 400,          // 배 값 (중앙 시장에서 한 번 사면 계속 씀)
 };

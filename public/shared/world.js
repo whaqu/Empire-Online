@@ -276,6 +276,21 @@ export function parcelInfo(i) {
   return info;
 }
 
+// 섬 하나에 속한 필지 (중심이 섬 안인 것). land = 살 수 있는 땅, rest = 나머지(물가·바다·요새 등)
+const islandParcelCache = new Map();
+export function islandParcels(il) {
+  let r = islandParcelCache.get(il);
+  if (r) return r;
+  r = { land: [], rest: [] };
+  for (let i = 0; i < PARCELS_PER_ROW * PARCELS_PER_ROW; i++) {
+    const c = parcelCenter(i);
+    if (Math.hypot(c.x - il.x, c.y - il.y) > il.r * 1.6 || islandAt(c.x, c.y) !== il) continue;
+    (parcelInfo(i).kind === 'land' && parcelInfo(i).buyable ? r.land : r.rest).push(i);
+  }
+  islandParcelCache.set(il, r);
+  return r;
+}
+
 export function parcelsAdjacent(a, b) {
   const ax = a % PARCELS_PER_ROW, ay = Math.floor(a / PARCELS_PER_ROW);
   const bx = b % PARCELS_PER_ROW, by = Math.floor(b / PARCELS_PER_ROW);
