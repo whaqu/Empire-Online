@@ -77,7 +77,8 @@ export const ai = {
     this.aiOn = on;
   },
   aiTick(now) {
-    if (!this.humansOnline()) { if (this.aiOn) this.aiOnline(false, now); return; }
+    // 사람이 없거나 사용량 절약 모드(무료 한도 70%↑)면 AI는 쉰다 → 새 가입·접속이 막히지 않게
+    if (!this.humansOnline() || this.usageLevel() >= 1) { if (this.aiOn) this.aiOnline(false, now); return; }
     if (now - (this.aiLast || 0) < AI.thinkMs) return;
     this.aiLast = now;
     this.aiEnsure(now);
@@ -88,7 +89,7 @@ export const ai = {
       try { this.aiThink(p, this.online.get(p.id), now); } catch (e) { p.ai.st = 'idle'; p.ai.next = now + 5000; }
     }
   },
-  aiAwake() { return this.humansOnline(); },
+  aiAwake() { return this.humansOnline() && this.usageLevel() < 1; },
   aiCmd(p, conn, t, m, now) {
     const fn = this['c_' + t];
     const r = fn ? fn.call(this, p, { t, ...m }, now, conn) : '없는 명령';

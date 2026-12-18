@@ -232,7 +232,7 @@ export const WAR = {
 // 나라에 들지 않고 땅도 사지 않는다. 사람이 아무도 없으면 쉰다 (알람 요청 0). 저장은 모아서 saveEverySec 마다.
 export const AI = {
   count: 6,
-  thinkMs: 2000,         // 생각 주기 (사람이 있을 때만)
+  thinkMs: 4000,         // 생각 주기 (사람이 있을 때만). 알람 = 요청이라 하루 최대 약 2만
   saveEverySec: 120,
   townR: 34,             // 시장 중심에서 이 거리 안에서만 캔다
   bagFill: 30,           // 이만큼 모이면 팔러 감
