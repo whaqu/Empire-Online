@@ -4,6 +4,7 @@
 // store: { put(key, obj), del(key) }   — 변경분만 쓴다
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
+import { gifts } from './gifts.js';
 import { checkLayout, furnitureOf, roomDims, isWalkin, walkinGeo, growOptions, starterFor } from '../public/shared/interior.js';
 import { regionSlots } from '../public/shared/freebuild.js';
 import { natMarket } from './natmarket.js';
@@ -75,6 +76,7 @@ export class Game {
     setNodeGone((id) => this.nodeGone(id));   // 철거한 나무·바위는 안 막음
     setMachineAt(machineCellFn(this.parcels));   // 공장 기계도 못 지나감
     this.purgeLegacy();
+    this.giveAllGifts();
   }
 
   loadRow(key, v) {
@@ -444,6 +446,7 @@ export class Game {
   }
 
   snapshot(p, now) {
+    this.giveGifts(p);
     const parcels = [];
     for (const [i, v] of this.parcels) parcels.push([i, pubParcel(v)]);
     const nodes = [];
@@ -1944,4 +1947,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail);
+Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail);

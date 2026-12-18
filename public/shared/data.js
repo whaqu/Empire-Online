@@ -470,3 +470,8 @@ export const BOAT = {
   islandOre: 0.45,    // 섬 바위지대 광맥 중 철광맥 비율 (육지는 20%)
 };
 
+
+// 🎁 운영자 선물: 이름이 같은 사람에게 한 번만 준다 (id로 중복 방지). found: true = 건국 비용(NATION.foundCost)만큼.
+export const GIFTS = [
+  { id: 'g20261218-cheetos-found', name: '치토스', found: true },
+];
