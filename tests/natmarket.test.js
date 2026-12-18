@@ -123,3 +123,23 @@ test('황제는 국고 골드를 꺼내고, 시장에서 국고로 살 수 있�
   a.send({ t: 'treasbuy', res: 'stone', n: 10 });
   assert.equal(n.stock.stone, 10); assert.equal(n.gold, 300 - 10 * RES.stone.buy);
 });
+
+test('황제는 국고 자원을 꺼내고, 백성을 추방할 수 있다', async () => {
+  const { setup } = await import('./helpers.js');
+  const W = await import('../public/shared/world.js');
+  const { NATION } = await import('../public/shared/data.js');
+  const t = setup(); const { game, join, teleport } = t;
+  const a = join('자원왕'), b = join('쫓겨날');
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res)) pi++;
+  const c = W.parcelCenter(pi); teleport(a, c.x, c.y); a.p.gold = 1000; a.send({ t: 'land', i: pi });
+  Object.assign(a.p.bag, NATION.foundCost); a.send({ t: 'found', name: '자원나라', i: pi });
+  const n = game.nations.get(a.p.nation); n.stock.iron = 50; a.p.bag = {};
+  a.send({ t: 'treaswd', res: 'iron', n: 20 });
+  assert.equal(n.stock.iron, 30); assert.equal(a.p.bag.iron, 20);
+  b.send({ t: 'join', n: n.id });
+  assert.equal(b.p.nation, n.id);
+  b.send({ t: 'kick', p: a.p.id });
+  assert.equal(a.p.nation, n.id, '백성은 추방 못 함');
+  a.send({ t: 'kick', p: b.p.id });
+  assert.equal(b.p.nation, null); assert.ok(!n.members.includes(b.p.id));
+});

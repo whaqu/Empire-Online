@@ -6,11 +6,33 @@ const clampInt = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, 
 const bagCount = (bag) => Object.keys(RES).reduce((s, k) => s + (bag[k] || 0), 0);
 
 export const natMarket = {
+  // 황제: 백성 추방 (그 사람은 무소속, 분양 땅·임대·매물은 정리)
+  c_kick(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || n.emperor !== p.id) return '황제만 추방할 수 있어요.';
+    const q = this.players.get(m.p);
+    if (!q || q.nation !== n.id || q.id === p.id) return;
+    this.c_leave(q, {}, now);
+    this.toast(q.id, `「${n.name}」에서 추방되었어요.`);
+    for (const pid of n.members) this.toast(pid, `👑 ${q.name}님이 「${n.name}」에서 추방되었어요.`);
+  },
   // 황제: 국고 골드 꺼내기 (모두에게 알림 → 투명하게)
   c_treaswd(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
     if (!n || n.emperor !== p.id) return '황제만 국고에서 꺼낼 수 있어요.';
     this.settleNation(n, now);
+    // 자원 꺼내기 (가방 칸만큼)
+    if (m.res && RES[m.res]) {
+      const r = m.res, room = this.capOf(p, now) - Object.keys(RES).reduce((t, k) => t + (p.bag[k] || 0), 0);
+      const cnt = Math.max(0, Math.min(Math.floor(Number(m.n) || 0), n.stock[r] || 0, room));
+      if (cnt < 1) return (n.stock[r] || 0) < 1 ? `국고에 ${RES[r].name}이(가) 없어요.` : '가방 공간이 부족해요.';
+      n.stock[r] -= cnt; p.bag[r] = (p.bag[r] || 0) + cnt;
+      this.mark('n:' + n.id); this.mark('p:' + p.id);
+      this.sendNation(n, now); this.sendTo(p.id, this.me(p));
+      for (const pid of n.members) if (pid !== p.id) this.toast(pid, `👑 황제 ${p.name}님이 국고에서 ${RES[r].name} ${cnt}개를 꺼냈어요.`);
+      this.toast(p.id, `국고에서 ${RES[r].name} ${cnt}개를 꺼냈어요.`);
+      return;
+    }
     const g = Math.floor(Number(m.gold) || 0);
     if (g < 1) return;
     if (g > n.gold) return `국고에 ${Math.floor(n.gold)}골드뿐이에요.`;

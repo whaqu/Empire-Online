@@ -940,7 +940,8 @@ export class UI {
       h += `<h4>국고 <small>(자원별 최대 ${nx.cap})</small></h4><div class="cost" style="font-size:14px">${resChip('gold', nx.gold)}`;
       for (const k of RES_KEYS) if (nx.stock[k]) h += resChip(k, nx.stock[k]);
       h += '</div>';
-      if (emp) h += `<div class="row stallform"><label>국고에서 꺼내기 (골드)<input id="treaswd" type="number" min="1" max="${Math.floor(nx.gold)}" value="${Math.min(100, Math.floor(nx.gold))}"></label><button class="btn primary" data-s="treaswd">💰 꺼내기</button><small class="desc">꺼내면 백성 모두에게 알림이 가요.</small></div>`;
+      if (emp) h += `<div class="row stallform"><label>국고에서 꺼내기 (골드)<input id="treaswd" type="number" min="1" max="${Math.floor(nx.gold)}" value="${Math.min(100, Math.floor(nx.gold))}"></label><button class="btn primary" data-s="treaswd">💰 꺼내기</button><small class="desc">꺼내면 백성 모두에게 알림이 가요.</small></div>
+      if (emp) { const have = RES_KEYS.filter((k) => nx.stock[k] >= 1); if (have.length) h += `<div class="row stallform"><label>자원 꺼내기<select id="treasres">${have.map((k) => `<option value="${k}">${RES[k].name} (${Math.floor(nx.stock[k])})</option>`).join('')}</select></label><label>개수<input id="treasn" type="number" min="1" value="10"></label><button class="btn" data-s="treasres">📦 꺼내기</button></div>`; }
       if (emp && nx.req.length) {
         h += '<h4>합류 신청</h4><div class="list">';
         for (const id of nx.req) h += `<div class="item"><div class="grow name">${esc(this.pname(id))}</div><button class="btn small primary" data-s="approve" data-p="${id}" data-ok="1">승인</button><button class="btn small" data-s="approve" data-p="${id}" data-ok="0">거절</button></div>`;
@@ -956,7 +957,7 @@ export class UI {
       const online = S.players.has(m.id);
       const fbOk = (n.fbok || []).includes(m.id);
       const permBtn = n.emp === S.you && m.id !== S.you ? `<button class="btn small ${fbOk ? 'primary' : ''}" data-s="fbperm" data-p="${m.id}" data-on="${fbOk ? 0 : 1}">🧱 ${fbOk ? '건축 허락됨' : '건축 허락'}</button>` : (fbOk ? '<span class="tag">🧱 건축</span>' : '');
-      h += `<div class="item"><div class="grow"><span class="name">${esc(m.name)}</span> <small>${m.id === n.emp ? '황제' : NATION.ranks[rankOf(m.fame)].name} · 명성 ${m.fame}</small></div>${online ? '<span class="tag good">접속</span>' : ''}${permBtn}</div>`;
+      h += `<div class="item"><div class="grow"><span class="name">${esc(m.name)}</span> <small>${m.id === n.emp ? '황제' : NATION.ranks[rankOf(m.fame)].name} · 명성 ${m.fame}</small></div>${online ? '<span class="tag good">접속</span>' : ''}${permBtn}${n.emp === S.you && m.id !== S.you ? `<button class="btn small danger" data-s="kick" data-p="${m.id}" data-n="${esc(m.name)}">추방</button>` : ''}</div>`;
     }
     h += `</div><p class="desc">궁전·창고 근처에서 국고에 기부하면 명성이 올라 계급이 바뀌어요 (시민 ${NATION.ranks[1].min} · 기사 ${NATION.ranks[2].min} · 귀족 ${NATION.ranks[3].min}). 기사 이상은 나라 건물을 지을 수 있어요.</p>
       <h4>다른 나라</h4><div class="list">`;
@@ -1152,6 +1153,8 @@ export class UI {
       case 'open': this.send({ t: 'open', v: d.v === '1' }); break;
       case 'approve': this.send({ t: 'approve', p: d.p, ok: d.ok === '1' }); break;
       case 'fbperm': this.send({ t: 'fbperm', p: d.p, on: d.on === '1' }); break;
+      case 'kick': if (confirm(`${d.n}님을 나라에서 추방할까요?`)) this.send({ t: 'kick', p: d.p }); break;
+      case 'treasres': { const r = $('treasres').value, c = Math.floor(+$('treasn').value || 0); if (c > 0) this.send({ t: 'treaswd', res: r, n: c }); break; }
       case 'leave': if (confirm('정말 나라를 떠날까요? 내 땅은 나라에 남아요.')) this.send({ t: 'leave' }); break;
       case 'train': this.send({ t: 'train', u: d.u, n: +d.n }); break;
       case 'war': if (confirm(`선전포고할까요? ${Math.round(NATION.warDelaySec / 60)}분 뒤부터 서로 공격할 수 있어요.`)) this.send({ t: 'war', n: d.n }); break;
