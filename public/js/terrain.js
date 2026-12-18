@@ -1,7 +1,7 @@
 // 지형 청크: 꼭짓점마다 주변 타일 색을 섞고 부드러운 법선을 써서 타일 경계가 보이지 않게 한다.
 // 물은 따로 메시를 만들어 깊이(얕은 청록 → 깊은 파랑)와 물가 거품을 표현한다.
 import { WORLD } from '../shared/data.js';
-import { tileAt, T, mountAt, CHUNKS_PER_ROW } from '../shared/world.js';
+import { tileAt, T, mountAt, islandAt, CHUNKS_PER_ROW } from '../shared/world.js';
 import { hex } from './models.js';
 
 const S = WORLD.size, C = WORLD.chunk;
@@ -31,7 +31,8 @@ function corner(ix, iy) {
   if (v) return v;
   const ts = [tileAt(ix - 1, iy - 1), tileAt(ix, iy - 1), tileAt(ix - 1, iy), tileAt(ix, iy)];
   let h = (tileBase(ix - 1, iy - 1) + tileBase(ix, iy - 1) + tileBase(ix - 1, iy) + tileBase(ix, iy)) / 4;
-  const rough = ts.some((t) => t === T.MOUNT) ? 0.35 : ts.some((t) => t === T.ROCKY) ? 0.1 : ts.includes(T.TOWN) ? 0 : 0.04;
+  const flat = ts.every((t) => t === T.GRASS) && islandAt(ix, iy);   // 섬 경작지는 울퉁불퉁 없이 평평하게
+  const rough = ts.some((t) => t === T.MOUNT) ? 0.35 : ts.some((t) => t === T.ROCKY) ? 0.1 : ts.includes(T.TOWN) || flat ? 0 : 0.04;
   h += (h2(ix, iy) - 0.5) * rough;
   let c = [0, 0, 0];
   for (const t of ts) { const q = COL[t]; c[0] += q[0] / 4; c[1] += q[1] / 4; c[2] += q[2] / 4; }

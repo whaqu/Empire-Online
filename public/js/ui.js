@@ -4,7 +4,7 @@ import { ISLANDS, BOAT,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
 import {
-  nodeById, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs, chunk, CHUNKS_PER_ROW, PARCELS_PER_ROW,
+  nodeById, islandAt, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs, chunk, CHUNKS_PER_ROW, PARCELS_PER_ROW,
 } from '../shared/world.js';
 import { armySize } from '../shared/combat.js';
 import { S, now, myNation, nodeAmount } from './state.js';
@@ -524,7 +524,9 @@ export class UI {
     // 전쟁 중인 나라 땅: 황제는 여기로 출격
     if (owner && n && owner.id !== n.id && n.emp === S.you && n.wars && n.wars[owner.id] !== undefined) {
       const ready = now() >= n.wars[owner.id] + NATION.warDelaySec * 1000;
-      head += `<div class="row"><button class="btn danger" data-a="sortie" ${ready ? '' : 'disabled'}>⚔ 여기로 출격${ready ? '' : ' (전쟁 준비 중)'}</button></div>`;
+      const c0 = parcelCenter(n.cap), c1 = parcelCenter(sel.i);
+      if (islandAt(c0.x, c0.y) !== islandAt(c1.x, c1.y)) head += '<div class="desc">🏝 바다 건너 땅이라 일반 병력은 갈 수 없어요.</div>';
+      else head += `<div class="row"><button class="btn danger" data-a="sortie" ${ready ? '' : 'disabled'}>⚔ 여기로 출격${ready ? '' : ' (전쟁 준비 중)'}</button></div>`;
     }
     let body = natLandHtml(v);
     // 공장: 기계·흐름·창고, 고칠 권한이 있으면 「공장 만들기」
@@ -899,7 +901,7 @@ export class UI {
     h += t ? `<div class="item"><div class="grow"><div class="name">가방 ${bagCapFor(lv)}칸 → ${bagCapFor(lv + 1)}칸</div><small>${t.cost}골드 · ${lv + 1}/${BAG_TIERS.length}단계</small></div>
       <button class="btn small primary" data-s="bagup" ${me.gold >= t.cost ? '' : 'disabled'}>넓히기</button></div>` : '<div class="item desc">가방이 가장 큰 단계예요.</div>';
     h += '<h4>🚤 배</h4>';
-    h += me.boat ? `<div class="item desc">배가 있어요. 물가에서 물로 걸어 들어가면 배를 타요. 바다 건너 섬(${ISLANDS.map((i) => i.name).join('·')})에는 새 땅과 철광맥이 많아요.</div>`
+    h += me.boat ? `<div class="item desc">배가 있어요. 물가에서 물로 걸어 들어가면 배를 타요. 바다 건너 섬(${ISLANDS.map((i) => i.name).join('·')})은 나무·바위 없는 평평한 경작지라 밭·공장 짓기 좋아요.</div>`
       : `<div class="item"><div class="grow"><div class="name">작은 돛배</div><small>${BOAT.cost}골드 · 한 번 사면 계속 · 바다 건너 섬으로</small></div>
       <button class="btn small primary" data-s="boat" ${me.gold >= BOAT.cost ? '' : 'disabled'}>사기</button></div>`;
     return h;

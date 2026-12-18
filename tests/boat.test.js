@@ -18,13 +18,14 @@ test('섬: 가운데는 땅, 육지와는 바다로 떨어져 있다', () => {
   assert.equal(islandAt(CENTER.x, CENTER.y), null);
 });
 
-test('섬 바위지대에는 철광맥이 더 많다', () => {
-  let gold = 0, all = 0;
-  for (let cy = 0; cy < CHUNKS_PER_ROW; cy++) for (let cx = 0; cx < CHUNKS_PER_ROW; cx++) for (const n of chunk(cx, cy).nodes) {
-    if (!islandAt(n.x, n.y) || n.kind === 'tree') continue;
-    all++; if (n.kind === 'ore') gold++;
+test('섬은 평평한 경작지: 풀밭·모래·물뿐, 나무·바위 없음', () => {
+  for (const il of ISLANDS) {
+    for (let y = Math.floor(il.y - il.r * 1.3); y <= il.y + il.r * 1.3; y++) for (let x = Math.floor(il.x - il.r * 1.3); x <= il.x + il.r * 1.3; x++) {
+      if (!islandAt(x + 0.5, y + 0.5)) continue;
+      assert.ok([T.GRASS, T.SAND, T.WATER].includes(tileAt(x, y)), `${il.name} ${x},${y}`);
+    }
   }
-  if (all >= 10) assert.ok(gold / all > 0.25, `섬 철광맥 비율 ${gold}/${all}`);
+  for (let cy = 0; cy < CHUNKS_PER_ROW; cy++) for (let cx = 0; cx < CHUNKS_PER_ROW; cx++) for (const n of chunk(cx, cy).nodes) assert.ok(!islandAt(n.x, n.y), '섬에 나무·바위 없음');
 });
 
 test('물: 배 없으면 못 가고, 배 있으면 간다', () => {

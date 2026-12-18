@@ -79,3 +79,25 @@ test('자동 포탑·근위대·대포가 군대를 막는다', () => {
   assert.equal(game.armies.size, 0, '포탑·대포에 전멸');
   assert.ok(game.nations.has(B.n.id));
 });
+
+test('섬: 일반 병력은 섬으로 출격 못 함 (병사 그대로)', async () => {
+  const { ISLANDS } = await import('../public/shared/data.js');
+  const t = setup(); const { game, clock } = t;
+  const [A, B] = two(t);
+  const il = ISLANDS[0];
+  const ii = W.parcelIndex(il.x, il.y);
+  game.parcels.set(ii, { o: 'n:' + B.n.id, b: [null, null, null, null] });
+  A.pl.send({ t: 'war', n: B.n.id });
+  clock.advance(NATION.shieldMin * 60000 + NATION.warDelaySec * 1000 + 1000);
+  A.n.garrison = { inf: 20, cav: 0, art: 0 };
+  A.pl.send({ t: 'sortie', u: { inf: 20 }, ti: ii });
+  assert.equal(game.armies.size, 0);
+  assert.ok(A.pl.conn.errs().some((x) => x.includes('섬')));
+  assert.equal(A.n.garrison.inf, 20);
+  // 육지 목표로 나간 군대를 섬으로 돌릴 수도 없음
+  A.pl.send({ t: 'sortie', u: { inf: 20 }, ti: B.pi });
+  const a = [...game.armies.values()][0];
+  assert.ok(a);
+  A.pl.send({ t: 'army', id: a.id, cmd: 'go', ti: ii });
+  assert.equal(a.ti, B.pi);
+});

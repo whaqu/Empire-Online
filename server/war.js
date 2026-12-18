@@ -3,7 +3,11 @@
 //   st: 'go'(가는 중) · 'hold'(목표 땅에 서 있음: 싸우거나 점령) · 'back'(돌아가는 중) · 'idle'(쉬는 중)
 // 틱(1초)은 움직이거나 싸우는 군대가 있을 때만 돈다 → 알람 요청은 전쟁 중에만.
 import { WAR, UNITS, UNIT_KEYS, BUILDINGS, LEVEL_EFFECT_MULT, NATION } from '../public/shared/data.js';
-import { parcelCenter, parcelIndex, slotCenter, posAt, parcelsAdjacent } from '../public/shared/world.js';
+import { parcelCenter, parcelIndex, slotCenter, posAt, parcelsAdjacent, islandAt } from '../public/shared/world.js';
+
+// 섬: 일반 병력은 바다를 못 건넌다 (섬으로도, 섬에서 밖으로도). 같은 섬 안은 괜찮음.
+const SEA_MSG = '🏝 섬에는 일반 병력이 갈 수 없어요 (바다를 건너야 해요).';
+function seaBlocked(fx, fy, tx, ty) { return islandAt(fx, fy) !== islandAt(tx, ty); }
 import { isWalkin, walkinGeo } from '../public/shared/interior.js';
 
 const lvMult = (lv) => 1 + LEVEL_EFFECT_MULT * ((lv || 1) - 1);
@@ -51,6 +55,7 @@ export const war = {
     const err = this.warReady(n, o, now);
     if (err) return err;
     if ([...this.armies.values()].filter((a) => a.n === n.id).length >= WAR.maxArmies) return `군대는 동시에 ${WAR.maxArmies}개까지 나갈 수 있어요.`;
+    { const f = parcelCenter(n.capital), t = parcelCenter(ti); if (seaBlocked(f.x, f.y, t.x, t.y)) return SEA_MSG; }
     this.settleNation(n, now);
     const hp = {};
     let any = 0;
@@ -83,7 +88,8 @@ export const war = {
       if (!o || o.id === n.id) return '적 나라 땅을 골라 주세요.';
       const err = this.warReady(n, o, now);
       if (err) return err;
-      const to = parcelCenter(m.ti);
+      const to = parcelCenter(m.ti), cur = this.armyPos(a, now);
+      if (seaBlocked(cur.x, cur.y, to.x, to.y)) return SEA_MSG;
       a.ti = m.ti; a.st = 'go'; a.cp = 0; this.walkTo(a, now, to.x, to.y);
       this.mark('a:' + a.id); this.sendArmy(a);
     }

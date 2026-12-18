@@ -4,7 +4,7 @@
 //  - 지휘 모드: 내 군대 목록, 땅을 눌러 목표 → 출격·이리로·돌아오기
 //  - 메뉴 허브: 탭 하나짜리 창 (나·가방·나라·군사·시장·지도·접속자·대화·소식)
 import { PLAYER, NODES, RES, RES_KEYS, CROPS, FACTORY, BUILDINGS, NATION, UNITS, UNIT_KEYS, WAR } from '../shared/data.js';
-import { parcelIndex, parcelInfo, parcelCenter, posAt, CENTER, TOWN_R } from '../shared/world.js';
+import { parcelIndex, parcelInfo, parcelCenter, posAt, CENTER, TOWN_R, islandAt } from '../shared/world.js';
 import { fieldGrowth } from '../shared/factory.js';
 import { S, now, myNation, nodeAmount } from './state.js';
 import { growOf } from './fxscene.js';
@@ -16,6 +16,9 @@ const rankOf = (fame) => { let r = 0; NATION.ranks.forEach((x, k) => { if (fame 
 export const HUB_TABS = [['me', '👤', '나'], ['bag', '🎒', '가방'], ['nation', '👑', '나라'], ['army', '⚔', '군사'], ['market', '🪙', '시장'], ['map', '🗺', '지도'], ['online', '👥', '접속자'], ['chat', '💬', '대화'], ['news', '📰', '소식']];
 
 // ---------- 지금 할 수 있는 일 ----------
+// 일반 병력은 바다를 못 건넘 (서버 war.js와 같은 규칙)
+function seaBlock(n, ti) { const f = parcelCenter(n.cap), t = parcelCenter(ti); return islandAt(f.x, f.y) !== islandAt(t.x, t.y); }
+
 export function computeActions(ui) {
   const me = S.me, out = [];
   if (!me || S.inside) return out;
@@ -72,7 +75,7 @@ export function computeActions(ui) {
   } else if (mine) {
     if (!v.au) add('build', '🔨', '건설', () => ui.bm.open(i, null));
     if (!v.au && !v.b.some((b) => b && b.k === 'capital') && !n && S.parcels.size) add('found', '🏰', '나라 세우기', () => ui.open('found'));
-  } else if (v.o.startsWith('n:') && n && n.emp === S.you && n.wars && n.wars[v.o.slice(2)] !== undefined) {
+  } else if (v.o.startsWith('n:') && n && n.emp === S.you && n.wars && n.wars[v.o.slice(2)] !== undefined && !seaBlock(n, i)) {
     add('sortie', '⚔', '여기로 출격', () => ui.cmd.open(i));
   }
   return out.slice(0, 4);

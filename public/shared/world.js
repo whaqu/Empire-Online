@@ -1,6 +1,6 @@
 // 결정적 월드 생성: 서버와 클라이언트가 같은 시드로 같은 지형을 만든다.
 // 지도는 네트워크로 보내지 않는다. 청크 단위로 필요할 때만 계산한다.
-import { ISLANDS, BOAT, WORLD, NODES, NPC, LAND, FREEBUILD, NODE_BLOCK } from './data.js';
+import { ISLANDS, WORLD, NODES, NPC, LAND, FREEBUILD, NODE_BLOCK } from './data.js';
 import { occupancy, regionOrigin } from './freebuild.js';
 import { isWalkin, walkinGeo } from './interior.js';
 
@@ -67,6 +67,7 @@ export function tileAtRaw(x, y) {
   const h = heightAt(x + 0.5, y + 0.5);
   if (h < 0.36) return T.WATER;
   if (h < 0.40) return T.SAND;
+  if (islandAt(x + 0.5, y + 0.5)) return T.GRASS;   // 섬 = 평평한 경작지
   const mt = mountAt(x + 0.5, y + 0.5);
   if (mt > 0.665) return T.MOUNT;
   if (mt > 0.615) return T.ROCKY;
@@ -93,9 +94,8 @@ export function chunk(cx, cy) {
       if (t === T.FOREST && r < 0.32) kind = 0;
       else if (t === T.ROCKY && r < 0.2) {
         const r2 = hash(x, y, seed + 11);
-        const ore = islandAt(x + 0.5, y + 0.5) ? BOAT.islandOre : 0.2;   // 섬에는 철광맥이 많다
-        kind = r2 < (1 - ore) * 0.62 ? 1 : r2 < 1 - ore ? 2 : 3;
-      } else if (t === T.GRASS && r < 0.006) kind = 0; // 들판의 외딴 나무
+        kind = r2 < 0.5 ? 1 : r2 < 0.8 ? 2 : 3;
+      } else if (t === T.GRASS && r < 0.006 && !islandAt(x + 0.5, y + 0.5)) kind = 0; // 들판의 외딴 나무 (섬 경작지엔 없음)
       if (kind >= 0) {
         const id = key * C * C + ly * C + lx;
         byTile.set(ly * C + lx, nodes.length);

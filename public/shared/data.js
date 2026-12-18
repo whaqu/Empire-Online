@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-18b';
+export const VERSION = '2026-12-18c';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -457,7 +457,7 @@ export const SERVICE = {
   shop:   { items: { bread: { name: '빵', price: 5, xp: 2 }, polish: { name: '연장 손질', price: 20, xp: 6 }, map: { name: '지도', price: 30, xp: 9 } } },
 };
 
-// 🏝 섬과 배: 바다 위 섬(새 땅·철광맥이 많은 바위). 배를 한 번 사면 물 위로 다닐 수 있다.
+// 🏝 섬과 배: 바다 위 섬 = 평평한 경작지(풀밭만, 나무·바위·산 없음 → 밭·공장 짓기 좋음). 배를 한 번 사면 물 위로 다닐 수 있다.
 // 섬 위치는 지형을 만드는 값이라 바꾸면 그 자리 땅이 바뀐다 (이미 산 땅이 생기기 전 바다였던 곳만 고를 것).
 export const ISLANDS = [
   { name: '갈매기섬', x: 46, y: 46, r: 24 },
@@ -467,7 +467,6 @@ export const ISLANDS = [
 ];
 export const BOAT = {
   cost: 400,          // 배 값 (중앙 시장에서 한 번 사면 계속 씀)
-  islandOre: 0.45,    // 섬 바위지대 광맥 중 철광맥 비율 (육지는 20%)
 };
 
 
