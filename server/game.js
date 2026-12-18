@@ -13,9 +13,10 @@ import { stall } from './stall.js';
 import { landRes } from './landres.js';
 import { factory, machineCellFn, setMachineAt } from './factory.js';
 import { war } from './war.js';
+import { ai } from './ai.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
-  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
+  LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AI, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
@@ -61,6 +62,8 @@ export class Game {
     this.dirty = new Set();
     this.auctions = new Set();  // 경매 중인 필지 번호
     this.armies = new Map();    // 필드 군대 (server/war.js)
+    this.aiDirty = new Set();   // AI 저장 대기
+    this.aiOff = AI.count <= 0;
     this.leases = new Map();    // 입주자 pid -> { i, s } (집 임대)
     this.trades = new Map();    // 개인 거래 제안 (메모리만, 5분 뒤 만료)
     this.tradeSeq = 1;
@@ -90,8 +93,20 @@ export class Game {
   }
 
   // ---------- 저장 ----------
-  mark(key) { this.dirty.add(key); }
+  mark(key) {
+    // AI 주민·AI 나라(사람 없음)는 모아서 가끔 저장 (행 쓰기 절약)
+    const k = key.charCodeAt(0);
+    if (k === 112 && key[1] === ':') { const p = this.players.get(key.slice(2)); if (p && p.ai) { this.aiDirty.add(key); return; } }
+    else if (k === 110 && key[1] === ':') { const n = this.nations.get(key.slice(2)); if (n && n.ai && n.members.every((id) => (this.players.get(id) || {}).ai)) { this.aiDirty.add(key); return; } }
+    this.dirty.add(key);
+  }
   flush() {
+    const t = this.now || Date.now();
+    if (this.aiDirty.size && t - (this.aiSaved || 0) > AI.saveEverySec * 1000) {
+      this.aiSaved = t;
+      for (const key of this.aiDirty) this.dirty.add(key);
+      this.aiDirty.clear();
+    }
     for (const key of this.dirty) {
       const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
       const map = { p: this.players, n: this.nations, pc: this.parcels, nd: this.nodes, m: this.marches, f: this.forts, a: this.armies }[kind];
@@ -112,6 +127,7 @@ export class Game {
     if (u.day !== d) { u.day = d; u.req = 0; u.msgs = 0; u.rows = 0; this.mark('meta:0'); }
     if (kind === 'conn') { u.req++; this.mark('meta:0'); }
     else if (kind === 'msg') { u.msgs++; if (u.msgs % 400 === 0) this.mark('meta:0'); }
+    else if (kind === 'alarm') { u.req++; if (u.req % 200 === 0) this.mark('meta:0'); }
   }
   usageRatio() {
     const u = this.meta.usage;
@@ -290,7 +306,7 @@ export class Game {
       const o = this.players.get(b.own);
       if (o) { b.bn = o.name; this.mark('pc:' + i); migrated = true; }
     });
-    const old = [...this.players.values()].filter((q) => !q.pw);
+    const old = [...this.players.values()].filter((q) => !q.pw && !q.ai);
     for (const q of old) this.removePlayer(q, Date.now());
     if (old.length || migrated) this.flush();
     return old.length;
@@ -355,7 +371,7 @@ export class Game {
   pubPlayer(pid) {
     const p = this.players.get(pid);
     const c = this.online.get(pid);
-    return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in) };
+    return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in), ...(p.ai ? { ai: 1 } : {}) };
   }
   me(p) {
     return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null };
@@ -1733,6 +1749,7 @@ export class Game {
     }
     if (this.dueRent(now)) any = true;
     this.warTick(now);
+    if (!this.aiOff) this.aiTick(now);
     if (any) this.flush();
   }
 
@@ -1898,11 +1915,13 @@ export class Game {
     for (const i of this.auctions) { const pc = this.parcels.get(i); if (pc && pc.au) t = Math.min(t, pc.au.end); }
     t = Math.min(t, this.nextRent());
     if (this.warAwake()) t = Math.min(t, (this.warLast || this.now || Date.now()) + WAR.tickMs);
+    if (!this.aiOff && this.aiAwake()) t = Math.min(t, (this.aiLast || 0) + AI.thinkMs);
     return t;
   }
 
   alarm(now) {
     this.now = now;
+    this.usageTick(now, 'alarm');
     this.processDue(now);
     this.flush();
   }
@@ -1911,4 +1930,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, natMarket, residents, freeBuild, stall, landRes, factory, war);
+Object.assign(Game.prototype, natMarket, residents, freeBuild, stall, landRes, factory, war, ai);

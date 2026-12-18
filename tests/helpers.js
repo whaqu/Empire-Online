@@ -29,6 +29,7 @@ export function newToken() { tok++; return tok.toString(16).padStart(32, 'a'); }
 export function setup() {
   const store = memStore();
   const game = new Game(store);
+  game.aiOff = true;   // AI 주민은 따로 시험 (tests/ai.test.js)
   let now = 1_800_000_000_000;
   const clock = {
     get now() { return now; },

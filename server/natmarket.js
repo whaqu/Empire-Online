@@ -6,6 +6,35 @@ const clampInt = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, 
 const bagCount = (bag) => Object.keys(RES).reduce((s, k) => s + (bag[k] || 0), 0);
 
 export const natMarket = {
+  // 황제: 국고 골드 꺼내기 (모두에게 알림 → 투명하게)
+  c_treaswd(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || n.emperor !== p.id) return '황제만 국고에서 꺼낼 수 있어요.';
+    this.settleNation(n, now);
+    const g = Math.floor(Number(m.gold) || 0);
+    if (g < 1) return;
+    if (g > n.gold) return `국고에 ${Math.floor(n.gold)}골드뿐이에요.`;
+    n.gold -= g; p.gold += g;
+    this.mark('n:' + n.id); this.mark('p:' + p.id);
+    this.sendNation(n, now); this.sendTo(p.id, this.me(p));
+    for (const pid of n.members) if (pid !== p.id) this.toast(pid, `👑 황제 ${p.name}님이 국고에서 ${g}골드를 꺼냈어요.`);
+    this.toast(p.id, `국고에서 ${g}골드를 꺼냈어요.`);
+  },
+  // 황제: 중앙 시장에서 국고 골드로 재료 사서 바로 국고에 (시장 안에서)
+  c_treasbuy(p, m, now) {
+    const n = p.nation && this.nations.get(p.nation);
+    if (!n || n.emperor !== p.id) return '황제만 국고로 살 수 있어요.';
+    if (!this.atMarket(p, now)) return '중앙 마을 시장에서만 살 수 있어요.';
+    const r = String(m.res || '');
+    if (!RES[r]) return;
+    this.settleNation(n, now);
+    const room = Math.max(0, this.storageCap(n) - (n.stock[r] || 0));
+    const cnt = Math.max(0, Math.min(Math.floor(Number(m.n) || 0), room, Math.floor(n.gold / RES[r].buy)));
+    if (cnt < 1) return '국고 골드나 창고 공간이 부족해요.';
+    n.gold -= cnt * RES[r].buy; n.stock[r] = (n.stock[r] || 0) + cnt;
+    this.mark('n:' + n.id); this.sendNation(n, now);
+    this.toast(p.id, `국고로 ${RES[r].name} ${cnt}개를 샀어요 (-${cnt * RES[r].buy}골드).`);
+  },
   // 국고 판매가 (황제가 정한 값, 없으면 기본값). 0 = 팔지 않음
   natPrice(n, res) {
     if (n.mk && n.mk[res] !== undefined) return n.mk[res];

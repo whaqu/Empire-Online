@@ -101,3 +101,25 @@ test('나라 땅 분양·개인 건물·회수, 나라 안 경매', () => {
   assert.equal(game.parcels.get(pj).h, undefined);
   void LAND;
 });
+
+test('황제는 국고 골드를 꺼내고, 시장에서 국고로 살 수 있다', async () => {
+  const { setup } = await import('./helpers.js');
+  const W = await import('../public/shared/world.js');
+  const { NATION, RES } = await import('../public/shared/data.js');
+  const t = setup(); const { game, join, teleport } = t;
+  const a = join('국고왕'), b = join('백성');
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res)) pi++;
+  const c = W.parcelCenter(pi); teleport(a, c.x, c.y); a.p.gold = 1000; a.send({ t: 'land', i: pi });
+  Object.assign(a.p.bag, NATION.foundCost); a.send({ t: 'found', name: '돈나라', i: pi });
+  const n = game.nations.get(a.p.nation); n.gold = 500;
+  b.send({ t: 'join', n: n.id });
+  b.send({ t: 'treaswd', gold: 10 });
+  assert.equal(n.gold, 500, '백성은 못 꺼냄');
+  const g0 = a.p.gold;
+  a.send({ t: 'treaswd', gold: 200 });
+  assert.equal(n.gold, 300); assert.equal(a.p.gold, g0 + 200);
+  assert.ok(b.conn.out.some((o) => o.t === 'msg' && o.m.includes('꺼냈')), '백성에게 알림');
+  teleport(a, W.CENTER.x, W.CENTER.y + 3);
+  a.send({ t: 'treasbuy', res: 'stone', n: 10 });
+  assert.equal(n.stock.stone, 10); assert.equal(n.gold, 300 - 10 * RES.stone.buy);
+});

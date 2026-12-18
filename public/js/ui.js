@@ -589,7 +589,7 @@ export class UI {
     for (const p of rows) {
       const nn = natName(p);
       const emp = nn && S.nations.get(p.n).emp === p.id ? ' 👑' : '';
-      h += `<div class="onl-row${p.id === S.you ? ' me' : ''}"><b>${esc(p.name)}${emp}</b><span class="nat">${nn ? '「' + esc(nn) + '」' : '무소속'}${btn && p.id !== S.you ? ` <button class="btn small" data-s="tradeto" data-p="${p.id}">거래</button>` : ''}</span></div>`;
+      h += `<div class="onl-row${p.id === S.you ? ' me' : ''}"><b>${p.ai ? "🤖 " : ""}${esc(p.name)}${emp}</b><span class="nat">${nn ? '「' + esc(nn) + '」' : '무소속'}${btn && p.id !== S.you ? ` <button class="btn small" data-s="tradeto" data-p="${p.id}">거래</button>` : ''}</span></div>`;
     }
     return h;
   }
@@ -831,7 +831,7 @@ export class UI {
       <button class="btn small" data-s="sell" data-k="${k}" data-n="1">1</button><button class="btn small" data-s="sell" data-k="${k}" data-n="10">10</button><button class="btn small primary" data-s="sell" data-k="${k}" data-n="${me.bag[k]}">전부</button></div>`;
     h += '</div><h4>사기</h4><div class="list">';
     for (const k of RES_KEYS) h += `<div class="item"><i class="ri ri-${k}"></i><div class="grow"><div class="name">${RES[k].name}</div><small>개당 ${RES[k].buy}골드</small></div>
-      <button class="btn small" data-s="buy" data-k="${k}" data-n="1">1</button><button class="btn small" data-s="buy" data-k="${k}" data-n="10">10</button></div>`;
+      <button class="btn small" data-s="buy" data-k="${k}" data-n="1">1</button><button class="btn small" data-s="buy" data-k="${k}" data-n="10">10</button>${myNation() && myNation().emp === S.you ? `<button class="btn small" data-s="treasbuy" data-k="${k}" data-n="20" title="국고 골드로 사서 바로 국고에">국고로 20</button>` : ''}</div>`;
     h += '</div><h4>가방 넓히기</h4>';
     const lv = me.bl || 0, t = BAG_TIERS[lv];
     h += t ? `<div class="item"><div class="grow"><div class="name">가방 ${bagCapFor(lv)}칸 → ${bagCapFor(lv + 1)}칸</div><small>${t.cost}골드 · ${lv + 1}/${BAG_TIERS.length}단계</small></div>
@@ -902,6 +902,7 @@ export class UI {
       h += `<h4>국고 <small>(자원별 최대 ${nx.cap})</small></h4><div class="cost" style="font-size:14px">${resChip('gold', nx.gold)}`;
       for (const k of RES_KEYS) if (nx.stock[k]) h += resChip(k, nx.stock[k]);
       h += '</div>';
+      if (emp) h += `<div class="row stallform"><label>국고에서 꺼내기 (골드)<input id="treaswd" type="number" min="1" max="${Math.floor(nx.gold)}" value="${Math.min(100, Math.floor(nx.gold))}"></label><button class="btn primary" data-s="treaswd">💰 꺼내기</button><small class="desc">꺼내면 백성 모두에게 알림이 가요.</small></div>`;
       if (emp && nx.req.length) {
         h += '<h4>합류 신청</h4><div class="list">';
         for (const id of nx.req) h += `<div class="item"><div class="grow name">${esc(this.pname(id))}</div><button class="btn small primary" data-s="approve" data-p="${id}" data-ok="1">승인</button><button class="btn small" data-s="approve" data-p="${id}" data-ok="0">거절</button></div>`;
@@ -1121,6 +1122,8 @@ export class UI {
       case 'atkfort': this.panelOpts = { fort: d.f }; this.renderPanel(true); break;
       case 'cancelatk': this.panelOpts = {}; this.renderPanel(true); break;
       case 'armyback': this.send({ t: 'army', id: d.id, cmd: 'back' }); break;
+      case 'treaswd': { const g = Math.floor(+$('treaswd').value || 0); if (g > 0) this.send({ t: 'treaswd', gold: g }); break; }
+      case 'treasbuy': this.send({ t: 'treasbuy', res: d.k, n: +d.n }); break;
       case 'armyto': this.send({ t: 'army', id: d.id, cmd: 'go', ti: this.panelOpts.ti }); this.panelOpts = {}; this.renderPanel(true); break;
       case 'armygo': { const a = S.armies.get(d.id); if (a) { const p = posAt(a.mv, now()); this.cam.pan.x = p.x - this.cam.tx + this.cam.pan.x; this.cam.pan.y = p.y - this.cam.tz + this.cam.pan.y; this.close(); } break; }
       case 'open-army': this.open('army'); break;
