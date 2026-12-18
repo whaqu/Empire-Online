@@ -14,6 +14,7 @@ import { fbSizesFor } from './fbedit.js';
 import { stallPanel, stallClick, builderLine, canStallHere } from './stall-ui.js';
 import { FxEdit, fxSummary } from './fxedit.js';
 import { BuildMode } from './buildmode.js';
+import { Hud, Command, setupModeBar, hubTabs, HUB_TABS, newsHtml } from './hud.js';
 import { isWalkin, walkinGeo } from '../shared/interior.js';
 
 const $ = (id) => document.getElementById(id);
@@ -33,14 +34,13 @@ export class UI {
     this.net = net; this.scene = scene; this.cam = cam;
     this.fxe = new FxEdit(this, scene);   // 공장 만들기
     this.bm = new BuildMode(this, scene);   // 건설 모드
-    // 아래 메뉴 「건설」: 서 있는 땅(내 땅·우리 나라 땅)에서 건설 모드
-    $('buildbtn').addEventListener('click', () => {
-      if (this.bm.active) { this.bm.close(); return; }
-      const p = this.myPos(), i = parcelIndex(p.x, p.y), v = S.parcels.get(i);
-      const n = myNation();
-      if (!v || !(v.o === 'p:' + S.you || (n && v.o === 'n:' + n.id))) { this.toast('내 땅(또는 우리 나라 땅) 위에서 건설할 수 있어요. 빈 땅은 카드에서 「땅 사기」!', 'err'); return; }
-      this.bm.open(i, null);
-    });
+    // UI 시스템 v2: 행동 바·지휘 모드·모드 바·메뉴 허브 탭
+    setupModeBar(this);
+    this.hud = new Hud(this);
+    this.cmd = new Command(this);
+    const tabs = document.createElement('div'); tabs.id = 'hubtabs';
+    $('sheet').insertBefore(tabs, $('sheet-body'));
+    tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b && b.dataset.tab !== this.panel) this.open(b.dataset.tab); });
     this.sel = null;          // 선택: {type:'node'|'parcel'|'fort'|'town', ...}
     this.pending = null;      // 걸어가서 할 일
     this.panel = null;
@@ -129,8 +129,6 @@ export class UI {
       const est = this.gatherEstimate(me.g);
       if (est.full && !this.stopSent) { this.stopSent = true; this.send({ t: 'stop' }); }
     }
-    $('marketbtn').classList.toggle('hidden', !this.atMarket());
-    $('donatebtn').classList.toggle('hidden', !this.nearDepot());   // 궁전·창고 곁에 서면 기부 버튼이 나타난다
     this.autoHere();
     if (this.sel && !this.pending && !this.sel.auto) {
       let sx = null, sy = null;
@@ -272,13 +270,20 @@ export class UI {
   tap(wx, wy) {
     if (this.fxe.active) { this.fxe.tap(wx, wy); return; }
     if (this.bm.active) { this.bm.tap(wx, wy); return; }
-    // 땅·마을을 눌러도 이동하거나 배너가 뜨지 않는다. 가까이 있는 채집 노드를 누르면 바로 캔다.
-    let best = null, bd = 1.0;
-    for (const n of this.scene.nodeList) {
-      const d = Math.hypot(n.x - wx, n.y - wy);
-      if (d < bd) { bd = d; best = n; }
+    if (this.cmd.active) { this.cmd.tap(wx, wy); return; }
+    // 누른 것을 살펴보기: 군대 > 나무·바위 > 건물·땅 (행동은 아래 행동 바에서)
+    let best = null, bd = 1.6;
+    for (const a of S.armies.values()) { if (a.sx === undefined) continue; const d = Math.hypot(a.sx - wx, a.sy - wy); if (d < bd) { bd = d; best = { type: 'army', id: a.id }; } }
+    if (!best) { bd = 1.0; for (const n of this.scene.nodeList) { const d = Math.hypot(n.x - wx, n.y - wy); if (d < bd) { bd = d; best = { type: 'node', id: n.id }; } } }
+    if (!best) {
+      if (Math.hypot(wx - CENTER.x, wy - CENTER.y) < TOWN_R) best = { type: 'town' };
+      else {
+        const i = parcelIndex(wx, wy), o = parcelOrigin(i), f = S.forts.find((x) => x.parcel === i);
+        best = f ? { type: 'fort', id: f.id } : { type: 'parcel', i, slot: S.parcels.has(i) ? (wx - o.x >= 4 ? 1 : 0) + (wy - o.y >= 4 ? 2 : 0) : null };
+      }
     }
-    if (best) this.doGather(best.id);
+    const same = this.sel && JSON.stringify({ ...this.sel, auto: undefined, key: undefined }) === JSON.stringify(best);
+    this.select(same ? null : best);
   }
 
   select(sel) {
@@ -302,6 +307,8 @@ export class UI {
 
   // 서 있는 자리의 배너: 클릭 없이 자동. 가까운 채집 노드 > 마을 > 요새 > 내가 서 있는 땅(칸).
   autoHere() {
+    // v2: 폰은 행동 바만, PC는 서 있는 자리 정보를 작게 늘 띄움 (누르면 크게)
+    if (document.body.classList.contains('touch')) return;
     if (!S.me || !S.you || S.inside) return;
     if (this.sel && !this.sel.auto) return;
     const tn = performance.now();
@@ -333,6 +340,7 @@ export class UI {
     this.hereDismiss = null;
     this.ctxMore = false; this.rentForm = false;
     this.sel = { ...want, auto: true, key };
+    this.drawerOpen = true; this.ctxBig = false;
     this.scene.selected = want.type === 'parcel' ? { parcel: want.i, slot: want.slot } : null;
     if (want.type === 'parcel') this.scene.selKey = '';
     this.lastCtx = '';
@@ -365,8 +373,11 @@ export class UI {
     }
     // 서랍: 기본은 접힘, 움직이면 접힘, 탭을 누르면 열림 (채집 중에는 진행 카드가 자동으로 나옴)
     const moving = me && me.mv && posAt(me.mv, now()).moving;
-    if (moving) { this.drawerOpen = false; this.ctxMore = false; }
-    const open = !!html && (gathering || this.drawerOpen);
+    const auto = this.sel && this.sel.auto;
+    if (moving && !auto) { this.drawerOpen = false; this.ctxMore = false; }
+    if (moving && auto) this.ctxBig = false;
+    const open = !!html && (gathering || this.drawerOpen || auto);
+    el.classList.toggle('mini', !!(auto && !this.ctxBig && !gathering));
     tab.classList.toggle('hidden', !html || open);
     if (html) { const t = title.length > 9 ? title.slice(0, 9) + '…' : title; if (tab.dataset.t !== t) { tab.dataset.t = t; tab.textContent = '▸ ' + t; } }
     // 퀘스트 카드 오른쪽 빈 곳(미니맵 왼쪽까지)에 탭과 카드를 둔다
@@ -449,6 +460,15 @@ export class UI {
         ${!n ? '<span class="desc">나라를 세우고 병영에서 군대를 키우면 공격할 수 있어요.</span>' : ''}</div>`;
     }
     if (sel.type === 'parcel') return this.ctxParcel(sel);
+    if (sel.type === 'army') {
+      const a = S.armies.get(sel.id);
+      if (!a) return '';
+      const n = myNation(), mineA = n && a.n === n.id, emp = mineA && n.emp === S.you;
+      const sz = UNIT_KEYS.map((k) => (a.u[k] ? `${UNITS[k].name} ${a.u[k]}` : '')).filter(Boolean).join(' · ');
+      const st = { go: '가는 중', hold: a.cp ? `점령 중 ${armyCp(a)}/${WAR.captureSec}초` : '싸우는 중', back: '돌아오는 중', idle: '대기 중' }[a.st];
+      return `<h3>⚔ 「${esc(a.nm || '')}」 군대</h3><div class="desc">${sz} · ${st}</div>
+        ${emp ? `<div class="row"><button class="btn primary" data-a="cmdopen">⚔ 지휘하기</button>${a.st !== 'back' ? `<button class="btn" data-a="armyback" data-id="${a.id}">돌아오기</button>` : ''}</div>` : mineA ? '' : '<div class="desc">적 군대예요. 포탑·대포·근위대로 막아요.</div>'}`;
+    }
     return '';
   }
 
@@ -617,6 +637,7 @@ export class UI {
 
   onCtxClick(e) {
     const b = e.target.closest('[data-a]');
+    if ($('ctx').classList.contains('mini') && (!b || b.dataset.a !== 'close')) { this.ctxBig = true; this.lastCtx = ''; this.renderCtx(); return; }
     if (!b) return;
     const a = b.dataset.a, sel = this.sel;
     if (a === 'stop') { this.send({ t: 'stop' }); return; }
@@ -627,6 +648,8 @@ export class UI {
     if (a === 'open') { this.open(b.dataset.p, b.dataset.n); return; }
     if (a === 'attackform') { this.open('army', null, { fort: b.dataset.fort }); return; }
     if (a === 'join') { this.send({ t: 'join', n: b.dataset.n }); return; }
+    if (a === 'cmdopen') { this.select(null); this.cmd.open(); return; }
+    if (a === 'armyback') { this.send({ t: 'army', id: b.dataset.id, cmd: 'back' }); return; }
     if (!sel || sel.type !== 'parcel') return;
     if (a.startsWith('nat') && natAction(this, a, b.dataset, sel)) return;
     if (a === 'enter') { this.send({ t: 'enter', i: sel.i, s: sel.slot }); return; }
@@ -669,6 +692,8 @@ export class UI {
   open(p, arg, opts) {
     if (this.panel === p && !arg && !opts) return this.close();
     this.panel = p; this.panelArg = arg; this.panelOpts = opts || {};
+    if (HUB_TABS.some((t) => t[0] === p)) this.lastTab = p;
+    $('hubtabs').innerHTML = hubTabs(p);
     if (p === 'nation' && myNation()) this.send({ t: 'nation' });
     document.querySelectorAll('#dock button').forEach((b) => b.classList.toggle('on', b.dataset.open === p));
     $('sheet').classList.remove('hidden');
@@ -684,7 +709,7 @@ export class UI {
     if (!this.panel || !S.me) return;
     const body = $('sheet-body');
     if (!force && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, online: this.pOnline, sell: this.pSell, auction: this.pAuction, trade: this.pTrade, battle: this.pBattle, map: this.pMap, stall: this.pStall }[this.panel];
+    const fn = { build: this.pBuild, found: this.pFound, me: this.pMe, bag: this.pBag, market: this.pMarket, nation: this.pNation, army: this.pArmy, chat: this.pChat, online: this.pOnline, sell: this.pSell, auction: this.pAuction, trade: this.pTrade, battle: this.pBattle, map: this.pMap, stall: this.pStall, news: this.pNews }[this.panel];
     if (!fn) return;
     const [title, html] = fn.call(this);
     $('sheet-title').textContent = title;
@@ -704,6 +729,7 @@ export class UI {
     }
   }
 
+  pNews() { return ['소식', newsHtml(this)]; }
   pStall() { return stallPanel(this.panelArg, this.stall || (this.stall = {})); }
   pBuild() {
     const sel = this.sel, me = S.me, n = myNation();
@@ -1336,6 +1362,7 @@ export class UI {
     $('xpbar').style.width = Math.min(100, ((me.xp || 0) / (LEVEL.base + LEVEL.step * (me.lv || 1))) * 100) + '%';
     this.renderQuest();
     $('bagn').textContent = bagCount(me.bag);
+    { const cap = '/' + this.bagCap(), sm = $('bagpill').querySelector('small'); if (sm && sm.textContent !== cap) sm.textContent = cap; }   // 가방 넓히면 위쪽 표시도
     $('slowpill').classList.toggle('hidden', !S.slow);
     this.updateTip();
   }

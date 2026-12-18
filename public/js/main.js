@@ -152,7 +152,7 @@ const endPointer = (e) => {
   if (!pointers.has(e.pointerId)) return;
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
-  if (drag && !drag.moved && e.type === 'pointerup' && S.you) {
+  if (drag && !drag.moved && e.type === 'pointerup' && S.you && document.pointerLockElement !== canvas) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     // 땅 높이를 반영해 두 번 보정
     let p = cam.pick(e.clientX, e.clientY, w, h, 0);
@@ -314,7 +314,7 @@ doorBtn.id = 'doorbtn'; doorBtn.className = 'btn primary hidden';
 document.body.appendChild(doorBtn);
 const goIn = () => { if (doorAt && performance.now() > enterWait) { net.send({ t: 'enter', i: doorAt.i, s: doorAt.s }); enterWait = performance.now() + 1500; } };
 doorBtn.addEventListener('click', goIn);
-window.addEventListener('keydown', (e) => { if ((e.key === 'e' || e.key === 'E') && doorAt && !(inter && inter.active) && e.target.tagName !== 'INPUT') goIn(); });
+ui.goIn = goIn;   // 들어가기는 행동 바(E)가 맡음
 // ---------- 건물 밖에서도 1인칭 (👁 버튼 / V키) ----------
 const eyeBtn = document.createElement('button');
 eyeBtn.id = 'eyebtn'; eyeBtn.className = 'btn'; eyeBtn.textContent = '👁'; eyeBtn.title = '1인칭 보기 (V)';
@@ -346,9 +346,31 @@ function doorPrompt() {
   if (found) { const t = `🚪 ${found.name} 들어가기`; if (doorBtn.textContent !== t) doorBtn.textContent = t; }
 }
 
+// ---------- 1인칭 마우스 잠금 (PC): 화면을 누르면 마우스가 잠기고 움직이는 대로 둘러봄, Esc로 풀기 ----------
+const lockable = () => !TOUCH && ((fp.on && fp.k >= 1) || (inter.active && inter.st && !inter.st.edit)) && !(fb && fb.active);
+canvas.addEventListener('click', () => {
+  if (!lockable() || document.pointerLockElement === canvas) return;
+  try { const r0 = canvas.requestPointerLock({ unadjustedMovement: true }); if (r0 && r0.catch) r0.catch(() => canvas.requestPointerLock()); } catch { canvas.requestPointerLock(); }
+});
+document.addEventListener('pointerlockchange', () => {
+  const on = document.pointerLockElement === canvas;
+  document.body.classList.toggle('locked', on);
+  if (on && !lockHinted) { lockHinted = true; ui.toast('🖱 마우스 잠금: 움직여서 둘러보기 · Esc 풀기', 'ok'); }
+});
+let lockHinted = false;
+document.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement !== canvas) return;
+  const k = 0.0022, dx = e.movementX || 0, dy = e.movementY || 0;
+  if (Math.abs(dx) > 300 || Math.abs(dy) > 300) return;   // 잠기는 순간 튀는 값 무시
+  if (inter.active && inter.pl) { inter.pl.yaw += dx * k; inter.pl.pitch = Math.max(-1.25, Math.min(1.2, inter.pl.pitch - dy * k)); }
+  else if (fp.on) { fp.yaw += dx * k; fp.pitch = Math.max(-1.2, Math.min(1.1, fp.pitch - dy * k)); }
+});
+// 1인칭이 끝나면 잠금 풀기
+setInterval(() => { if (document.pointerLockElement === canvas && !lockable()) document.exitPointerLock(); }, 300);
+
 // ---------- 자유 건축 지붕 아래에서는 1인칭 ----------
 const fp = { k: 0, on: false, manual: false, yaw: 0, pitch: -0.05, roofs: new WeakMap() };
-const FP_VIEW = 46;   // 1인칭 시야 거리 (안개로 가림)
+const FP_VIEW = 38;   // 1인칭 시야 거리 (안개로 가림)
 const fpCam = { vp: new Float32Array(16), proj: new Float32Array(16), tx: 0, tz: 0, ty: 0, fogR: 44, zoom: 9, box: 44, dv: [0, 1, 0], dir() { return this.dv; } };
 function moveYaw() { return fp.on ? fp.yaw + Math.PI / 2 : cam.yaw; }
 function underRoof(x, y) {
@@ -395,12 +417,15 @@ function fpFrame(dt, ts) {
   // 다 내려왔으면 보는 쪽 사다리꼴만 그린다 (뒤·옆 먼 곳은 안 그림 → 그릴 것이 1/4 정도)
   if (e > 0.98) {
     const R = FP_VIEW, fx = Math.sin(fp.yaw), fz = -Math.cos(fp.yaw), sx = -fz, sz = fx;
-    const hw = R * Math.tan(Math.min(1.25, fov * (w / h) / 2)) + 4, back = 3, nw = 4;
+    const hw = R * Math.tan(Math.min(1.35, fov * (w / h) / 2 + 0.3)) + 4, back = 3, nw = 5;
     fpCam.poly = [[fe[0] - fx * back - sx * nw, fe[2] - fz * back - sz * nw], [fe[0] - fx * back + sx * nw, fe[2] - fz * back + sz * nw],
       [fe[0] + fx * R + sx * hw, fe[2] + fz * R + sz * hw], [fe[0] + fx * R - sx * hw, fe[2] + fz * R - sz * hw]];
-    fpCam.polyKey = Math.round(fp.yaw / 0.12) + ':' + Math.round(fe[0] / 2) + ':' + Math.round(fe[2] / 2);
-    fpCam.fogR = R - 6;
-  } else { fpCam.poly = null; fpCam.polyKey = ''; fpCam.fogR = 44; }
+    // 사다리꼴을 보는 각도보다 넓게 잡아 둬서 조금 돌 때는 다시 모으지 않음 (0.3라디안·3칸마다)
+    fpCam.polyKey = Math.round(fp.yaw / 0.3) + ':' + Math.round(fe[0] / 3) + ':' + Math.round(fe[2] / 3);
+    if (fpCam.polyKey !== fpCam.lastKey) { fpCam.lastKey = fpCam.polyKey; fpCam.polyFix = fpCam.poly; }
+    fpCam.poly = fpCam.polyFix;
+    fpCam.fogR = R - 6; fpCam.decorR = 20;
+  } else { fpCam.poly = null; fpCam.polyKey = ''; fpCam.fogR = 44; fpCam.decorR = 0; }
   scene.render(fpCam, ts / 1000, dt);
   return true;
 }
@@ -463,7 +488,7 @@ function loop(ts) {
     ui.tick();
     ui.updateLabels();
     uiTimer += dt; miniTimer += dt;
-    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); layoutUI(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); ui.fxe.render(false); ui.bm.render(false); }
+    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); layoutUI(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); ui.fxe.render(false); ui.bm.render(false); ui.hud.tick(); ui.cmd.render(false); }
     if (miniTimer > 0.2) { miniTimer = 0; ui.drawMini(); }
   }
 }

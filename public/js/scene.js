@@ -160,7 +160,9 @@ export class Scene {
         if (!ch) continue;
         for (const n of chunk(ch.cx, ch.cy).nodes) if (inPoly(vp, n.x, n.y) && !buildingAt(n.x, n.y) && !(S.nodes.get(n.id) || {}).g) this.nodeList.push(n);
         // 건물 안(바닥·벽)으로 풀·나무가 뚫고 나오지 않게
-        for (const [kind, x, y, rot, s] of ch.decor) if (inPoly(vp, x, y) && !builtAt(x, y)) r.add(m[kind], x, groundH(x, y) - 0.02, y, rot, 1, 1, 1, s);
+        // 1인칭: 풀·꽃은 가까운 것만 (멀리 있는 건 안개 속이라 안 보임)
+        const dR = cam.decorR ? cam.decorR * cam.decorR : 0;
+        for (const [kind, x, y, rot, s] of ch.decor) if ((!dR || (x - cam.tx) ** 2 + (y - cam.tz) ** 2 < dR) && inPoly(vp, x, y) && !builtAt(x, y)) r.add(m[kind], x, groundH(x, y) - 0.02, y, rot, 1, 1, 1, s);
       }
       for (const d of DECOR) r.upload(m[d]);
       this.nodeVer = -1;
@@ -447,7 +449,9 @@ export class Scene {
     this.dynamic(t, dt);
     this.fx.update(t, (x, z) => !this.view || inPoly(this.view, x, z));
     this.frame++;
-    if (r.shadows && (!this.balance || this.frame % 2 === 0 || this.shadowCam !== this.visKey)) {
+    // 그림자: 1인칭이면 3프레임에 한 번 (그림자 지도는 그대로 씀)
+    const every = cam.poly ? 3 : this.balance ? 2 : 1;
+    if (r.shadows && (this.frame % every === 0 || this.shadowCam !== this.visKey)) {
       this.shadowCam = this.visKey;
       r.shadowBegin(cam, t);
       for (const k of this.casters) r.shadowDraw(m[k]);
