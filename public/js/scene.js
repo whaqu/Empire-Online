@@ -21,6 +21,7 @@ function hid(id, k) { let h = Math.imul(id ^ Math.imul(k, 0x9e3779b1), 265443576
 
 // 화면에 보이는 땅 영역(볼록 사각형)을 margin 만큼 넓힌 것. 밖에 있는 물체는 그리지 않는다.
 export function viewPoly(cam, margin) {
+  if (cam.poly) return cam.poly;   // 1인칭: 보는 방향 부채꼴(사다리꼴)만
   if (cam.box) { const R = cam.box + margin; return [[cam.tx - R, cam.tz - R], [cam.tx + R, cam.tz - R], [cam.tx + R, cam.tz + R], [cam.tx - R, cam.tz + R]]; }
   const pts = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => cam.pick(x, y, 1, 1, cam.ty || 0));
   const cx = pts.reduce((a, p) => a + p.x, 0) / 4, cz = pts.reduce((a, p) => a + p.z, 0) / 4;
@@ -144,7 +145,7 @@ export class Scene {
     }
     const step = this.balance ? 2 : 4;
     const cell = Math.floor(cam.tx / step) + '_' + Math.floor(cam.tz / step) + '_' + Math.round(cam.zoom * 2);
-    const key = [...keep].filter((k) => this.chunks.has(k)).join(',') + '|' + cell + '|' + S.parcelVer;
+    const key = [...keep].filter((k) => this.chunks.has(k)).join(',') + '|' + cell + '|' + S.parcelVer + '|' + (cam.polyKey || '');
     // 키 큰 나무·건물이 화면 가장자리에서 잘리지 않게 여유를 둔다
     const vp = viewPoly(cam, (this.balance ? 3 : 6) + step);
     this.view = vp;

@@ -348,6 +348,7 @@ function doorPrompt() {
 
 // ---------- 자유 건축 지붕 아래에서는 1인칭 ----------
 const fp = { k: 0, on: false, manual: false, yaw: 0, pitch: -0.05, roofs: new WeakMap() };
+const FP_VIEW = 46;   // 1인칭 시야 거리 (안개로 가림)
 const fpCam = { vp: new Float32Array(16), proj: new Float32Array(16), tx: 0, tz: 0, ty: 0, fogR: 44, zoom: 9, box: 44, dv: [0, 1, 0], dir() { return this.dv; } };
 function moveYaw() { return fp.on ? fp.yaw + Math.PI / 2 : cam.yaw; }
 function underRoof(x, y) {
@@ -391,6 +392,15 @@ function fpFrame(dt, ts) {
   const dd = [eye[0] - tgt[0], eye[1] - tgt[1], eye[2] - tgt[2]], l = Math.hypot(...dd) || 1;
   fpCam.dv = [dd[0] / l, dd[1] / l, dd[2] / l];
   fpCam.tx = eye[0]; fpCam.tz = eye[2]; fpCam.ty = eye[1];
+  // 다 내려왔으면 보는 쪽 사다리꼴만 그린다 (뒤·옆 먼 곳은 안 그림 → 그릴 것이 1/4 정도)
+  if (e > 0.98) {
+    const R = FP_VIEW, fx = Math.sin(fp.yaw), fz = -Math.cos(fp.yaw), sx = -fz, sz = fx;
+    const hw = R * Math.tan(Math.min(1.25, fov * (w / h) / 2)) + 4, back = 3, nw = 4;
+    fpCam.poly = [[fe[0] - fx * back - sx * nw, fe[2] - fz * back - sz * nw], [fe[0] - fx * back + sx * nw, fe[2] - fz * back + sz * nw],
+      [fe[0] + fx * R + sx * hw, fe[2] + fz * R + sz * hw], [fe[0] + fx * R - sx * hw, fe[2] + fz * R - sz * hw]];
+    fpCam.polyKey = Math.round(fp.yaw / 0.12) + ':' + Math.round(fe[0] / 2) + ':' + Math.round(fe[2] / 2);
+    fpCam.fogR = R - 6;
+  } else { fpCam.poly = null; fpCam.polyKey = ''; fpCam.fogR = 44; }
   scene.render(fpCam, ts / 1000, dt);
   return true;
 }
