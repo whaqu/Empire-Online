@@ -23,6 +23,13 @@ const bagCount = (bag) => RES_KEYS.reduce((s, k) => s + (bag[k] || 0), 0);
 // 점령 진행(초): 서버가 1초마다 보낸 값 + 받은 뒤 지난 시간
 const v0slot = (sel) => { const v = S.parcels.get(sel.i), b = v && v.b[sel.slot]; return b && b.k === 'part' ? b.ref : sel.slot; };
 export const armyCp = (a) => (a.st === 'hold' && a.cp ? Math.min(WAR.captureSec, Math.floor(a.cp + (performance.now() - (a.recv || 0)) / 1000)) : 0);
+// 화질: 기본은 부드럽게 (픽셀 배율 최대 1.5, 그림자 1536). '최고'면 기기 해상도 그대로
+export function applyQuality(r) {
+  const hi = localStorage.getItem('eo_q') === 'hi';
+  r.maxDpr = hi ? 8 : 1.5;
+  r.setShadowSize(hi ? 2048 : 1536);
+  r.resize();
+}
 const rankOf = (fame) => { let r = 0; NATION.ranks.forEach((x, i) => { if (fame >= x.min) r = i; }); return r; };
 const resChip = (k, n) => `<span class="res"><i class="ri ri-${k}"></i>${k === 'gold' ? '골드' : RES[k].name} ${n}</span>`;
 const lvMult = (lv) => 1 + 0.6 * ((lv || 1) - 1);
@@ -823,6 +830,8 @@ export class UI {
       <h4>그래픽</h4>
       <div class="item"><div class="grow"><div class="name">밸런스 모드</div><small>해상도·모델은 그대로 두고, 화면 밖 물체와 그림자 갱신만 줄여요. 느린 PC(N100 등)에 추천.</small></div>
       <button class="btn small ${bal ? 'primary' : ''}" data-s="balance">${bal ? '켜짐' : '꺼짐'}</button></div>
+      <div class="item"><div class="grow"><div class="name">화질</div><small>부드럽게: 화면 픽셀을 최대 1.5배까지만 (레티나 화면에서 크게 빨라짐), 그림자 조금 덜 선명. 최고: 기기 해상도 그대로.</small></div>
+      <button class="btn small ${localStorage.getItem('eo_q') === 'hi' ? 'primary' : ''}" data-s="quality" data-q="hi">최고</button><button class="btn small ${localStorage.getItem('eo_q') !== 'hi' ? 'primary' : ''}" data-s="quality" data-q="smooth">부드럽게</button></div>
       <div class="item"><div class="grow"><div class="name">효과음</div></div><button class="btn small ${isMuted() ? '' : 'primary'}" data-s="mute">${isMuted() ? '꺼짐' : '켜짐'}</button></div>
       <h4>비밀번호 바꾸기</h4>
       <div style="display:flex;flex-direction:column;gap:6px"><input id="oldpw" type="password" placeholder="지금 비밀번호" autocomplete="current-password"><input id="newpw" type="password" placeholder="새 비밀번호 (4글자 이상)" autocomplete="new-password">
@@ -940,7 +949,7 @@ export class UI {
       h += `<h4>국고 <small>(자원별 최대 ${nx.cap})</small></h4><div class="cost" style="font-size:14px">${resChip('gold', nx.gold)}`;
       for (const k of RES_KEYS) if (nx.stock[k]) h += resChip(k, nx.stock[k]);
       h += '</div>';
-      if (emp) h += `<div class="row stallform"><label>국고에서 꺼내기 (골드)<input id="treaswd" type="number" min="1" max="${Math.floor(nx.gold)}" value="${Math.min(100, Math.floor(nx.gold))}"></label><button class="btn primary" data-s="treaswd">💰 꺼내기</button><small class="desc">꺼내면 백성 모두에게 알림이 가요.</small></div>
+      if (emp) h += `<div class="row stallform"><label>국고에서 꺼내기 (골드)<input id="treaswd" type="number" min="1" max="${Math.floor(nx.gold)}" value="${Math.min(100, Math.floor(nx.gold))}"></label><button class="btn primary" data-s="treaswd">💰 꺼내기</button><small class="desc">꺼내면 백성 모두에게 알림이 가요.</small></div>`;
       if (emp) { const have = RES_KEYS.filter((k) => nx.stock[k] >= 1); if (have.length) h += `<div class="row stallform"><label>자원 꺼내기<select id="treasres">${have.map((k) => `<option value="${k}">${RES[k].name} (${Math.floor(nx.stock[k])})</option>`).join('')}</select></label><label>개수<input id="treasn" type="number" min="1" value="10"></label><button class="btn" data-s="treasres">📦 꺼내기</button></div>`; }
       if (emp && nx.req.length) {
         h += '<h4>합류 신청</h4><div class="list">';
@@ -1198,6 +1207,7 @@ export class UI {
         break;
       }
       case 'mute': setMuted(!isMuted()); this.renderPanel(true); break;
+      case 'quality': localStorage.setItem('eo_q', d.q); applyQuality(this.scene.r); this.renderPanel(true); break;
       case 'balance': this.scene.balance = !this.scene.balance; localStorage.setItem('eo_balance', this.scene.balance ? '1' : '0'); this.scene.visKey = ''; this.renderPanel(true); break;
       case 'passwd': this.send({ t: 'passwd', old: $('oldpw').value, pw: $('newpw').value }); $('oldpw').value = ''; $('newpw').value = ''; break;
       case 'delacct': {

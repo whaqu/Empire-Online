@@ -10,7 +10,7 @@ import { Renderer, Camera } from './gl.js';
 import { Scene } from './scene.js';
 import { Net } from './net.js';
 import { S, apply, now } from './state.js';
-import { UI } from './ui.js';
+import { UI, applyQuality } from './ui.js';
 import { banner } from './fx.js';
 import { groundH } from './terrain.js';
 import { Interior } from './interior.js';
@@ -32,6 +32,7 @@ const q = new URLSearchParams(location.search);
 cam.tx = CENTER.x; cam.tz = CENTER.y + 6;
 const scene = new Scene(r);
 scene.balance = localStorage.getItem('eo_balance') === '1';
+scene.r = r;
 cam.canvasSize = { w: 1, h: 1 };
 cam.pan = { x: 0, y: 0 };
 cam.panTo = (x, y) => {
@@ -49,6 +50,7 @@ const net = new Net((m) => { apply(m); ui.onMsg(m); if (inter) inter.onMsg(m); i
   el.classList.toggle('hidden', st === 'open' || st === 'connecting' && !S.you);
 });
 const ui = new UI(net, scene, cam);
+applyQuality(r);   // 화질 설정 (기본: 부드럽게)
 
 // 미니맵 바탕 (타일 색)
 const MINI = { [T.WATER]: [52, 104, 150], [T.SAND]: [222, 205, 150], [T.GRASS]: [120, 176, 86], [T.FOREST]: [62, 118, 52], [T.TOWN]: [230, 220, 190], [T.ROCKY]: [160, 152, 130], [T.MOUNT]: [120, 112, 104] };

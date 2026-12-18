@@ -90,7 +90,9 @@ export class Scene {
     this.M = M; this.ghostMesh = new Map();   // 건설 미리보기용
     this.blockGeo = Object.fromEntries(BLOCK_KEYS.map((k) => [k, M[k]]));
     this.m = {};
-    for (const [k, geo] of Object.entries(M)) this.m[k] = r.mesh(geo, 16);
+    // 걸어 들어가는 건물의 옛 통짜 모델은 이제 안 그림 → GPU에 올리지 않는다 (로딩·메모리 절약)
+    const unused = /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|tower)\d$/;
+    for (const [k, geo] of Object.entries(M)) if (!unused.test(k)) this.m[k] = r.mesh(geo, 16);
     // 흔들리는(캐는 중) 노드용 별도 메시
     this.dm = {};
     for (const k of [...TREES, ...ROCKS]) this.dm[k] = r.mesh(M[k], 4);
@@ -117,7 +119,7 @@ export class Scene {
     this.selected = null;
     this.marker = null;
     r.begin(this.m.town); r.add(this.m.town, CENTER.x, 0.0, CENTER.y, 0, 1, 1, 1, 1); r.upload(this.m.town);
-    this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|tower|wall|cannon|guard)\d$/.test(k));
+    this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|wall|cannon|guard)\d$/.test(k));
     this.shells = new Map();   // 걸어 들어가는 건물 바깥 모양 (종류·크기·층·단계별 메시)
     this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, ...BLOCK_KEYS, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'flag', 'bush', 'bush2', 'post'];
   }
@@ -450,7 +452,7 @@ export class Scene {
     this.fx.update(t, (x, z) => !this.view || inPoly(this.view, x, z));
     this.frame++;
     // 그림자: 1인칭이면 3프레임에 한 번 (그림자 지도는 그대로 씀)
-    const every = cam.poly ? 3 : this.balance ? 2 : 1;
+    const every = cam.poly ? 3 : this.balance ? 3 : 2;   // 그림자는 2프레임에 한 번이면 충분 (태양은 천천히 움직임)
     if (r.shadows && (this.frame % every === 0 || this.shadowCam !== this.visKey)) {
       this.shadowCam = this.visKey;
       r.shadowBegin(cam, t);
