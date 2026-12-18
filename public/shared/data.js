@@ -67,7 +67,11 @@ export const LAND = {
   // 나라 안 개인 땅: 황제가 나라 땅을 나라 사람에게 분양(고정가) 또는 나라 안 경매로 넘긴다.
   // 땅 주인은 나라 그대로, 쓰는 사람(보유자)만 정해진다. 나라가 회수하면 산 값을 국고에서 돌려준다.
   held: { maxPerMember: 3, minPrice: 10, reclaimRefund: 1.0 },
+  // 나무·돌이 있는 숲·광산 땅도 살 수 있다 (값 × resMult). 산 땅의 나무·바위는 주인 쪽만 캐고, 철거(다 베기)할 수 있다.
+  resMult: 2.2,
 };
+// 나무·바위는 지나갈 수 없다 (몸통 반지름, 타일)
+export const NODE_BLOCK = { tree: 0.3, rock: 0.42, coal: 0.42, ore: 0.42 };
 
 // 나라 시장: 나라에 다 지은 상점이 있으면 열린다. 상점 근처(또는 안)에서 이용.
 export const NATMARKET = {

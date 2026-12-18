@@ -11,7 +11,7 @@ test('자유 건축: 크기 고르기, 재료 정산, 걸음 막기(문은 통�
   const t = setup(); const { game, join, teleport, clock } = t;
   const a = join('건축가');
   const dry = (i) => { const o = W.parcelOrigin(i); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (W.tileAt(o.x + x + 0.5, o.y + y + 0.5) === W.T.WATER) return false; return true; };
-  let pi = 0; while (!W.parcelInfo(pi).buyable || !dry(pi)) pi++;
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res) || !dry(pi)) pi++;
   game.parcels.set(pi, { o: 'p:' + a.p.id, b: [null, { k: 'house', lv: 1, done: 0, own: a.p.id }, null, null] });
   const o = W.parcelOrigin(pi);
   teleport(a, o.x + 4, o.y + 4);
@@ -51,7 +51,7 @@ test('자유 건축: 크기 고르기, 재료 정산, 걸음 막기(문은 통�
 test('자유 건축은 황제와 황제가 허락한 사람만 (나라 땅·분양지·나라 사람의 개인 땅)', () => {
   const t = setup(); const { game, join, teleport, clock } = t;
   const e = join('건축황제'), m = join('건축백성');
-  let pi = 0; while (!W.parcelInfo(pi).buyable) pi++;
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res)) pi++;
   game.nations.set('nF', { id: 'nF', name: '블록국', emperor: e.p.id, members: [e.p.id, m.p.id], wars: {}, peace: {}, color: '#fff', gold: 0, stock: {}, capital: pi, garrison: {}, train: [], open: true, req: {} });
   e.p.nation = 'nF'; m.p.nation = 'nF'; m.p.fame = 999;
   game.parcels.set(pi, { o: 'n:nF', b: [null, null, null, null] });

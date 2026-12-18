@@ -69,7 +69,7 @@ test('채집 → 판매 → 땅 구입 → 건국 → 건설 → 생산', () => 
   assert.ok(a.conn.errs().some((e) => e.includes('가까이')));
 
   // 땅 구입
-  const pi = findParcel((i) => W.parcelInfo(i).buyable && Math.hypot(W.parcelCenter(i).x - W.CENTER.x, W.parcelCenter(i).y - W.CENTER.y) < 80);
+  const pi = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res) && Math.hypot(W.parcelCenter(i).x - W.CENTER.x, W.parcelCenter(i).y - W.CENTER.y) < 80);
   const c = W.parcelCenter(pi);
   teleport(a, c.x, c.y);
   const gold0 = a.p.gold;
@@ -113,7 +113,7 @@ test('합류, 전쟁, 약탈, 점령 시 패배국이 점령국에 합류', () =
   const { game, clock, join, teleport } = setup();
   const mk = (name, nation, start) => {
     const pl = join(name);
-    const pi = findParcel((i) => W.parcelInfo(i).buyable && !game.parcels.has(i), start);
+    const pi = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res) && !game.parcels.has(i), start);
     const c = W.parcelCenter(pi);
     teleport(pl, c.x, c.y);
     pl.p.gold = 1000;
@@ -300,7 +300,7 @@ test('계정 삭제: 비밀번호 확인 후 계정·땅이 사라지고 이름�
   const { game, store, join } = setup();
   const a = join('지울이', 'secret1');
   const pid = a.p.id;
-  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  const pi = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res));
   a.send({ t: 'dev', gold: 5000 });
   game.parcels.set(pi, { o: 'p:' + pid, b: [null, null, null, null] });
   a.send({ t: 'delaccount', pw: 'wrong' });
@@ -317,7 +317,7 @@ test('계정 삭제: 비밀번호 확인 후 계정·땅이 사라지고 이름�
 test('비밀번호 없는 옛 테스트 계정은 시작할 때 땅·나라와 함께 정리된다', async () => {
   const { Game } = await import('../server/game.js');
   const { memStore } = await import('./helpers.js');
-  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  const pi = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res));
   const rows = [
     ['p:u1', { id: 'u1', name: '옛계정', gold: 10, bag: {}, fame: 0, nation: 'n9', x: 1, y: 1 }],
     ['n:n9', { id: 'n9', name: '옛나라', emperor: 'u1', members: ['u1'], wars: {}, peace: {} }],
@@ -334,7 +334,7 @@ test('비밀번호 없는 옛 테스트 계정은 시작할 때 땅·나라와 �
 
 test('건물은 통과할 수 없고, 건물 안에서 시작해도 빠져나올 수 있다', () => {
   const { game } = setup();
-  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  const pi = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res));
   game.parcels.set(pi, { o: 'p:x', b: [{ k: 'house', lv: 1, done: 0 }, null, null, null] });
   const c = W.slotCenter(pi, 0);
   assert.equal(W.walkable(c.x, c.y), false);
@@ -349,8 +349,8 @@ test('건물은 통과할 수 없고, 건물 안에서 시작해도 빠져나올
 test('나라 땅 순간이동: 내 나라 땅만, 대기 시간 있음', () => {
   const { clock, game, join, teleport } = setup();
   const a = join('텔레이');
-  const pi = findParcel((i) => W.parcelInfo(i).buyable);
-  const far = findParcel((i) => W.parcelInfo(i).buyable, pi + 40);
+  const pi = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res));
+  const far = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res), pi + 40);
   game.nations.set('nT', { id: 'nT', name: '텔나라', emperor: a.p.id, members: [a.p.id], wars: {}, peace: {}, color: '#fff' });
   a.p.nation = 'nT';
   game.parcels.set(far, { o: 'n:nT', b: [null, null, null, null] });
@@ -381,8 +381,8 @@ test('중앙 마을은 나라가 없어도 순간이동할 수 있다', () => {
 test('땅 팔기: 바로 팔기(40%)와 경매(입찰 보관·반환·낙찰·수수료)', () => {
   const { clock, game, join } = setup();
   const a = join('판매자'), b = join('입찰갑'), c = join('입찰을');
-  const pi = findParcel((i) => W.parcelInfo(i).buyable);
-  const pj = findParcel((i) => W.parcelInfo(i).buyable, pi + 1);
+  const pi = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res));
+  const pj = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res), pi + 1);
   for (const q of [a, b, c]) q.p.gold = 1000;
   game.parcels.set(pi, { o: 'p:' + a.p.id, b: [null, null, null, null] });
   game.parcels.set(pj, { o: 'p:' + a.p.id, b: [{ k: 'house', lv: 1, done: 0, own: a.p.id }, null, null, null] });
@@ -482,7 +482,7 @@ test('집 임대: 주인이 내놓고 → 신청 → 주인이 수락해야 입�
   const D = await import('../public/shared/data.js');
   const { clock, game, join } = setup();
   const e = join('임대황제'), c = join('세입평민'), x = join('남의나라');
-  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  const pi = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res));
   game.nations.set('nH', { id: 'nH', name: '임대국', emperor: e.p.id, members: [e.p.id, c.p.id], wars: {}, peace: {}, color: '#fff', gold: 0, stock: {}, capital: pi, garrison: {}, train: [], open: true, req: {} });
   e.p.nation = 'nH'; c.p.nation = 'nH';
   game.parcels.set(pi, { o: 'n:nH', b: [{ k: 'house', lv: 1, done: 0, x: { sz: '1' } }, null, null, null] });
@@ -526,7 +526,7 @@ test('건물 내부: 들어가기 권한·가구 저장 검증·작업·점원�
   const D = await import('../public/shared/data.js');
   const { clock, game, join, teleport } = setup();
   const e = join('황제집'), m1 = join('일꾼갑'), guest = join('나그네');
-  const pi = findParcel((i) => W.parcelInfo(i).buyable);
+  const pi = findParcel((i) => (W.parcelInfo(i).buyable && !W.parcelInfo(i).res));
   const nation = { id: 'nI', name: '내부국', emperor: e.p.id, members: [e.p.id, m1.p.id], wars: {}, peace: {}, color: '#fff', gold: 0, stock: { wood: 20 }, capital: pi, garrison: {}, train: [], open: true, req: {} };
   game.nations.set('nI', nation);
   e.p.nation = 'nI'; m1.p.nation = 'nI';

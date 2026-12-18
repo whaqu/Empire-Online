@@ -406,8 +406,12 @@ export class UI {
       if (!nd) return '';
       const def = NODES[nd.kind];
       const a = Math.floor(nodeAmount(sel.id));
-      return `<h3>${def.name}</h3><div class="desc">${RES[def.res].name} ${a}/${def.max} 남음 · 공용 자원 (누구나 캘 수 있어요)</div>
-        <div class="row"><button class="btn primary" data-a="gather" data-id="${sel.id}" ${a < 1 ? 'disabled' : ''}>캐기</button></div>`;
+      const pv = S.parcels.get(parcelIndex(nd.x, nd.y));
+      const mineLand = pv && (pv.o === 'p:' + S.you || (me.n && pv.o === 'n:' + me.n));
+      const owner = !pv ? '주인 없는 땅 · 누구나 캘 수 있어요' : mineLand ? '내(나라) 땅' : '남의 땅 · 주인만 캘 수 있어요';
+      return `<h3>${def.name}</h3><div class="desc">${RES[def.res].name} ${a}/${def.max} 남음 · ${owner}</div>
+        <div class="row">${!pv || mineLand ? `<button class="btn primary" data-a="gather" data-id="${sel.id}" ${a < 1 ? 'disabled' : ''}>캐기</button>` : ''}
+        ${mineLand ? `<button class="btn" data-a="clearnode" data-id="${sel.id}">🪓 철거 (남은 것 가져가기)</button>` : ''}</div>`;
     }
     if (sel.type === 'town') {
       return `<h3>중앙 마을</h3><div class="desc">시장에서 자원을 사고팔 수 있어요.</div>
@@ -435,9 +439,12 @@ export class UI {
     const v = S.parcels.get(sel.i);
     const n = myNation();
     if (!v) {
-      const kinds = { forest: '공용 숲 — 나무를 캘 수 있어요', mine: '공용 광산 — 돌·석탄·철광석', water: '물가 — 살 수 없어요', town: '중앙 마을' };
+      const kinds = { water: '물가 — 살 수 없어요', town: '중앙 마을' };
       if (!info.buyable) return `<h3>${kinds[info.kind] ? kinds[info.kind].split(' — ')[0] : '땅'}</h3><div class="desc">${kinds[info.kind] || '살 수 없는 땅이에요.'}</div>`;
       const can = me.gold >= info.price;
+      if (info.res) return `<h3>${info.kind === 'forest' ? '🌲 숲 땅' : '⛏ 광산 땅'} <span class="tag">${info.price}골드</span></h3>
+        <div class="desc">사면 이 땅의 ${info.kind === 'forest' ? '나무' : '돌·석탄·철광석'}은 내 것. 철거하거나 🏭 채굴기·컨베이어로 자동 공장을 만들 수 있어요.</div>
+        <div class="row"><button class="btn primary" data-a="buyland" ${can ? '' : 'disabled'}>땅 사기</button></div>`;
       return `<h3>빈 땅 <span class="tag">${info.price}골드</span></h3>
         <div class="desc">${n ? `「${esc(n.name)}」 땅 근처라면 나라 땅으로 넓힐 수 있어요.` : '땅을 사면 집을 짓고, 자원을 모아 나라를 세울 수 있어요.'}</div>
         <div class="row"><button class="btn primary" data-a="buyland" ${can ? '' : 'disabled'}>땅 사기</button>${can ? '' : '<span class="desc">골드가 부족해요 — 자원을 캐서 시장에 파세요.</span>'}</div>`;
@@ -587,6 +594,7 @@ export class UI {
     if (!sel || sel.type !== 'parcel') return;
     if (a.startsWith('nat') && natAction(this, a, b.dataset, sel)) return;
     if (a === 'enter') { this.send({ t: 'enter', i: sel.i, s: sel.slot }); return; }
+    if (a === 'clearnode') { if (confirm('이 나무·바위를 영영 없앨까요? 남은 자원은 가방에 들어와요.')) this.send({ t: 'clearnode', node: +b.dataset.id }); return; }
     if (a === 'stall') { this.open('stall', `${sel.i}:${sel.slot}`); return; }
     if (a === 'fbedit') { this.fb.open(sel.i, sel.slot); return; }
     const hs = (() => { const v0 = S.parcels.get(sel.i), b0 = v0 && v0.b[sel.slot]; return b0 && b0.k === 'part' ? b0.ref : sel.slot; })();

@@ -6,7 +6,7 @@ import { setup } from './helpers.js';
 
 function dryParcel() {
   const dry = (i) => { const o = W.parcelOrigin(i); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (W.tileAt(o.x + x + 0.5, o.y + y + 0.5) === W.T.WATER) return false; return true; };
-  let pi = 0; while (!W.parcelInfo(pi).buyable || !dry(pi)) pi++;
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res) || !dry(pi)) pi++;
   return pi;
 }
 

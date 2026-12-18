@@ -8,7 +8,7 @@ import { setup } from './helpers.js';
 test('가게: 아무 건물에 진열하고 사기, 수수료는 국고로, 거두기·철거하면 돌려받기', () => {
   const t = setup(); const { game, join, teleport, clock } = t;
   const s = join('장사꾼'), b = join('손님'), e = join('황제님');
-  let pi = 0; while (!W.parcelInfo(pi).buyable) pi++;
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res)) pi++;
   // 내 땅의 창고(아무 건물)에서 장사
   game.parcels.set(pi, { o: 'p:' + s.p.id, b: [{ k: 'warehouse', lv: 1, done: 0, own: s.p.id, x: { sz: '1' } }, null, null, null] });
   const g = walkinGeo(pi, 0, game.parcels.get(pi).b[0]);
@@ -43,7 +43,7 @@ test('가게: 아무 건물에 진열하고 사기, 수수료는 국고로, 거�
   assert.equal(s.p.bag.wood, 25);
 
   // 나라 땅: 나라 사람 장사 → 수수료 국고, 황제는 국고 물건 판매
-  let pj = pi + 1; while (!W.parcelInfo(pj).buyable || game.parcels.has(pj)) pj++;
+  let pj = pi + 1; while (!(W.parcelInfo(pj).buyable && !W.parcelInfo(pj).res) || game.parcels.has(pj)) pj++;
   const n = { id: 'n1', name: '테스트국', emperor: e.p.id, members: [e.p.id, s.p.id], stock: { iron: 50 }, gold: 0, garrison: { inf: 0, cav: 0, art: 0 }, train: [], capital: pj, color: '#c33', last: clock.now };
   game.nations.set('n1', { ...game.nations.get('n1'), ...n });
   e.p.nation = 'n1'; s.p.nation = 'n1';
@@ -69,7 +69,7 @@ test('가게: 아무 건물에 진열하고 사기, 수수료는 국고로, 거�
   b.send({ t: 'stallbuy', i: pj, s: 0, k: sl2[1].id, n: 3 });
   assert.equal(game.nations.get('n1').gold, Math.floor(100 * STALL.fee) + 30, '국고 물건 값은 수수료 없이 국고로');
   // 남의 집은 여전히 못 들어감
-  let pk = pj + 1; while (!W.parcelInfo(pk).buyable || game.parcels.has(pk)) pk++;
+  let pk = pj + 1; while (!(W.parcelInfo(pk).buyable && !W.parcelInfo(pk).res) || game.parcels.has(pk)) pk++;
   game.parcels.set(pk, { o: 'p:' + s.p.id, b: [{ k: 'house', lv: 1, done: 0, own: s.p.id, x: { sz: '1' } }, null, null, null] });
   const g3 = walkinGeo(pk, 0, game.parcels.get(pk).b[0]);
   clock.advance(1100);
@@ -83,7 +83,7 @@ test('가게: 아무 건물에 진열하고 사기, 수수료는 국고로, 거�
 test('지은 사람 이름이 건물에 남는다', () => {
   const t = setup(); const { game, join, teleport } = t;
   const a = join('목수');
-  let pi = 0; while (!W.parcelInfo(pi).buyable) pi++;
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res)) pi++;
   game.parcels.set(pi, { o: 'p:' + a.p.id, b: [null, null, null, null] });
   const c = W.slotCenter(pi, 0);
   teleport(a, c.x, c.y);

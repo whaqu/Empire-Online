@@ -1,6 +1,6 @@
 // 결정적 월드 생성: 서버와 클라이언트가 같은 시드로 같은 지형을 만든다.
 // 지도는 네트워크로 보내지 않는다. 청크 단위로 필요할 때만 계산한다.
-import { WORLD, NODES, NPC, LAND, FREEBUILD } from './data.js';
+import { WORLD, NODES, NPC, LAND, FREEBUILD, NODE_BLOCK } from './data.js';
 import { occupancy, regionOrigin } from './freebuild.js';
 import { isWalkin, walkinGeo } from './interior.js';
 
@@ -76,7 +76,7 @@ export function chunk(cx, cy) {
   let ch = chunkCache.get(key);
   if (ch) return ch;
   const tiles = new Uint8Array(C * C);
-  const nodes = [];
+  const nodes = [], byTile = new Map();
   for (let ly = 0; ly < C; ly++) {
     for (let lx = 0; lx < C; lx++) {
       const x = cx * C + lx, y = cy * C + ly;
@@ -91,6 +91,7 @@ export function chunk(cx, cy) {
       } else if (t === T.GRASS && r < 0.006) kind = 0; // 들판의 외딴 나무
       if (kind >= 0) {
         const id = key * C * C + ly * C + lx;
+        byTile.set(ly * C + lx, nodes.length);
         nodes.push({
           id, kind: NODE_KINDS[kind],
           x: x + 0.5 + (hash(x, y, seed + 3) - 0.5) * 0.5,
@@ -100,7 +101,7 @@ export function chunk(cx, cy) {
       }
     }
   }
-  ch = { cx, cy, tiles, nodes };
+  ch = { cx, cy, tiles, nodes, byTile };
   if (chunkCache.size > 96) chunkCache.delete(chunkCache.keys().next().value);
   chunkCache.set(key, ch);
   return ch;
@@ -158,8 +159,30 @@ export function builtAt(x, y) {
   const b = v.b[slot];
   return !!(b && b.k === 'custom' && (b.cb ? b.cb.v.length : (v.b[b.ref] && v.b[b.ref].cb && v.b[b.ref].cb.v.length)));
 }
+// 나무·바위: 베어 없앤 것(gone)과 건물 밑에 깔린 것은 막지 않는다
+let nodeGone = () => false;
+export function setNodeGone(fn) { nodeGone = fn; }
+export function nodeAtTile(tx, ty) {
+  if (tx < 0 || ty < 0 || tx >= S || ty >= S) return null;
+  const ch = chunk(Math.floor(tx / C), Math.floor(ty / C));
+  const k = ch.byTile.get((ty % C) * C + (tx % C));
+  return k === undefined ? null : ch.nodes[k];
+}
+export function nodeBlockAt(x, y) {
+  const tx = Math.floor(x), ty = Math.floor(y);
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const n = nodeAtTile(tx + dx, ty + dy);
+    if (!n) continue;
+    const r = NODE_BLOCK[n.kind] * n.s;
+    if ((x - n.x) ** 2 + (y - n.y) ** 2 < r * r && !nodeGone(n.id) && !builtAt(n.x, n.y)) return n;
+  }
+  return null;
+}
+// 공장 기계 칸 (공장 모듈이 연결)
+let machineAt = () => false;
+export function setMachineAt(fn) { machineAt = fn; }
 export function walkable(x, y) {
-  return tileAt(x, y) !== T.WATER && !buildingAt(x, y);
+  return tileAt(x, y) !== T.WATER && !buildingAt(x, y) && !nodeBlockAt(x, y) && !machineAt(x, y);
 }
 function floorOk(x, y) { return tileAt(x, y) !== T.WATER; }
 
@@ -181,11 +204,11 @@ export function clipMove(fx, fy, tx, ty) {
   if (d < 1e-6) return { x: fx, y: fy };
   const steps = Math.ceil(d / 0.25);
   let lx = fx, ly = fy;
-  let inside = buildingAt(fx, fy);   // 건물 안에서 시작하면(건물이 막 지어진 경우) 밖으로 나올 때까지는 허용
+  let inside = !walkable(fx, fy) && floorOk(fx, fy);   // 막힌 곳에서 시작하면(건물이 막 지어진 경우 등) 나올 때까지는 허용
   for (let i = 1; i <= steps; i++) {
     const k = i / steps;
     const x = fx + (tx - fx) * k, y = fy + (ty - fy) * k;
-    if (inside) { if (!floorOk(x, y)) return { x: lx, y: ly }; if (!buildingAt(x, y)) inside = false; }
+    if (inside) { if (!floorOk(x, y)) return { x: lx, y: ly }; if (walkable(x, y)) inside = false; }
     else if (!walkable(x, y)) return { x: lx, y: ly };
     lx = x; ly = y;
   }
@@ -233,7 +256,8 @@ export function parcelInfo(i) {
   const c = parcelCenter(i);
   const dc = Math.hypot(c.x - CENTER.x, c.y - CENTER.y) / (S / 2);
   const price = Math.round(LAND.basePrice + LAND.centerBonus * Math.max(0, 1 - dc));
-  info = { kind, buyable: kind === 'land' && !isFortParcel(i), price };
+  const res = kind === 'forest' || kind === 'mine';
+  info = { kind, buyable: (kind === 'land' || res) && !isFortParcel(i), price: res ? Math.round(price * LAND.resMult) : price, res };
   parcelInfoCache.set(i, info);
   return info;
 }

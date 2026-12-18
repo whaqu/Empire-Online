@@ -10,13 +10,14 @@ import { natMarket } from './natmarket.js';
 import { residents } from './residents.js';
 import { freeBuild } from './freebuild.js';
 import { stall } from './stall.js';
+import { landRes } from './landres.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
-  nodeById, clipMove, posAt, walkable, setBlocker, parcelOrigin, parcelInfo, parcelCenter, slotCenter, parcelIndex,
+  nodeById, clipMove, posAt, walkable, setBlocker, setNodeGone, parcelOrigin, parcelInfo, parcelCenter, slotCenter, parcelIndex,
   forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld,
 } from '../public/shared/world.js';
 import { resolveBattle, armySize } from '../public/shared/combat.js';
@@ -63,6 +64,7 @@ export class Game {
     for (const [key, v] of rows) this.loadRow(key, v);
     for (const f of fortDefs()) if (!this.forts.has(f.id)) this.forts.set(f.id, { down: 0 });
     setBlocker(this.parcels);   // 건물은 통과할 수 없다
+    setNodeGone((id) => this.nodeGone(id));   // 철거한 나무·바위는 안 막음
     this.purgeLegacy();
   }
 
@@ -422,7 +424,7 @@ export class Game {
     const parcels = [];
     for (const [i, v] of this.parcels) parcels.push([i, pubParcel(v)]);
     const nodes = [];
-    for (const [id, v] of this.nodes) nodes.push([id, v.a, v.t]);
+    for (const [id, v] of this.nodes) nodes.push(v.g ? [id, 0, v.t, 1] : [id, v.a, v.t]);
     const players = [];
     for (const pid of this.online.keys()) players.push(this.pubPlayer(pid));
     const nations = [...this.nations.values()].map((n) => this.pubNation(n));
@@ -515,6 +517,7 @@ export class Game {
     const def = NODES[nd.kind];
     const st = this.nodes.get(id);
     if (!st) return { a: def.max, nd, def };
+    if (st.g) return { a: 0, nd, def };
     const a = Math.min(def.max, st.a + def.regen * (now - st.t) / 1000);
     return { a, nd, def };
   }
@@ -523,7 +526,8 @@ export class Game {
     if (conn.att.in) return '건물 안에서는 채집할 수 없어요.';
     const id = m.node;
     const nd = nodeById(id);
-    if (!nd) return '채집할 수 없는 곳이에요.';
+    if (!nd || this.nodeGone(id)) return '채집할 수 없는 곳이에요.';
+    if (!this.canGatherNode(p, nd)) return '남의 땅이라 캘 수 없어요. 땅을 사면 내 것!';
     const pos = posAt(conn.att.mv, now);
     if (Math.hypot(pos.x - nd.x, pos.y - nd.y) > PLAYER.gatherRange + 0.3 + PLAYER.rangeSlack) return '더 가까이 가야 해요.';
     this.settleGather(p, conn, now);
@@ -1073,7 +1077,7 @@ export class Game {
     const i = m.i;
     if (!Number.isInteger(i) || i < 0 || i >= PARCELS_PER_ROW * PARCELS_PER_ROW) return;
     const info = parcelInfo(i);
-    if (!info.buyable) return info.kind === 'forest' ? '공용 숲은 살 수 없어요.' : info.kind === 'mine' ? '공용 광산은 살 수 없어요.' : '살 수 없는 땅이에요.';
+    if (!info.buyable) return '살 수 없는 땅이에요.';
     if (this.parcels.has(i)) return '이미 주인이 있는 땅이에요.';
     if (!this.near(p, parcelCenter(i), WORLD.parcel, now)) return '그 땅 가까이 가야 살 수 있어요.';
     const owner = p.nation ? 'n:' + p.nation : 'p:' + p.id;
@@ -1891,4 +1895,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, natMarket, residents, freeBuild, stall);
+Object.assign(Game.prototype, natMarket, residents, freeBuild, stall, landRes);

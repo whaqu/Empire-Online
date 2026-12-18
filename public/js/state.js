@@ -1,6 +1,6 @@
 // 클라이언트 상태: 서버가 보낸 메시지를 반영한다. (판정은 모두 서버)
 import { NODES } from '../shared/data.js';
-import { nodeById } from '../shared/world.js';
+import { nodeById, setNodeGone, parcelIndex } from '../shared/world.js';
 
 export const S = {
   you: null, offset: 0, steerUntil: 0, me: null, nx: null, slow: false,
@@ -14,6 +14,7 @@ export const now = () => Date.now() + S.offset;
 export function on(fn) { S.listeners.push(fn); }
 function emit(msg) { for (const f of S.listeners) f(msg); }
 
+setNodeGone((id) => { const st = S.nodes.get(id); return !!(st && st.g); });
 export function myNation() { return S.me && S.me.n ? S.nations.get(S.me.n) : null; }
 export function nodeAmount(id) {
   const nd = nodeById(id);
@@ -21,6 +22,7 @@ export function nodeAmount(id) {
   const def = NODES[nd.kind];
   const st = S.nodes.get(id);
   if (!st) return def.max;
+  if (st.g) return 0;
   return Math.min(def.max, st.a + def.regen * (now() - st.t) / 1000);
 }
 
@@ -39,7 +41,7 @@ export function apply(m) {
       S.parcels.clear();
       for (const [i, v] of m.parcels) S.parcels.set(i, v);
       S.nodes.clear();
-      for (const [id, a, t] of m.nodes) S.nodes.set(id, { a, t });
+      for (const [id, a, t, g] of m.nodes) S.nodes.set(id, g ? { a, t, g } : { a, t });
       S.forts = m.forts;
       S.marches.clear();
       for (const mr of m.marches) S.marches.set(mr.id, mr);
@@ -64,7 +66,7 @@ export function apply(m) {
     case 'home': if (S.me) S.me.home = m.home; break;
     case 'out': { const p = S.players.get(S.you); if (p && m.mv) { p.mv = m.mv; p.sx = undefined; } S.steerUntil = 0; break; }
     case 'pc': if (m.v) S.parcels.set(m.i, m.v); else S.parcels.delete(m.i); S.parcelVer++; break;
-    case 'nd': S.nodes.set(m.id, { a: m.a, t: m.at }); S.nodeVer++; break;
+    case 'nd': S.nodes.set(m.id, m.g ? { a: 0, t: m.at, g: 1 } : { a: m.a, t: m.at }); S.nodeVer++; break;
     case 'mr': S.marches.set(m.m.id, m.m); break;
     case 'mrdel': S.marches.delete(m.id); break;
     case 'fort': { const f = S.forts.find((x) => x.id === m.id); if (f) f.down = m.down; S.parcelVer++; break; }

@@ -7,7 +7,7 @@ import { setup } from './helpers.js';
 test('같이 살기: 동거인·세입자 제안/수락, 월세 자동 정산, 못 내면 계약 끝, 실내 위치 공유', () => {
   const t = setup(); const { game, join, teleport, clock } = t;
   const o = join('집주인'), f = join('친구일'), g = join('친구이');
-  let pi = 0; while (!W.parcelInfo(pi).buyable) pi++;
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res)) pi++;
   game.parcels.set(pi, { o: 'p:' + o.p.id, b: [{ k: 'house', lv: 1, done: 0, own: o.p.id }, null, null, null] });
   const c = W.slotCenter(pi, 0);
   for (const x of [o, f, g]) teleport(x, c.x, c.y + 2);

@@ -153,7 +153,7 @@ export class Scene {
       for (const k of keep) {
         const ch = this.chunks.get(k);
         if (!ch) continue;
-        for (const n of chunk(ch.cx, ch.cy).nodes) if (inPoly(vp, n.x, n.y) && !buildingAt(n.x, n.y)) this.nodeList.push(n);
+        for (const n of chunk(ch.cx, ch.cy).nodes) if (inPoly(vp, n.x, n.y) && !buildingAt(n.x, n.y) && !(S.nodes.get(n.id) || {}).g) this.nodeList.push(n);
         // 건물 안(바닥·벽)으로 풀·나무가 뚫고 나오지 않게
         for (const [kind, x, y, rot, s] of ch.decor) if (inPoly(vp, x, y) && !builtAt(x, y)) r.add(m[kind], x, groundH(x, y) - 0.02, y, rot, 1, 1, 1, s);
       }

@@ -6,7 +6,7 @@ import { setup } from './helpers.js';
 
 function buyable(game, n = 2) {
   const out = [];
-  for (let i = 0; i < W.PARCELS_PER_ROW * W.PARCELS_PER_ROW && out.length < n; i++) if (W.parcelInfo(i).buyable && !game.parcels.has(i)) out.push(i);
+  for (let i = 0; i < W.PARCELS_PER_ROW * W.PARCELS_PER_ROW && out.length < n; i++) if ((W.parcelInfo(i).buyable && !W.parcelInfo(i).res) && !game.parcels.has(i)) out.push(i);
   return out;
 }
 function world() {
