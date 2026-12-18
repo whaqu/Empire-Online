@@ -16,7 +16,7 @@ import { war } from './war.js';
 import { ai } from './ai.js';
 import { farm } from './farm.js';
 import { rail } from './rail.js';
-import {
+import { VERSION, BOAT,
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AI, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
 } from '../public/shared/data.js';
@@ -376,7 +376,7 @@ export class Game {
     return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in), ...(p.ai ? { ai: 1 } : {}) };
   }
   me(p) {
-    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null };
+    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null };
   }
 
   // ---------- 성장: 경험치·레벨·퀘스트 ----------
@@ -453,7 +453,7 @@ export class Game {
     const nations = [...this.nations.values()].map((n) => this.pubNation(n));
     const forts = fortDefs().map((f) => ({ ...f, down: this.forts.get(f.id).down }));
     const snap = {
-      t: 'welcome', now, you: p.id, players, nations, parcels, nodes, forts,
+      t: 'welcome', ver: VERSION, now, you: p.id, players, nations, parcels, nodes, forts,
       marches: [...this.marches.values()].map((m) => this.pubMarch(m)),
       armies: [...this.armies.values()].map((a) => this.pubArmy(a)),
       me: this.me(p), slow: this.usageLevel() >= 1,
@@ -488,11 +488,11 @@ export class Game {
       conn.bud = Math.min(cap, (conn.bud === undefined ? cap : conn.bud) + PLAYER.speed * PLAYER.syncRate * dt);
       conn.budT = now;
       const dev = Math.hypot(m.px - pos.x, m.py - pos.y);
-      if (dev <= conn.bud + 0.5 && walkable(m.px, m.py)) { conn.bud -= dev; pos = { x: m.px, y: m.py }; }
+      if (dev <= conn.bud + 0.5 && walkable(m.px, m.py, !!p.boat)) { conn.bud -= dev; pos = { x: m.px, y: m.py }; }
       else conn.send({ t: 'fix', mv: { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +pos.x.toFixed(2), ty: +pos.y.toFixed(2), t0: now, sp: PLAYER.speed } });
     }
     // 멈춤 명령은 서버가 아는 현재 위치에서 그대로 멈춘다(지연 때문에 뒤로 되돌아가지 않게)
-    const to = m.stop ? { x: pos.x, y: pos.y } : clipMove(pos.x, pos.y, m.x, m.y);
+    const to = m.stop ? { x: pos.x, y: pos.y } : clipMove(pos.x, pos.y, m.x, m.y, !!p.boat);
     conn.att.mv = { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: now, sp: PLAYER.speed };
     conn.saveAtt();
     this.broadcast({ t: 'mv', id: p.id, mv: conn.att.mv });
@@ -1012,6 +1012,18 @@ export class Game {
     this.mark('p:' + p.id);
     this.sendTo(p.id, this.me(p));
     this.toast(p.id, `가방을 넓혔어요! 이제 ${bagCapFor(p.bagLv)}칸이에요.`);
+  }
+
+  // ---------- 🚤 배 사기: 한 번 사면 물 위로 다닐 수 있다 (섬으로 가는 길) ----------
+  c_boat(p, m, now) {
+    if (p.boat) return '이미 배가 있어요. 물가에서 그대로 물로 걸어 들어가면 배를 타요.';
+    if (!this.atMarket(p, now)) return '중앙 마을 시장에서 살 수 있어요.';
+    if (p.gold < BOAT.cost) return `골드가 부족해요 (${BOAT.cost}골드).`;
+    p.gold -= BOAT.cost;
+    p.boat = true;
+    this.mark('p:' + p.id);
+    this.sendTo(p.id, this.me(p));
+    this.toast(p.id, '🚤 배를 샀어요! 물가에서 물로 걸어 들어가면 배를 타고 섬까지 갈 수 있어요.');
   }
 
   // ---------- 개인 거래: 가까이 있는 두 사람이 서로 물건·골드를 맞바꾼다 (서버가 둘 다 확인하고 한 번에 교환) ----------

@@ -1,5 +1,5 @@
 // 클라이언트 상태: 서버가 보낸 메시지를 반영한다. (판정은 모두 서버)
-import { NODES } from '../shared/data.js';
+import { NODES, VERSION } from '../shared/data.js';
 import { nodeById, setNodeGone, parcelIndex, setMachineAt, parcelOrigin } from '../shared/world.js';
 
 export const S = {
@@ -36,6 +36,11 @@ export function nodeAmount(id) {
 export function apply(m) {
   switch (m.t) {
     case 'welcome': {
+      // 새 버전이 배포됐는데 옛 화면이 남아 있으면 한 번만 새로고침 (무한 반복 방지)
+      if (m.ver && m.ver !== VERSION) {
+        let done = null; try { done = sessionStorage.getItem('eo_reload'); } catch (e) {}
+        if (done !== m.ver) { try { sessionStorage.setItem('eo_reload', m.ver); } catch (e) {} location.reload(); return; }
+      }
       S.you = m.you;
       S.offset = m.now - Date.now();
       S.me = m.me;

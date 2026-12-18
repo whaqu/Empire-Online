@@ -4,11 +4,12 @@ import { unpackBlock, regionOrigin, regionDims } from '../shared/freebuild.js';
 import { BLOCK_KEYS } from './blocks.js';
 import { isWalkin, walkinGeo } from '../shared/interior.js';
 import { shellGeo, shellChimney, millHub } from './furniture.js';
-import { buildingAt, builtAt, chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
+import { tileAt, T, buildingAt, builtAt, chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
 import { buildModels, hex } from './models.js';
-import { chunkGeometry, waterGeometry, chunksAround, groundH, decorations } from './terrain.js';
+import { WATER_Y, chunkGeometry, waterGeometry, chunksAround, groundH, decorations } from './terrain.js';
 import { S, now, nodeAmount } from './state.js';
 import { FxView } from './fxscene.js';
+import { boatModels } from './boats.js';
 import { defenseModels } from './defmodels.js';
 
 const GRAY = hex('#9a927f');
@@ -86,7 +87,7 @@ export function walkinFloorY(g) {
 export class Scene {
   constructor(r) {
     this.r = r;
-    const M = Object.assign(buildModels(), defenseModels());
+    const M = Object.assign(buildModels(), defenseModels(), boatModels());
     this.M = M; this.ghostMesh = new Map();   // 건설 미리보기용
     this.blockGeo = Object.fromEntries(BLOCK_KEYS.map((k) => [k, M[k]]));
     this.m = {};
@@ -121,7 +122,7 @@ export class Scene {
     r.begin(this.m.town); r.add(this.m.town, CENTER.x, 0.0, CENTER.y, 0, 1, 1, 1, 1); r.upload(this.m.town);
     this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|wall|cannon|guard)\d$/.test(k));
     this.shells = new Map();   // 걸어 들어가는 건물 바깥 모양 (종류·크기·층·단계별 메시)
-    this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, ...BLOCK_KEYS, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'flag', 'bush', 'bush2', 'post'];
+    this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, ...BLOCK_KEYS, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'boat', 'flag', 'bush', 'bush2', 'post'];
   }
 
   colorOf(nid) { const n = S.nations.get(nid); return n ? hex(n.color) : GRAY; }
@@ -288,7 +289,7 @@ export class Scene {
   dynamic(t, dt) {
     const r = this.r, m = this.m;
     const tn = now();
-    for (const k of ['person', 'personTool', 'soldier', 'flag', 'shadow', 'smoke', 'slot', 'marker', 'chip', 'leaf', 'arrow']) r.begin(m[k]);
+    for (const k of ['person', 'personTool', 'soldier', 'flag', 'shadow', 'smoke', 'slot', 'marker', 'chip', 'leaf', 'arrow', 'boat']) r.begin(m[k]);
     const nowActive = new Set();
     for (const k in this.dm) r.begin(this.dm[k]);
     for (const p of S.players.values()) {
@@ -313,10 +314,18 @@ export class Scene {
       p.rot = (p.rot || 0) + dr * Math.min(1, dt * 12);
       p.wy = groundH(p.sx, p.sy);
       if (p.in) continue;   // 건물 안에 있는 사람은 밖에서 보이지 않는다
-      if (this.hideMe && p.id === S.you) continue;   // 1인칭일 때 내 몸은 안 그림
       if (this.view && !inPoly(this.view, p.sx, p.sy)) continue;
-      const y = p.wy;
       const col = p.n ? this.colorOf(p.n) : hex('#8f7f62');
+      // 물 위 = 배를 탄 사람: 배가 물결에 흔들리고, 사람은 앉아 있다 (1인칭이어도 내 배는 보인다)
+      if (tileAt(p.sx, p.sy) === T.WATER) {
+        const bob = Math.sin(t * 2.1 + (p.sx + p.sy) * 0.3) * 0.04;
+        r.add(m.boat, p.sx, WATER_Y - 0.08 + bob, p.sy, p.rot, col[0], col[1], col[2], 1);
+        if (!(this.hideMe && p.id === S.you)) r.add(m.person, p.sx, WATER_Y + 0.02 + bob, p.sy, p.rot, col[0], col[1], col[2], 0.82, 0, 0, 0);
+        p.wy = WATER_Y + 0.02 + bob;
+        continue;
+      }
+      if (this.hideMe && p.id === S.you) continue;   // 1인칭일 때 내 몸은 안 그림
+      const y = p.wy;
       if (p.g != null) {
         nowActive.add(p.g);
         r.add(m.personTool, p.sx, y, p.sy, p.rot, col[0], col[1], col[2], 0.95, t * 7, 1, 1);
@@ -439,7 +448,7 @@ export class Scene {
       const a = (t - this.marker.t) / 0.8;
       r.add(m.marker, this.marker.x, groundH(this.marker.x, this.marker.y) + 0.6 + Math.sin(a * Math.PI) * 0.3, this.marker.y, t * 3, 1, 1, 1, 1 - a * 0.5);
     }
-    for (const k of ['person', 'personTool', 'soldier', 'flag', 'shadow', 'smoke', 'slot', 'marker', 'chip', 'leaf', 'arrow']) r.upload(m[k]);
+    for (const k of ['person', 'personTool', 'soldier', 'flag', 'shadow', 'smoke', 'slot', 'marker', 'chip', 'leaf', 'arrow', 'boat']) r.upload(m[k]);
     for (const k in this.dm) r.upload(this.dm[k]);
   }
 
@@ -493,7 +502,7 @@ export class Scene {
       r.upload(gm);
       r.draw(gm, 0, 0.5, false);
     }
-    for (const k of [...ROCKS, 'stump', 'post', 'site', 'fort', 'ruin', 'person', 'personTool', 'soldier', 'pebbles', 'mushroom', 'chip', 'arrow']) r.draw(m[k]);
+    for (const k of [...ROCKS, 'stump', 'post', 'site', 'fort', 'ruin', 'person', 'personTool', 'soldier', 'boat', 'pebbles', 'mushroom', 'chip', 'arrow']) r.draw(m[k]);
     for (const k in this.dm) r.draw(this.dm[k], 0, 1, k.startsWith('pine') || k.startsWith('oak') || k === 'birch' ? false : true);
     if (this.borderMesh) r.draw(this.borderMesh, 0, 1, false);
     if (this.selMesh) r.draw(this.selMesh, 0, 0.9, false);

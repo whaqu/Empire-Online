@@ -197,7 +197,7 @@ function slide(me, p, d, t, tn) {
   const [dx, dz] = dirVec(d);
   const cands = [[dx, 0], [0, dz]].filter((c) => Math.abs(c[0]) + Math.abs(c[1]) > 0.2).sort((a, b) => Math.abs(b[0] + b[1]) - Math.abs(a[0] + a[1]));
   for (const [cx, cz] of cands) {
-    const to = clipMove(p.x, p.y, p.x + cx * 40, p.y + cz * 40);
+    const to = clipMove(p.x, p.y, p.x + cx * 40, p.y + cz * 40, !!(S.me && S.me.boat));
     if (Math.hypot(to.x - p.x, to.y - p.y) < 0.4) continue;
     lastSteer = t;
     me.mv = { fx: +p.x.toFixed(2), fy: +p.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: tn, sp: PLAYER.speed };
@@ -255,7 +255,7 @@ function steer(t) {
   const dx = fwd[0] * -sy + right[0] * sx, dz = fwd[1] * -sy + right[1] * sx;
   const ahead = 40;
   const gx = p.x + dx * ahead, gy = p.y + dz * ahead;
-  const to = clipMove(p.x, p.y, gx, gy);
+  const to = clipMove(p.x, p.y, gx, gy, !!(S.me && S.me.boat));
   me.mv = { fx: +p.x.toFixed(2), fy: +p.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: tn, sp: PLAYER.speed };
   me.g = null;
   S.steerUntil = performance.now() + holdMs;
@@ -438,6 +438,7 @@ let frames = 0, slowFrames = 0, perfChecked = false;
 // ---------- 루프 ----------
 let last = performance.now();
 let uiTimer = 0, miniTimer = 0;
+const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.bm.render(false), () => ui.hud.tick(), () => ui.cmd.render(false)];
 function loop(ts) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (ts - last) / 1000);
@@ -487,10 +488,13 @@ function loop(ts) {
   lighting(ts);
   if (!fpFrame(dt, ts)) scene.render(cam, ts / 1000, dt);
   if (S.you) {
-    ui.tick();
-    ui.updateLabels();
+    try { ui.tick(); ui.updateLabels(); } catch (e) { if (!loop.warned) { loop.warned = 1; console.error(e); } }
     uiTimer += dt; miniTimer += dt;
-    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); layoutUI(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); ui.fxe.render(false); ui.bm.render(false); ui.hud.tick(); ui.cmd.render(false); }
+    if (uiTimer > 0.1) {
+      uiTimer = 0;
+      // 한 부분이 오류가 나도 나머지 화면·그림은 계속 (예전엔 한 곳 오류로 화면이 멈추고 깜빡였음)
+      for (const f of UI_STEPS) { try { f(); } catch (e) { if (!f.warned) { f.warned = 1; console.error(e); } } }
+    }
     if (miniTimer > 0.2) { miniTimer = 0; ui.drawMini(); }
   }
 }

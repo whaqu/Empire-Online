@@ -1,3 +1,6 @@
+// 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
+export const VERSION = '2026-12-18b';
+
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
 
@@ -64,9 +67,9 @@ export const NODES = {
 export const LAND = {
   basePrice: 80,
   centerBonus: 120,   // 중심(시장)에 가까울수록 최대 이만큼 비쌈
-  maxPerPlayer: 6,    // 무소속 개인 최대 필지
-  maxPerNationBase: 12,
-  maxPerNationPerMember: 6,
+  maxPerPlayer: 10,   // 무소속 개인 최대 필지
+  maxPerNationBase: 30,        // 나라 땅 최대 = 30 + 사람 수 × 10
+  maxPerNationPerMember: 10,
   quickSellRate: 0.4,   // 바로 팔기: 시세(땅값)의 이 비율을 즉시 받음
   auction: {
     minStart: 10,                       // 시작가 최소 골드
@@ -453,3 +456,17 @@ export const SERVICE = {
   tavern: { items: { beer: { name: '맥주', price: 6, xp: 2 }, stew: { name: '스튜', price: 14, xp: 5 }, wine: { name: '포도주', price: 22, xp: 8 } } },
   shop:   { items: { bread: { name: '빵', price: 5, xp: 2 }, polish: { name: '연장 손질', price: 20, xp: 6 }, map: { name: '지도', price: 30, xp: 9 } } },
 };
+
+// 🏝 섬과 배: 바다 위 섬(새 땅·철광맥이 많은 바위). 배를 한 번 사면 물 위로 다닐 수 있다.
+// 섬 위치는 지형을 만드는 값이라 바꾸면 그 자리 땅이 바뀐다 (이미 산 땅이 생기기 전 바다였던 곳만 고를 것).
+export const ISLANDS = [
+  { name: '갈매기섬', x: 46, y: 46, r: 24 },
+  { name: '노을섬', x: 470, y: 58, r: 22 },
+  { name: '거북섬', x: 62, y: 470, r: 26 },
+  { name: '보물섬', x: 452, y: 474, r: 24 },
+];
+export const BOAT = {
+  cost: 400,          // 배 값 (중앙 시장에서 한 번 사면 계속 씀)
+  islandOre: 0.45,    // 섬 바위지대 광맥 중 철광맥 비율 (육지는 20%)
+};
+

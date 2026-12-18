@@ -1,6 +1,6 @@
 // 결정적 월드 생성: 서버와 클라이언트가 같은 시드로 같은 지형을 만든다.
 // 지도는 네트워크로 보내지 않는다. 청크 단위로 필요할 때만 계산한다.
-import { WORLD, NODES, NPC, LAND, FREEBUILD, NODE_BLOCK } from './data.js';
+import { ISLANDS, BOAT, WORLD, NODES, NPC, LAND, FREEBUILD, NODE_BLOCK } from './data.js';
 import { occupancy, regionOrigin } from './freebuild.js';
 import { isWalkin, walkinGeo } from './interior.js';
 
@@ -43,6 +43,12 @@ export function heightAt(x, y) {
   const d2 = dx * dx + dy * dy;
   let h = fbm(x / 110, y / 110, seed) * 0.7 + fbm(x / 28, y / 28, seed + 99, 3) * 0.3;
   h = h + 0.3 - d2 * 0.5;
+  for (const il of ISLANDS) {   // 섬: 바다 위로 솟은 땅 (가장자리는 모래, 가운데는 들·숲·바위)
+    const d = Math.hypot(x - il.x, y - il.y);
+    if (d > il.r * 1.3) continue;
+    const q = d / (il.r * (0.72 + 0.56 * vnoise(x / 9, y / 9, seed + 77)));
+    if (q < 1) h = Math.max(h, 0.33 + 0.34 * (1 - q * q));
+  }
   const dc = Math.hypot(x - CENTER.x, y - CENTER.y);
   if (dc < TOWN_R + 6) h = Math.max(h, 0.5 - Math.max(0, dc - TOWN_R) * 0.01);
   return h;
@@ -87,7 +93,8 @@ export function chunk(cx, cy) {
       if (t === T.FOREST && r < 0.32) kind = 0;
       else if (t === T.ROCKY && r < 0.2) {
         const r2 = hash(x, y, seed + 11);
-        kind = r2 < 0.5 ? 1 : r2 < 0.8 ? 2 : 3;
+        const ore = islandAt(x + 0.5, y + 0.5) ? BOAT.islandOre : 0.2;   // 섬에는 철광맥이 많다
+        kind = r2 < (1 - ore) * 0.62 ? 1 : r2 < 1 - ore ? 2 : 3;
       } else if (t === T.GRASS && r < 0.006) kind = 0; // 들판의 외딴 나무
       if (kind >= 0) {
         const id = key * C * C + ly * C + lx;
@@ -181,10 +188,17 @@ export function nodeBlockAt(x, y) {
 // 공장 기계 칸 (공장 모듈이 연결)
 let machineAt = () => false;
 export function setMachineAt(fn) { machineAt = fn; }
-export function walkable(x, y) {
-  return tileAt(x, y) !== T.WATER && !buildingAt(x, y) && !nodeBlockAt(x, y) && !machineAt(x, y);
+// boat: 배가 있는 사람은 물 위로도 다닌다 (물에는 건물·노드·기계가 없음)
+export function walkable(x, y, boat = false) {
+  if (tileAt(x, y) === T.WATER) return !!boat && x >= 0.5 && y >= 0.5 && x <= S - 0.5 && y <= S - 0.5;
+  return !buildingAt(x, y) && !nodeBlockAt(x, y) && !machineAt(x, y);
 }
-function floorOk(x, y) { return tileAt(x, y) !== T.WATER; }
+function floorOk(x, y, boat) { return boat || tileAt(x, y) !== T.WATER; }
+// 이 자리가 섬이면 그 섬 (물 위 포함, 섬 둘레 조금 넓게)
+export function islandAt(x, y) {
+  for (const il of ISLANDS) if (Math.hypot(x - il.x, y - il.y) < il.r * 1.25) return il;
+  return null;
+}
 
 export function nodeById(id) {
   if (!Number.isInteger(id) || id < 0) return null;
@@ -197,19 +211,19 @@ export function nodeById(id) {
 export function nodeDef(kind) { return NODES[kind]; }
 
 // 직선 이동을 막히는 곳 직전에서 자른다
-export function clipMove(fx, fy, tx, ty) {
+export function clipMove(fx, fy, tx, ty, boat = false) {
   tx = Math.max(0.5, Math.min(S - 0.5, tx));
   ty = Math.max(0.5, Math.min(S - 0.5, ty));
   const d = Math.hypot(tx - fx, ty - fy);
   if (d < 1e-6) return { x: fx, y: fy };
   const steps = Math.ceil(d / 0.25);
   let lx = fx, ly = fy;
-  let inside = !walkable(fx, fy) && floorOk(fx, fy);   // 막힌 곳에서 시작하면(건물이 막 지어진 경우 등) 나올 때까지는 허용
+  let inside = !walkable(fx, fy, boat) && floorOk(fx, fy, boat);   // 막힌 곳에서 시작하면(건물이 막 지어진 경우 등) 나올 때까지는 허용
   for (let i = 1; i <= steps; i++) {
     const k = i / steps;
     const x = fx + (tx - fx) * k, y = fy + (ty - fy) * k;
-    if (inside) { if (!floorOk(x, y)) return { x: lx, y: ly }; if (walkable(x, y)) inside = false; }
-    else if (!walkable(x, y)) return { x: lx, y: ly };
+    if (inside) { if (!floorOk(x, y, boat)) return { x: lx, y: ly }; if (walkable(x, y, boat)) inside = false; }
+    else if (!walkable(x, y, boat)) return { x: lx, y: ly };
     lx = x; ly = y;
   }
   return { x: tx, y: ty };

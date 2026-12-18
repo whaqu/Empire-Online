@@ -406,9 +406,6 @@ body.fxmode #ctx, body.fxmode #ctxtab, body.fxmode #doorbtn, body.fxmode #dock, 
 #dock button { border-radius: 12px; transition: background .15s, transform .1s; }
 #dock button:hover { background: rgba(255,255,255,.07); }
 #dock button:active { transform: scale(.94); }
-#dock #buildbtn { background: linear-gradient(180deg, rgba(240,181,69,.95), rgba(217,137,42,.95)); color: #22160a; }
-#dock #buildbtn .ic { background: #22160a; }
-body.buildmode #dock #buildbtn { box-shadow: inset 0 0 0 2px #fff6dd; }
 .ic-hammer { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6l5-4 4 3-2 2 2 2-2 2-2-2-2 2zM11 11l2-2 9 9-2 2z'/%3E%3C/svg%3E"); }
 /* 세계 소식 */
 #feed { position: fixed; z-index: 18; right: 10px; top: 190px; width: 230px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
@@ -493,3 +490,13 @@ body:not(.touch) #sheet:not(.hidden) ~ #actbar { display: none; }
 #ctx.mini::after { content: '▾ 자세히'; display: block; font-size: 11px; color: var(--ui-mut); margin-top: 3px; }
 #ctx.mini { right: auto !important; max-width: 340px; }
 body.sheet-open #ctx { display: none !important; }
+
+/* 건설·공장·지휘 모드: 그 모드 패널만 보이게 (퀘스트·행동 바·소식·카드·도움말은 잠깐 숨김) */
+body.buildmode #quest, body.buildmode #actbar, body.buildmode #tip, body.buildmode #feed,
+body.fxmode #quest, body.fxmode #actbar, body.fxmode #tip, body.fxmode #feed, body.fxmode #ctx, body.fxmode #ctxtab,
+body.cmdmode #quest, body.cmdmode #tip, body.cmdmode #ctx, body.cmdmode #ctxtab { display: none !important; }
+
+/* 독: 버튼은 모두 같은 모양, 지금 켜진 모드만 강조 (건설 버튼만 늘 주황이던 것 정리) */
+body.cmdmode #dock [data-m="cmd"], body.buildmode #dock [data-m="build"], body.fxmode #dock [data-m="fx"], body.sheet-open #dock [data-m="menu"] {
+  background: linear-gradient(180deg, rgba(240,181,69,.95), rgba(217,137,42,.95)); color: #22160a; }
+body.cmdmode #dock [data-m="cmd"] .ic, body.buildmode #dock [data-m="build"] .ic, body.fxmode #dock [data-m="fx"] .ic, body.sheet-open #dock [data-m="menu"] .ic { background: #22160a; }

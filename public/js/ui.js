@@ -1,5 +1,5 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
-import {
+import { ISLANDS, BOAT,
   WAR, levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
@@ -324,7 +324,8 @@ export class UI {
     const p = this.myPos();
     if (p.x < 0 || p.y < 0 || p.x >= WORLD.size || p.y >= WORLD.size) return;
     let want = null, bd = PLAYER.gatherRange + 0.8;
-    for (const n of this.scene.nodeList) {
+    const me = this.meP(), moving = me && me.mv && posAt(me.mv, now()).moving;
+    if (!moving) for (const n of this.scene.nodeList) {   // 걷는 중엔 나무·바위 카드로 휙휙 바뀌지 않게
       const d = Math.hypot(n.x - p.x, n.y - p.y);
       if (d < bd) { bd = d; want = { type: 'node', id: n.id }; }
     }
@@ -343,7 +344,13 @@ export class UI {
     }
     const key = JSON.stringify(want);
     if (this.hereDismiss === key) return;
-    if (this.sel && this.sel.auto && this.sel.key === key) { this.renderCtx(); return; }
+    if (this.sel && this.sel.auto && this.sel.key === key) { this.hereCand = null; this.renderCtx(); return; }
+    // 깜빡임 방지: 바뀐 자리가 0.45초 이어질 때만 카드를 바꾼다
+    if (this.sel && this.sel.auto) {
+      if (this.hereCand !== key) { this.hereCand = key; this.hereCandT = tn; return; }
+      if (tn - this.hereCandT < 450) return;
+    }
+    this.hereCand = null;
     this.hereDismiss = null;
     this.ctxMore = false; this.rentForm = false;
     this.sel = { ...want, auto: true, key };
@@ -395,10 +402,18 @@ export class UI {
     const mr = mini ? mini.getBoundingClientRect() : null;
     const right = Math.max(8, innerWidth - (mr && mr.width ? mr.left - 8 : innerWidth - 8));
     tab.style.top = top + 'px'; tab.style.left = left + 'px';
-    if (innerWidth - left - right < 280 && qr) {
+    const pc = !document.body.classList.contains('touch');
+    let pos;
+    if (pc) {
+      // PC: 왼쪽 위 한 줄로 가지런히 — 표시줄 · 퀘스트 · 이 카드 (작은 카드는 퀘스트와 같은 너비)
+      const w = el.classList.contains('mini') ? Math.max(260, qr ? qr.width : 0) : 360;
+      pos = [(qr ? qr.bottom + 8 : top) + 'px', (qr ? qr.left : 8) + 'px', 'auto', w + 'px'];
+    } else if (innerWidth - left - right < 280 && qr) {
       // 좁은 화면: 카드는 퀘스트 카드 아래 전체 폭으로
-      el.style.top = (qr.bottom + 6) + 'px'; el.style.left = '8px'; el.style.right = (mr && mr.width && mr.bottom > qr.bottom + 6 ? innerWidth - mr.left + 8 : 8) + 'px';
-    } else { el.style.top = top + 'px'; el.style.left = left + 'px'; el.style.right = right + 'px'; }
+      pos = [(qr.bottom + 6) + 'px', '8px', (mr && mr.width && mr.bottom > qr.bottom + 6 ? innerWidth - mr.left + 8 : 8) + 'px', ''];
+    } else pos = [top + 'px', left + 'px', right + 'px', ''];
+    const pk = pos.join(',');
+    if (el.dataset.pos !== pk) { el.dataset.pos = pk; [el.style.top, el.style.left, el.style.right, el.style.width] = pos; }
     el.classList.toggle('drawer-out', open);
     const key = html + '|' + open;
     if (key === this.lastCtx) return;
@@ -883,6 +898,10 @@ export class UI {
     const lv = me.bl || 0, t = BAG_TIERS[lv];
     h += t ? `<div class="item"><div class="grow"><div class="name">가방 ${bagCapFor(lv)}칸 → ${bagCapFor(lv + 1)}칸</div><small>${t.cost}골드 · ${lv + 1}/${BAG_TIERS.length}단계</small></div>
       <button class="btn small primary" data-s="bagup" ${me.gold >= t.cost ? '' : 'disabled'}>넓히기</button></div>` : '<div class="item desc">가방이 가장 큰 단계예요.</div>';
+    h += '<h4>🚤 배</h4>';
+    h += me.boat ? `<div class="item desc">배가 있어요. 물가에서 물로 걸어 들어가면 배를 타요. 바다 건너 섬(${ISLANDS.map((i) => i.name).join('·')})에는 새 땅과 철광맥이 많아요.</div>`
+      : `<div class="item"><div class="grow"><div class="name">작은 돛배</div><small>${BOAT.cost}골드 · 한 번 사면 계속 · 바다 건너 섬으로</small></div>
+      <button class="btn small primary" data-s="boat" ${me.gold >= BOAT.cost ? '' : 'disabled'}>사기</button></div>`;
     return h;
   }
   pTrade() { return ['개인 거래', this.tradeHtml()]; }
@@ -1144,6 +1163,7 @@ export class UI {
       case 'aucgo': { const c = parcelCenter(+d.i); this.cam.panTo(c.x, c.y); this.select({ type: 'parcel', i: +d.i, slot: null }); this.close(); break; }
       case 'openauc': this.open('auction'); break;
       case 'bagup': this.send({ t: 'bagup' }); break;
+      case 'boat': this.send({ t: 'boat' }); break;
       case 'mtab': this.panelOpts = { ...this.panelOpts, tab: d.t }; this.panelArg = null; this.renderPanel(true); break;
       case 'tradeto': this.open('trade', d.p); break;
       case 'tradeback': this.panelArg = null; this.renderPanel(true); break;
@@ -1319,7 +1339,8 @@ export class UI {
       put('ar' + a.id, a.sx, groundH(a.sx, a.sy) + 2.4, a.sy, `⚔ ${esc(a.nm || (nat && nat.name) || '')} ${size}명${cp ? `<span class="cpbar"><i style="width:${(cp / WAR.captureSec) * 100}%"></i></span>점령 ${cp}/${WAR.captureSec}초` : a.st === 'back' ? ' · 귀환' : ''}`, 'blbl army' + (myNation() && a.n === myNation().id ? ' mine' : ''));
     }
     const cardOpen = document.getElementById('ctx').classList.contains('drawer-out');   // 카드가 열려 있으면 같은 정보라 이름표는 숨김
-    const nb = this.scene.hideMe || cardOpen ? null : this.nearBuilding();
+    const modeOn = /\b(buildmode|fxmode|cmdmode)\b/.test(document.body.className);   // 건설·공장·지휘 중엔 이름표 안 띄움
+    const nb = this.scene.hideMe || cardOpen || modeOn ? null : this.nearBuilding();
     if (nb) put('bld', nb.x, nb.y, nb.z, nb.html, 'blbl bown');
     for (const [k, el] of this.labels) if (!seen.has(k)) { el.remove(); this.labels.delete(k); }
   }
@@ -1351,7 +1372,7 @@ export class UI {
     const sl = b.sl || [];
     const line = builderLine(v, b);
     const html = `<b>${def.name}</b>${b.k === 'custom' ? '' : ` Lv${b.lv}`}${done ? '' : ' · 짓는 중'}${line ? `<br><small>${line}</small>` : ''}${sl.length ? `<br><small>🛒 ${sl.length}가지 판매 중</small>` : ''}`;
-    return (this.nbV = { x: c.x, y: groundH(c.x, c.y) + top, z: c.y, html, i: best.i, s: best.s, d: best.d });
+    return (this.nbV = { x: c.x, y: groundH(c.x, c.y) + top, z: c.y, html, i: best.i, s: best.s, d: best.d, b, v });
   }
 
   // ---------- 상단 표시 ----------
