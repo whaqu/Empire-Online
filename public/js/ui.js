@@ -13,6 +13,7 @@ import { natMarketHtml, natLandHtml, natAction } from './natmarket-ui.js';
 import { fbSizesFor } from './fbedit.js';
 import { stallPanel, stallClick, builderLine, canStallHere } from './stall-ui.js';
 import { FxEdit, fxSummary } from './fxedit.js';
+import { BuildMode } from './buildmode.js';
 import { isWalkin, walkinGeo } from '../shared/interior.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +32,15 @@ export class UI {
   constructor(net, scene, cam) {
     this.net = net; this.scene = scene; this.cam = cam;
     this.fxe = new FxEdit(this, scene);   // 공장 만들기
+    this.bm = new BuildMode(this, scene);   // 건설 모드
+    // 아래 메뉴 「건설」: 서 있는 땅(내 땅·우리 나라 땅)에서 건설 모드
+    $('buildbtn').addEventListener('click', () => {
+      if (this.bm.active) { this.bm.close(); return; }
+      const p = this.myPos(), i = parcelIndex(p.x, p.y), v = S.parcels.get(i);
+      const n = myNation();
+      if (!v || !(v.o === 'p:' + S.you || (n && v.o === 'n:' + n.id))) { this.toast('내 땅(또는 우리 나라 땅) 위에서 건설할 수 있어요. 빈 땅은 카드에서 「땅 사기」!', 'err'); return; }
+      this.bm.open(i, null);
+    });
     this.sel = null;          // 선택: {type:'node'|'parcel'|'fort'|'town', ...}
     this.pending = null;      // 걸어가서 할 일
     this.panel = null;
@@ -261,6 +271,7 @@ export class UI {
   // ---------- 탭 선택 ----------
   tap(wx, wy) {
     if (this.fxe.active) { this.fxe.tap(wx, wy); return; }
+    if (this.bm.active) { this.bm.tap(wx, wy); return; }
     // 땅·마을을 눌러도 이동하거나 배너가 뜨지 않는다. 가까이 있는 채집 노드를 누르면 바로 캔다.
     let best = null, bd = 1.0;
     for (const n of this.scene.nodeList) {
@@ -533,7 +544,7 @@ export class UI {
       if ((b.k === 'capital' || b.k === 'warehouse') && isOurs) body += `<div class="row"><button class="btn primary" data-a="open" data-p="bag">${this.nearDepot() ? '국고에 기부하기' : '기부하려면 더 가까이 가세요'}</button></div>`;
     } else if (isMine || isOurs) {
       if (sel.slot == null) return head + `<div class="desc">칸을 눌러 건물을 지으세요.</div>${isMine && !me.n ? '<div class="row"><button class="btn primary" data-a="open" data-p="found">건국하기</button></div>' : ''}`;
-      body += `<div class="desc">빈 칸이에요.</div><div class="row"><button class="btn primary" data-a="open" data-p="build">건물 짓기</button>
+      body += `<div class="desc">빈 칸이에요.</div><div class="row"><button class="btn primary" data-a="buildmode">🔨 건설</button>
         ${isMine && !me.n ? '<button class="btn primary" data-a="open" data-p="found">건국하기</button>' : ''}</div>`;
     } else if (owner) {
       body += `<div class="desc">황제 ${esc(this.pname(owner.emp))} · 인원 ${owner.mem.length}명 ${owner.open ? '· 자유 합류' : '· 승인 필요'}</div>
@@ -623,6 +634,7 @@ export class UI {
     if (a === 'stall') { this.open('stall', `${sel.i}:${sel.slot}`); return; }
     if (a === 'fxedit') { this.fxe.open(sel.i); this.closeCtx && this.closeCtx(); return; }
     if (a === 'fxtake') { this.send({ t: 'fxtake', i: sel.i }); return; }
+    if (a === 'buildmode') { this.bm.open(sel.i, sel.slot); return; }
     if (a === 'sortie') { this.open('army', null, { ti: sel.i }); return; }
     if (a === 'fire') { this.send({ t: 'fire', i: sel.i, s: v0slot(sel) }); return; }
     if (a === 'fbedit') { this.fb.open(sel.i, sel.slot); return; }

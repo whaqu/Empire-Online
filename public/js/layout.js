@@ -30,6 +30,23 @@ export function layoutUI() {
     const top = Math.round(m ? m.bottom + 8 : hb + 8), right = Math.round(m ? innerWidth - m.right + (m.width - 40) / 2 : 10);
     const key = top + ',' + right;
     if (key !== last) { last = key; eye.style.top = top + 'px'; eye.style.right = right + 'px'; eye.style.bottom = 'auto'; }
+    // 아래 메뉴(세로로 긴 휴대폰 가로 화면)와 겹치면 미니맵 왼쪽으로
+    const dock = $('dock');
+    if (m && vis(dock) && vis(eye) && hit(eye.getBoundingClientRect(), dock.getBoundingClientRect())) { eye.style.top = Math.round(m.top) + 'px'; eye.style.right = Math.round(innerWidth - m.left + 8) + 'px'; last = ''; }
+  }
+  // 카드가 열려 있으면 서랍 탭은 숨김 (카드에 ✕가 있음)
+  const tab = $('ctxtab'), ctx = $('ctx');
+  if (tab && ctx) tab.style.visibility = ctx.classList.contains('drawer-out') && vis(ctx) ? 'hidden' : '';
+  // 세계 소식: 👁 버튼(없으면 미니맵) 아래 오른쪽, 최근 1분 4개
+  const feed = $('feed');
+  if (feed) {
+    const S = window.__eo && window.__eo.S;
+    const items = S ? S.feed.filter((f) => Date.now() - f.at < 60000).slice(-4) : [];
+    const html = items.map((f) => `<div class="fi" style="opacity:${Math.max(0.35, 1 - (Date.now() - f.at) / 60000)}">${f.m.replace(/[<>&]/g, '')}</div>`).join('');
+    if (feed.dataset.h !== html) { feed.dataset.h = html; feed.innerHTML = html; }
+    const anchor = vis(eye) ? eye.getBoundingClientRect() : vis(mini) ? mini.getBoundingClientRect() : null;
+    if (anchor) { feed.style.top = Math.round(anchor.bottom + 8) + 'px'; }
+    feed.classList.toggle('hidden', !items.length || document.body.classList.contains('inside') || innerWidth < 560);
   }
   // 문 버튼: 아래 메뉴·조이스틱·실내 버튼과 겹치면 위로
   if (door && vis(door)) {
@@ -47,7 +64,7 @@ export function layoutUI() {
 // 개발용: 보이는 UI 요소끼리 겹치는 곳 (검사 스크립트에서 부른다)
 export function overlaps() {
   const ids = ['quest', 'ctxtab', 'ctx', 'dock', 'joy', 'doorbtn', 'eyebtn', 'itop', 'iact', 'mini', 'tip', 'treaspill', 'bagpill', 'slowpill'];
-  const els = ids.map((id) => [id, $(id)]).filter(([, el]) => vis(el));
+  const els = ids.map((id) => [id, $(id)]).filter(([, el]) => vis(el) && el.style.visibility !== 'hidden');
   for (const p of document.querySelectorAll('#hud > .pill')) if (vis(p) && !p.id) els.push(['pill:' + p.textContent.trim().slice(0, 6), p]);
   const out = [];
   for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {

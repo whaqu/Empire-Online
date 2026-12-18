@@ -87,6 +87,7 @@ export class Scene {
   constructor(r) {
     this.r = r;
     const M = Object.assign(buildModels(), defenseModels());
+    this.M = M; this.ghostMesh = new Map();   // 건설 미리보기용
     this.blockGeo = Object.fromEntries(BLOCK_KEYS.map((k) => [k, M[k]]));
     this.m = {};
     for (const [k, geo] of Object.entries(M)) this.m[k] = r.mesh(geo, 16);
@@ -473,6 +474,19 @@ export class Scene {
     for (const k of BLOCK_KEYS) r.draw(m[k]);
     for (const sm of this.shells.values()) r.draw(sm);
     this.fx.draw();
+    // 건설 미리보기 (반투명, 지을 수 있으면 초록·안 되면 빨강)
+    const gh = this.ghost;
+    if (gh) {
+      const key = gh.walkin ? `${gh.k}|${gh.sz}` : gh.k;
+      let gm = this.ghostMesh.get(key);
+      if (!gm) { gm = r.mesh(gh.walkin ? shellGeo(gh.k, { sz: gh.sz }, 1) : this.M[gh.k + '1'], 1); this.ghostMesh.set(key, gm); }
+      const c = gh.ok ? [0.45, 1, 0.55] : [1, 0.35, 0.3];
+      r.begin(gm);
+      const gy = gh.walkin ? walkinFloorY(gh.g) : groundH(gh.x, gh.z);
+      r.add(gm, gh.x, gy + Math.sin(t * 3) * 0.04, gh.z, 0, c[0], c[1], c[2], gh.walkin ? gh.K : 1);
+      r.upload(gm);
+      r.draw(gm, 0, 0.5, false);
+    }
     for (const k of [...ROCKS, 'stump', 'post', 'site', 'fort', 'ruin', 'person', 'personTool', 'soldier', 'pebbles', 'mushroom', 'chip', 'arrow']) r.draw(m[k]);
     for (const k in this.dm) r.draw(this.dm[k], 0, 1, k.startsWith('pine') || k.startsWith('oak') || k === 'birch' ? false : true);
     if (this.borderMesh) r.draw(this.borderMesh, 0, 1, false);

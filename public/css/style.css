@@ -390,3 +390,52 @@ body.fxmode #ctx, body.fxmode #ctxtab, body.fxmode #doorbtn, body.fxmode #dock, 
 .blbl.army.mine { background: rgba(20, 60, 110, 0.85); border-color: rgba(120,180,255,.45); }
 .blbl .cpbar { display: block; height: 5px; margin: 3px 0 2px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; }
 .blbl .cpbar i { display: block; height: 100%; background: linear-gradient(90deg, #ffd36b, #ff7a3a); }
+
+/* ===================== UI 2 (새 디자인 층) =====================
+   한 가지 유리 질감·한 가지 강조색(호박색)·둥근 모서리 14px·그림자 하나로 통일 */
+:root { --ui-bg: rgba(20, 17, 14, 0.82); --ui-bg2: rgba(36, 30, 24, 0.9); --ui-line: rgba(255, 236, 200, 0.12);
+  --ui-acc: #f0b545; --ui-acc2: #d9892a; --ui-txt: #f6ecd9; --ui-mut: #b8ab94; --ui-r: 14px; --ui-sh: 0 10px 30px rgba(0,0,0,.45); }
+#hud .pill, #quest, #ctx, #ctxtab, #sheet, #dock, #fxbar, #buildbar, #itop, .toast { backdrop-filter: blur(12px) saturate(1.2); -webkit-backdrop-filter: blur(12px) saturate(1.2); }
+#hud .pill { background: var(--ui-bg); border: 1px solid var(--ui-line); box-shadow: var(--ui-sh); color: var(--ui-txt); }
+#quest, #ctx { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r); box-shadow: var(--ui-sh); }
+.btn.primary { background: linear-gradient(180deg, var(--ui-acc), var(--ui-acc2)); color: #22160a; border-color: rgba(255, 220, 150, .6); box-shadow: 0 3px 0 rgba(120, 70, 10, .5), 0 6px 16px rgba(240, 160, 50, .25); }
+.btn.primary:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(120, 70, 10, .5); }
+.btn.danger { background: linear-gradient(180deg, #d9533f, #a8321f); color: #fff; border-color: rgba(255,150,130,.5); }
+/* 아래 메뉴: 아이콘 위·글자 아래, 고른 것 강조, 건설 버튼은 호박색 */
+#dock { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 18px; box-shadow: var(--ui-sh); padding: 6px; gap: 2px; }
+#dock button { border-radius: 12px; transition: background .15s, transform .1s; }
+#dock button:hover { background: rgba(255,255,255,.07); }
+#dock button:active { transform: scale(.94); }
+#dock #buildbtn { background: linear-gradient(180deg, rgba(240,181,69,.95), rgba(217,137,42,.95)); color: #22160a; }
+#dock #buildbtn .ic { background: #22160a; }
+body.buildmode #dock #buildbtn { box-shadow: inset 0 0 0 2px #fff6dd; }
+.ic-hammer { --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6l5-4 4 3-2 2 2 2-2 2-2-2-2 2zM11 11l2-2 9 9-2 2z'/%3E%3C/svg%3E"); }
+/* 세계 소식 */
+#feed { position: fixed; z-index: 18; right: 10px; top: 190px; width: 230px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+#feed .fi { background: rgba(20,17,14,.72); border: 1px solid var(--ui-line); border-left: 3px solid var(--ui-acc); color: var(--ui-txt); font-size: 11.5px; line-height: 1.35; padding: 5px 8px; border-radius: 9px; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+/* 건설 모드 바 */
+#buildbar { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(10px + var(--safe-b)); width: min(900px, calc(100vw - 16px));
+  background: var(--ui-bg2); border: 1px solid var(--ui-line); border-radius: 18px; padding: 10px; box-shadow: 0 14px 44px rgba(0,0,0,.55); color: var(--ui-txt); }
+#buildbar .bhead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+#buildbar .bcats { display: flex; gap: 4px; flex: 1; overflow-x: auto; scrollbar-width: none; }
+#buildbar .bcat { white-space: nowrap; border: 1px solid var(--ui-line); background: rgba(255,255,255,.04); color: var(--ui-txt); padding: 6px 11px; border-radius: 999px; font-size: 13px; cursor: pointer; }
+#buildbar .bcat.on { background: var(--ui-acc); color: #22160a; border-color: transparent; font-weight: 700; }
+#buildbar .bcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+#buildbar .bcard { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 13px; border: 1px solid var(--ui-line); background: rgba(255,255,255,.05); color: var(--ui-txt); cursor: pointer; transition: transform .1s, background .15s; }
+#buildbar .bcard:hover { background: rgba(255,255,255,.09); }
+#buildbar .bcard:active { transform: scale(.96); }
+#buildbar .bcard .bi { font-size: 26px; line-height: 1.1; }
+#buildbar .bcard b { font-size: 12.5px; }
+#buildbar .bcard small { font-size: 10.5px; color: var(--ui-mut); display: flex; gap: 2px; align-items: center; flex-wrap: wrap; justify-content: center; }
+#buildbar .bcard.on { background: linear-gradient(180deg, rgba(240,181,69,.95), rgba(217,137,42,.95)); color: #22160a; border-color: #ffe0a0; }
+#buildbar .bcard.on small { color: #3d2a0c; }
+#buildbar .bcard.poor { opacity: .6; }
+#buildbar .bcard.locked { opacity: .35; }
+#buildbar .binfo { margin-top: 8px; font-size: 12px; color: var(--ui-mut); }
+#buildbar .binfo b { color: var(--ui-txt); }
+#buildbar .bsz { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+#buildbar .brow { margin-top: 8px; display: flex; }
+#buildbar .bgo { flex: 1; padding: 12px; font-size: 15px; }
+body.buildmode #ctx, body.buildmode #ctxtab, body.buildmode #doorbtn, body.buildmode #joy, body.buildmode #feed { display: none !important; }
+body.buildmode #dock { display: none; }
+@media (max-width: 640px) { #buildbar .bcards { grid-template-columns: repeat(3, 1fr); } #buildbar .bcard .bi { font-size: 22px; } }
