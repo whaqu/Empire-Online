@@ -101,3 +101,23 @@ test('섬: 일반 병력은 섬으로 출격 못 함 (병사 그대로)', async 
   A.pl.send({ t: 'army', id: a.id, cmd: 'go', ti: ii });
   assert.equal(a.ti, B.pi);
 });
+
+test('⚓ 해군: 해군만으로 꾸린 군대는 섬으로 출격, 섞이면 못 감', async () => {
+  const { ISLANDS, UNITS } = await import('../public/shared/data.js');
+  assert.ok(UNITS.navy.sea && UNITS.navy.cost.gold > UNITS.art.cost.gold * 3, '해군은 비쌈');
+  const t = setup(); const { game, clock } = t;
+  const [A, B] = two(t);
+  const ii = W.parcelIndex(ISLANDS[1].x, ISLANDS[1].y);
+  game.parcels.set(ii, { o: 'n:' + B.n.id, b: [null, null, null, null] });
+  A.pl.send({ t: 'war', n: B.n.id });
+  clock.advance(NATION.shieldMin * 60000 + NATION.warDelaySec * 1000 + 1000);
+  A.n.garrison = { inf: 10, cav: 0, art: 0, navy: 8 };
+  A.pl.send({ t: 'sortie', u: { inf: 5, navy: 8 }, ti: ii });
+  assert.equal(game.armies.size, 0);
+  assert.equal(A.n.garrison.navy, 8);
+  A.pl.send({ t: 'sortie', u: { navy: 8 }, ti: ii });
+  const a = [...game.armies.values()][0];
+  assert.ok(a, A.pl.conn.errs().join('/'));
+  assert.equal(A.n.garrison.navy, 0);
+  assert.equal(a.hp.navy, 8 * UNITS.navy.hp);
+});

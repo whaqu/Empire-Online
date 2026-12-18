@@ -6,8 +6,12 @@ import { WAR, UNITS, UNIT_KEYS, BUILDINGS, LEVEL_EFFECT_MULT, NATION } from '../
 import { parcelCenter, parcelIndex, slotCenter, posAt, parcelsAdjacent, islandAt } from '../public/shared/world.js';
 
 // 섬: 일반 병력은 바다를 못 건넌다 (섬으로도, 섬에서 밖으로도). 같은 섬 안은 괜찮음.
-const SEA_MSG = '🏝 섬에는 일반 병력이 갈 수 없어요 (바다를 건너야 해요).';
-function seaBlocked(fx, fy, tx, ty) { return islandAt(fx, fy) !== islandAt(tx, ty); }
+const SEA_MSG = '🏝 섬(바다 건너 땅)에는 일반 병력이 갈 수 없어요. ⚓ 해군만으로 꾸린 군대만 가요.';
+// units: {병종: 수} — 바다를 건너려면 해군(UNITS.sea)만 있어야 한다
+function seaBlocked(fx, fy, tx, ty, units) {
+  if (islandAt(fx, fy) === islandAt(tx, ty)) return false;
+  return UNIT_KEYS.some((k) => !UNITS[k].sea && (units[k] || 0) > 0);
+}
 import { isWalkin, walkinGeo } from '../public/shared/interior.js';
 
 const lvMult = (lv) => 1 + LEVEL_EFFECT_MULT * ((lv || 1) - 1);
@@ -55,7 +59,7 @@ export const war = {
     const err = this.warReady(n, o, now);
     if (err) return err;
     if ([...this.armies.values()].filter((a) => a.n === n.id).length >= WAR.maxArmies) return `군대는 동시에 ${WAR.maxArmies}개까지 나갈 수 있어요.`;
-    { const f = parcelCenter(n.capital), t = parcelCenter(ti); if (seaBlocked(f.x, f.y, t.x, t.y)) return SEA_MSG; }
+    { const f = parcelCenter(n.capital), t = parcelCenter(ti), want = {}; for (const k of UNIT_KEYS) want[k] = Math.max(0, Math.min(n.garrison[k] || 0, Math.floor(Number(units && units[k]) || 0))); if (seaBlocked(f.x, f.y, t.x, t.y, want)) return SEA_MSG; }
     this.settleNation(n, now);
     const hp = {};
     let any = 0;
@@ -89,7 +93,7 @@ export const war = {
       const err = this.warReady(n, o, now);
       if (err) return err;
       const to = parcelCenter(m.ti), cur = this.armyPos(a, now);
-      if (seaBlocked(cur.x, cur.y, to.x, to.y)) return SEA_MSG;
+      if (seaBlocked(cur.x, cur.y, to.x, to.y, a.hp)) return SEA_MSG;
       a.ti = m.ti; a.st = 'go'; a.cp = 0; this.walkTo(a, now, to.x, to.y);
       this.mark('a:' + a.id); this.sendArmy(a);
     }

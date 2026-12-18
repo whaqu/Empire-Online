@@ -376,7 +376,7 @@ export class Scene {
       if (this.view && !inPoly(this.view, x, z)) continue;
       const rot = pos.moving ? Math.atan2(a.mv.tx - a.mv.fx, a.mv.ty - a.mv.fy) : (a.rot || 0);
       a.rot = rot;
-      const col = this.colorOf(a.n), size = (a.u.inf || 0) + (a.u.cav || 0) + (a.u.art || 0);
+      const col = this.colorOf(a.n), size = Object.values(a.u).reduce((s, v) => s + (v || 0), 0);
       const n = Math.min(16, Math.max(1, Math.ceil(size / 3)));
       const fight = S.shots.some((s) => performance.now() - s.at < 1500 && Math.hypot(s.x1 - x, s.y1 - z) < 3);
       for (let i = 0; i < n; i++) {
@@ -384,6 +384,13 @@ export class Scene {
         const ox = Math.cos(rot) * cl * 0.5 - Math.sin(rot) * row * 0.6;
         const oz = -Math.sin(rot) * cl * 0.5 - Math.cos(rot) * row * 0.6;
         const sx = x + ox, sz = z + oz;
+        if (tileAt(sx, sz) === T.WATER) {   // ⚓ 바다 위 해군: 돛배에 탄 병사
+          if (i % 2) continue;   // 배 한 척에 둘
+          const bob = Math.sin(t * 2.1 + i) * 0.04;
+          r.add(m.boat, sx, WATER_Y - 0.08 + bob, sz, rot, col[0], col[1], col[2], 1.1);
+          r.add(m.soldier, sx, WATER_Y + 0.02 + bob, sz, rot, col[0], col[1], col[2], 0.8, 0, 0, fight ? 1 : 0);
+          continue;
+        }
         r.add(m.soldier, sx, groundH(sx, sz), sz, rot + (fight ? Math.sin(t * 9 + i) * 0.3 : 0), col[0], col[1], col[2], 0.85, t * (pos.moving ? 8 : fight ? 14 : 0) + row * 0.6, pos.moving || fight ? 0.55 : 0, fight ? 1 : 0);
         r.add(m.shadow, sx, groundH(sx, sz), sz, 0, 0, 0, 0, 0.28);
       }

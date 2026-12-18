@@ -87,11 +87,11 @@ export class Game {
       for (const t of v.tokens || []) this.tokens.set(t, id);
       this.names.set(nameKey(v.name), id);
     }
-    else if (kind === 'n') this.nations.set(id, v);
+    else if (kind === 'n') { v.garrison = v.garrison || {}; for (const k of UNIT_KEYS) v.garrison[k] = v.garrison[k] || 0; this.nations.set(id, v); }   // 새 병종(해군)이 생겨도 0부터
     else if (kind === 'pc') { this.parcels.set(Number(id), v); if (v.au) this.auctions.add(Number(id)); v.b.forEach((b, sl) => { if (b && b.rs) for (const r of b.rs) this.leases.set(r.p, { i: Number(id), s: sl }); }); }
     else if (kind === 'nd') this.nodes.set(Number(id), v);
     else if (kind === 'm') this.marches.set(id, v);
-    else if (kind === 'a') this.armies.set(id, v);
+    else if (kind === 'a') { v.hp = v.hp || {}; for (const k of UNIT_KEYS) v.hp[k] = v.hp[k] || 0; this.armies.set(id, v); }
     else if (kind === 'f') this.forts.set(id, v);
     else if (kind === 'meta') this.meta = v;
   }
@@ -1307,7 +1307,7 @@ export class Game {
     const color = NATION.colors.find((c) => !used.has(c)) || NATION.colors[this.nations.size % NATION.colors.length];
     const n = {
       id, name, color, emperor: p.id, members: [p.id], capital: i, created: now, open: true,
-      stock: {}, gold: 0, garrison: { inf: 0, cav: 0, art: 0 }, train: [], fp: {}, last: now,
+      stock: {}, gold: 0, garrison: Object.fromEntries(UNIT_KEYS.map((k) => [k, 0])), train: [], fp: {}, last: now,
       wars: {}, peace: {}, req: {},
     };
     let csz = '1', s0 = slot;

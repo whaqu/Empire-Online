@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-18d';
+export const VERSION = '2026-12-18e';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -190,6 +190,8 @@ export const UNITS = {
   inf: { name: '보병', atk: 6,  hp: 30, cost: { gold: 10, iron: 1 },           time: 4,  beats: 'cav' },
   cav: { name: '기병', atk: 9,  hp: 40, cost: { gold: 18, iron: 2, plank: 1 },   time: 7,  beats: 'art' },
   art: { name: '포병', atk: 16, hp: 22, cost: { gold: 25, iron: 3, parts: 1 },   time: 10, beats: 'inf' },
+  // ⚓ 해군: 비싸지만 바다를 건넌다. 해군만으로 꾸린 군대만 섬으로(섬에서) 출격할 수 있다.
+  navy: { name: '해군', atk: 14, hp: 45, cost: { gold: 150, iron: 6, plank: 10, parts: 2 }, time: 20, sea: true },
 };
 export const UNIT_KEYS = Object.keys(UNITS);
 
@@ -246,7 +248,7 @@ export const AI = {
 export const NPC = {
   // 연습용 도적 요새: 무찌르면 보상, 일정 시간 뒤 재건
   forts: 6,
-  garrison: { inf: 12, cav: 4, art: 2 },
+  garrison: { inf: 12, cav: 4, art: 2, navy: 0 },
   growPerLevel: 0.5,
   respawnSec: 600,
   reward: { gold: 120, iron: 10, coal: 20 },

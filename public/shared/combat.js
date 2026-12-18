@@ -23,7 +23,8 @@ export function resolveBattle(a, d, defense = {}) {
   const size = (hp, m) => UNIT_KEYS.reduce((s, k) => s + cnt(hp, k, m), 0);
 
   function attack(fromHp, fromM, toHp) {
-    const out = { inf: 0, cav: 0, art: 0, struct: 0 };
+    const out = { struct: 0 };
+    for (const k of UNIT_KEYS) out[k] = 0;
     const targets = UNIT_KEYS.filter((k) => toHp[k] > 0);
     const tw = targets.reduce((s, k) => s + toHp[k], 0);
     for (const k of UNIT_KEYS) {

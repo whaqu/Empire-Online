@@ -525,7 +525,7 @@ export class UI {
     if (owner && n && owner.id !== n.id && n.emp === S.you && n.wars && n.wars[owner.id] !== undefined) {
       const ready = now() >= n.wars[owner.id] + NATION.warDelaySec * 1000;
       const c0 = parcelCenter(n.cap), c1 = parcelCenter(sel.i);
-      if (islandAt(c0.x, c0.y) !== islandAt(c1.x, c1.y)) head += '<div class="desc">🏝 바다 건너 땅이라 일반 병력은 갈 수 없어요.</div>';
+      if (islandAt(c0.x, c0.y) !== islandAt(c1.x, c1.y) && !(S.nx && S.nx.gar.navy > 0)) head += '<div class="desc">🏝 바다 건너 땅이라 ⚓ 해군만 갈 수 있어요 (병영에서 훈련).</div>';
       else head += `<div class="row"><button class="btn danger" data-a="sortie" ${ready ? '' : 'disabled'}>⚔ 여기로 출격${ready ? '' : ' (전쟁 준비 중)'}</button></div>`;
     }
     let body = natLandHtml(v);
@@ -1033,7 +1033,7 @@ export class UI {
       h += '<h4>훈련 (국고 사용, 병영 필요)</h4><div class="list">';
       for (const k of UNIT_KEYS) {
         const u = UNITS[k];
-        h += `<div class="item"><div class="grow"><div class="name">${u.name} <small>공격 ${u.atk} · 체력 ${u.hp} · ${UNITS[u.beats].name}에 강함</small></div>
+        h += `<div class="item"><div class="grow"><div class="name">${u.name} <small>공격 ${u.atk} · 체력 ${u.hp} · ${u.sea ? '⚓ 바다 건너 섬으로 출격 가능' : UNITS[u.beats].name + '에 강함'}</small></div>
           <div class="cost">${this.costHtml(u.cost, nx.stock)}</div></div>
           ${canTrain ? `<button class="btn small" data-s="train" data-u="${k}" data-n="1">1</button><button class="btn small primary" data-s="train" data-u="${k}" data-n="10">10</button>` : ''}</div>`;
       }
@@ -1336,7 +1336,7 @@ export class UI {
     // 필드 군대 이름표: 나라·병사 수·점령 진행
     for (const a of S.armies.values()) {
       if (a.sx === undefined) continue;
-      const size = (a.u.inf || 0) + (a.u.cav || 0) + (a.u.art || 0), cp = armyCp(a);
+      const size = Object.values(a.u).reduce((s, v) => s + (v || 0), 0), cp = armyCp(a);
       const nat = S.nations.get(a.n);
       put('ar' + a.id, a.sx, groundH(a.sx, a.sy) + 2.4, a.sy, `⚔ ${esc(a.nm || (nat && nat.name) || '')} ${size}명${cp ? `<span class="cpbar"><i style="width:${(cp / WAR.captureSec) * 100}%"></i></span>점령 ${cp}/${WAR.captureSec}초` : a.st === 'back' ? ' · 귀환' : ''}`, 'blbl army' + (myNation() && a.n === myNation().id ? ' mine' : ''));
     }

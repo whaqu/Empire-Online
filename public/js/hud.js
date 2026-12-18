@@ -17,7 +17,7 @@ export const HUB_TABS = [['me', '👤', '나'], ['bag', '🎒', '가방'], ['nat
 
 // ---------- 지금 할 수 있는 일 ----------
 // 일반 병력은 바다를 못 건넘 (서버 war.js와 같은 규칙)
-function seaBlock(n, ti) { const f = parcelCenter(n.cap), t = parcelCenter(ti); return islandAt(f.x, f.y) !== islandAt(t.x, t.y); }
+function seaBlock(n, ti) { const f = parcelCenter(n.cap), t = parcelCenter(ti); return islandAt(f.x, f.y) !== islandAt(t.x, t.y) && !(S.nx && S.nx.gar.navy > 0); }   // 해군이 있으면 출격 화면에서 해군만 고르면 됨
 
 export function computeActions(ui) {
   const me = S.me, out = [];
