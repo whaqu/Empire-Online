@@ -70,6 +70,30 @@ export const LAND = {
   // 나무·돌이 있는 숲·광산 땅도 살 수 있다 (값 × resMult). 산 땅의 나무·바위는 주인 쪽만 캐고, 철거(다 베기)할 수 있다.
   resMult: 2.2,
 };
+// 공장 자동화: 내 땅(나라 땅은 고칠 권한 있는 사람)의 칸(1타일)에 기계를 놓는다.
+// 채굴기·벌목기는 나무·바위 위에, 나머지는 빈 칸에. 기계는 바라보는 쪽(dir 0:+x 1:+y 2:-x 3:-y) 옆 칸으로 내보낸다.
+// 컨베이어는 받은 것을 앞으로 옮기고, 가공기는 재료가 모이면 만들고, 상자는 모으고, 판매대는 바로 골드로 판다.
+// 서버는 칸을 따라 '초당 흐름'만 계산해 두고(shared/factory.js solve), 볼 때·가져갈 때 시간만큼 한꺼번에 정산한다.
+export const FACTORY = {
+  maxPerParcel: 48,
+  storeCap: 300,          // 상자 하나당 저장 한도 (자원 합)
+  beltRate: 2.0,          // 컨베이어 한 칸 최대 개/초
+  sellMult: 0.85,         // 자동 판매대: 시장 파는 값 × 이 비율
+  goldCap: 20000,
+  refund: 0.5,
+  maxCatchSec: 12 * 3600, // 한 번에 정산하는 최대 시간
+  kinds: {
+    drill:  { name: '광석 채굴기', icon: '⛏', cost: { stone: 20, plank: 10, iron: 8 }, on: ['rock', 'coal', 'ore'], mult: 0.22, desc: '바위·광맥 위에 놓으면 돌·석탄·철광석을 계속 캐요' },
+    lumber: { name: '벌목기',      icon: '🪚', cost: { stone: 10, plank: 6, iron: 4 },  on: ['tree'], mult: 0.2, desc: '나무 위에 놓으면 나무를 계속 베요' },
+    belt:   { name: '컨베이어',    icon: '➡', cost: { plank: 1, iron: 1 }, desc: '받은 것을 화살표 쪽으로 옮겨요' },
+    saw:    { name: '자동 제재기', icon: '🪵', cost: { stone: 20, plank: 10, iron: 10 }, recipe: { in: { wood: 2 }, out: { plank: 1 }, cycle: 3 }, desc: '나무 2 → 목재 1' },
+    smelt:  { name: '자동 제련기', icon: '🔥', cost: { stone: 40, iron: 12 }, recipe: { in: { ore: 2, coal: 1 }, out: { iron: 1 }, cycle: 5 }, desc: '철광석 2 + 석탄 1 → 철 1' },
+    asm:    { name: '자동 조립기', icon: '⚙', cost: { plank: 20, iron: 25 }, recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 8 }, desc: '철 2 + 목재 1 → 부품 1' },
+    box:    { name: '상자',        icon: '📦', cost: { plank: 10 }, desc: '들어온 것을 모아요 (가져가기)' },
+    sell:   { name: '자동 판매대', icon: '💰', cost: { plank: 15, iron: 5 }, desc: '들어온 것을 바로 골드로 팔아요' },
+  },
+};
+
 // 나무·바위는 지나갈 수 없다 (몸통 반지름, 타일)
 export const NODE_BLOCK = { tree: 0.3, rock: 0.42, coal: 0.42, ore: 0.42 };
 

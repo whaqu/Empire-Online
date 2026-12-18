@@ -1,0 +1,135 @@
+// 공장 만들기 화면: 땅 위 칸을 눌러 기계를 놓고, 같은 칸을 다시 누르면 방향을 돌리고, 치우기 도구로 치운다.
+// 판정은 서버(server/factory.js). 여기서는 미리보기(놓을 수 있나)와 명령만.
+import { FACTORY, RES, NODES } from '../shared/data.js';
+import { solve, storeCap } from '../shared/factory.js';
+import { parcelIndex, parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
+import { S, now } from './state.js';
+
+const ico = (k) => `<i class="ri ri-${k}"></i>`;
+const fmtRate = (r) => (r >= 1 ? r.toFixed(1) : (r * 60).toFixed(0) + '/분').replace(/\.0$/, '') + (r >= 1 ? '/초' : '');
+
+// 땅의 창고 내용 (서버 정산 이후 흐름만큼 더한 예상치)
+export function fxStore(i, v, sol) {
+  const fx = v.fx;
+  if (!fx) return {};
+  const st = { ...(fx.st || {}) }, dt = Math.min(FACTORY.maxCatchSec, Math.max(0, (now() - (fx.t || now())) / 1000));
+  const cap = storeCap(fx);
+  let used = Object.entries(st).reduce((s, [k, x]) => (k === 'gold' ? s : s + x), 0);
+  for (const [r, rate] of Object.entries(sol.store)) { const add = Math.min(rate * dt, Math.max(0, cap - used)); st[r] = (st[r] || 0) + add; used += add; }
+  if (sol.gold) st.gold = Math.min(FACTORY.goldCap, (st.gold || 0) + sol.gold * dt);
+  return st;
+}
+export function fxSummary(i, v, scene) {
+  if (!v.fx || !v.fx.m.length) return '';
+  const sol = scene.fx.solOf(i, v), st = fxStore(i, v, sol);
+  const items = Object.entries(st).filter(([, n]) => n >= 1).map(([k, n]) => (k === 'gold' ? `💰 ${Math.floor(n)}골드` : `${RES[k].name} ${Math.floor(n)}`));
+  const flow = [...Object.entries(sol.store).map(([k, r]) => `${RES[k].name} ${fmtRate(r)}`), ...(sol.gold ? [`💰 ${fmtRate(sol.gold)}`] : [])];
+  return `🏭 기계 ${v.fx.m.length}개${flow.length ? ' · ' + flow.join(', ') : ' · 흐름 없음'}${items.length ? `<br>📦 ${items.join(', ')}` : ''}`;
+}
+
+export class FxEdit {
+  constructor(ui, scene) {
+    this.ui = ui; this.scene = scene;
+    this.active = false; this.i = -1; this.k = 'belt'; this.d = 0; this.tool = 'put';
+    this.el = document.createElement('div');
+    this.el.id = 'fxbar'; this.el.className = 'hidden';
+    document.body.appendChild(this.el);
+    this.el.addEventListener('click', (e) => this.click(e));
+    window.addEventListener('keydown', (e) => {
+      if (!this.active || e.target.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase();
+      if (k === 'r') { this.d = (this.d + 1) & 3; this.refreshGhost(); this.render(true); }
+      else if (k === 'escape') this.close();
+      else if (k === 'x') { this.tool = 'del'; this.render(true); }
+      else if (/^[1-8]$/.test(k)) { this.k = Object.keys(FACTORY.kinds)[+k - 1]; this.tool = 'put'; this.refreshGhost(); this.render(true); }
+    });
+  }
+  open(i) {
+    this.active = true; this.i = i; this.tool = 'put';
+    this.scene.fx.edit = { i, ghost: null };
+    this.scene.parcelVer = -1; this.scene.fx.ver = -1;
+    document.body.classList.add('fxmode');
+    this.el.classList.remove('hidden');
+    this.render(true);
+    this.ui.toast('칸을 눌러 기계를 놓아요 · 같은 칸을 다시 누르면 방향 돌리기 · R 회전', 'ok');
+  }
+  close() {
+    this.active = false;
+    this.scene.fx.edit = null; this.scene.fx.ver = -1;
+    document.body.classList.remove('fxmode');
+    this.el.classList.add('hidden');
+  }
+  cellOf(x, z) {
+    if (parcelIndex(x, z) !== this.i) return null;
+    const o = parcelOrigin(this.i);
+    return { x: Math.floor(x - o.x), y: Math.floor(z - o.y) };
+  }
+  machineAt(c) { const v = S.parcels.get(this.i); return v && v.fx ? v.fx.m.find((mm) => mm[0] === c.x && mm[1] === c.y) : null; }
+  canPut(c) {
+    const def = FACTORY.kinds[this.k], o = parcelOrigin(this.i), wx = o.x + c.x + 0.5, wy = o.y + c.y + 0.5;
+    if (this.machineAt(c)) return false;
+    if (tileAt(wx, wy) === T.WATER || tileAt(wx, wy) === T.MOUNT || buildingAt(wx, wy)) return false;
+    const n = nodeAtTile(o.x + c.x, o.y + c.y), st = n && S.nodes.get(n.id), live = n && !(st && st.g) ? n : null;
+    return def.on ? !!(live && def.on.includes(live.kind)) : !live;
+  }
+  hover(x, z) {
+    if (!this.active) return;
+    const c = this.cellOf(x, z);
+    this.last = c;
+    this.refreshGhost();
+  }
+  refreshGhost() {
+    const c = this.last, e = this.scene.fx.edit;
+    if (!e) return;
+    e.ghost = c && this.tool === 'put' && !this.machineAt(c) ? { x: c.x, y: c.y, k: this.k, d: this.d, ok: this.canPut(c) } : null;
+  }
+  tap(x, z) {
+    const c = this.cellOf(x, z);
+    if (!c) { this.ui.toast('이 땅 안의 칸을 눌러 주세요.', 'err'); return; }
+    this.last = c;
+    const mm = this.machineAt(c);
+    if (this.tool === 'del') { if (mm) this.ui.send({ t: 'fxdel', i: this.i, x: c.x, y: c.y }); return; }
+    if (mm) { this.ui.send({ t: 'fxrot', i: this.i, x: c.x, y: c.y }); return; }
+    if (!this.canPut(c)) {
+      const def = FACTORY.kinds[this.k];
+      this.ui.toast(def.on ? `${def.name}은(는) ${def.on.map((k) => NODES[k].name).join('·')} 위에 놓아요.` : '빈 칸에 놓아요 (나무·바위는 먼저 철거).', 'err');
+      return;
+    }
+    const def = FACTORY.kinds[this.k];
+    for (const [k, v] of Object.entries(def.cost)) if ((S.me.bag[k] || 0) < v) { this.ui.toast(`${RES[k].name}이(가) 부족해요 (${v}개).`, 'err'); return; }
+    this.ui.send({ t: 'fxput', i: this.i, x: c.x, y: c.y, k: this.k, d: this.d });
+  }
+  click(e) {
+    const b = e.target.closest('[data-f]');
+    if (!b) return;
+    const a = b.dataset.f;
+    if (a === 'k') { this.k = b.dataset.k; this.tool = 'put'; }
+    else if (a === 'rot') this.d = (this.d + 1) & 3;
+    else if (a === 'del') this.tool = this.tool === 'del' ? 'put' : 'del';
+    else if (a === 'take') this.ui.send({ t: 'fxtake', i: this.i });
+    else if (a === 'done') { this.close(); return; }
+    this.refreshGhost();
+    this.render(true);
+  }
+  render(force) {
+    if (!this.active) return;
+    const v = S.parcels.get(this.i);
+    if (!v) { this.close(); return; }
+    const bag = S.me.bag;
+    const arrows = ['→', '↓', '←', '↑'];
+    const tools = Object.entries(FACTORY.kinds).map(([k, d], n) => {
+      const can = Object.entries(d.cost).every(([r, x]) => (bag[r] || 0) >= x);
+      const cost = Object.entries(d.cost).map(([r, x]) => `${ico(r)}${x}`).join(' ');
+      return `<button class="fxk ${this.tool === 'put' && this.k === k ? 'on' : ''} ${can ? '' : 'poor'}" data-f="k" data-k="${k}" title="${d.desc} (${n + 1})"><span class="fi">${d.icon}</span><b>${d.name}</b><small>${cost}</small></button>`;
+    }).join('');
+    const sum = fxSummary(this.i, v, this.scene) || '아직 기계가 없어요. 나무·바위 위에 채굴기를 놓고 컨베이어로 상자까지 이어 보세요!';
+    const html = `<div class="fxhead"><b>🏭 공장 만들기</b><span class="fxsum">${sum}</span>
+      <button class="btn small" data-f="take">📦 가져가기</button><button class="btn small primary" data-f="done">완료</button></div>
+      <div class="fxtools">${tools}</div>
+      <div class="fxrow"><button class="btn small" data-f="rot">↻ 방향 ${arrows[this.d]}</button>
+      <button class="btn small ${this.tool === 'del' ? 'danger' : ''}" data-f="del">🗑 치우기${this.tool === 'del' ? ' (켜짐)' : ''}</button>
+      <small class="desc">${FACTORY.kinds[this.k].desc} · 같은 칸 다시 누르면 방향 돌리기</small></div>`;
+    if (force || html !== this.html) { this.html = html; this.el.innerHTML = html; }
+  }
+}
+export { solve };

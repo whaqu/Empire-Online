@@ -1,0 +1,101 @@
+// 공장 흐름 계산 (서버·브라우저 공통). 순수 함수.
+// fx = { m: [[x, y, kind, dir], ...] }  x,y = 필지 안 칸(0..7)
+// nodeAt(x, y) → 그 칸의 나무·바위 종류(살아 있을 때) 또는 null
+import { FACTORY, NODES, RES } from './data.js';
+
+export const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const key = (x, y) => y * 8 + x;
+
+export function solve(fx, nodeAt) {
+  const K = FACTORY.kinds;
+  const cells = new Map();
+  for (const mm of (fx && fx.m) || []) cells.set(key(mm[0], mm[1]), mm);
+  const procs = [...cells.values()].filter((mm) => K[mm[2]] && K[mm[2]].recipe);
+  let procOut = new Map();     // 가공기 key → { res, rate }
+  let res;
+  for (let pass = 0; pass < 8; pass++) {
+    const load = new Map();    // 컨베이어 key → { n: 합, r: {res: rate} }
+    const input = new Map();   // 가공기 key → {res: rate}
+    const store = {}, mach = new Map();
+    let gold = 0;
+    // 한 칸에서 내보낸 흐름을 따라간다. 실제로 받아 준 양을 돌려준다
+    const emit = (mm, r, rate) => {
+      let [x, y] = [mm[0] + DIRS[mm[3] & 3][0], mm[1] + DIRS[mm[3] & 3][1]];
+      const seen = new Set();
+      let amt = rate;
+      for (;;) {
+        if (x < 0 || y < 0 || x > 7 || y > 7) return 0;
+        const k = key(x, y), c = cells.get(k);
+        if (!c || seen.has(k)) return 0;
+        seen.add(k);
+        if (c[2] === 'belt') {
+          const L = load.get(k) || { n: 0, r: {} };
+          amt = Math.min(amt, FACTORY.beltRate - L.n);
+          if (amt <= 1e-9) return 0;
+          L.n += amt; L.r[r] = (L.r[r] || 0) + amt; load.set(k, L);
+          x += DIRS[c[3] & 3][0]; y += DIRS[c[3] & 3][1];
+          continue;
+        }
+        if (c[2] === 'box') { store[r] = (store[r] || 0) + amt; return amt; }
+        if (c[2] === 'sell') { gold += amt * RES[r].sell * FACTORY.sellMult; return amt; }
+        const rc = K[c[2]] && K[c[2]].recipe;
+        if (rc && rc.in[r]) { const I = input.get(k) || {}; I[r] = (I[r] || 0) + amt; input.set(k, I); return amt; }
+        return 0;   // 받아 줄 곳 없음 → 막힘
+      }
+    };
+    for (const mm of cells.values()) {
+      const d = K[mm[2]];
+      if (!d || !d.on) continue;
+      const nk = nodeAt(mm[0], mm[1]);
+      if (!nk || !d.on.includes(nk)) { mach.set(key(mm[0], mm[1]), { ok: false, why: '자원 없음' }); continue; }
+      const def = NODES[nk], rate = def.rate * d.mult;
+      const got = emit(mm, def.res, rate);
+      mach.set(key(mm[0], mm[1]), { ok: got > 1e-9, rate: got, res: def.res, why: got > 1e-9 ? '' : '내보낼 곳 없음' });
+    }
+    for (const mm of procs) {
+      const o = procOut.get(key(mm[0], mm[1]));
+      if (!o || o.rate <= 0) continue;
+      const got = emit(mm, o.res, o.rate);
+      o.sent = got;
+    }
+    // 새 가공 속도: 재료가 모자란 만큼만
+    const next = new Map();
+    let changed = false;
+    for (const mm of procs) {
+      const rc = K[mm[2]].recipe, I = input.get(key(mm[0], mm[1])) || {};
+      let cyc = 1 / rc.cycle;
+      for (const [r, n] of Object.entries(rc.in)) cyc = Math.min(cyc, (I[r] || 0) / n);
+      const [or, on] = Object.entries(rc.out)[0];
+      const rate = cyc * on, prev = procOut.get(key(mm[0], mm[1]));
+      if (!prev || Math.abs(prev.rate - rate) > 1e-9) changed = true;
+      next.set(key(mm[0], mm[1]), { res: or, rate, sent: prev ? prev.sent : 0 });
+      mach.set(key(mm[0], mm[1]), { ok: rate > 1e-9 && (!prev || prev.sent > 1e-9 || pass === 0), rate, res: or, why: rate > 1e-9 ? '' : '재료 기다리는 중' });
+    }
+    res = { store, gold, load, mach };
+    if (!changed && pass > 0) break;
+    procOut = next;
+  }
+  // 가공기 결과를 내보낼 곳이 없으면 표시
+  for (const mm of procs) {
+    const o = procOut.get(key(mm[0], mm[1])), st = res.mach.get(key(mm[0], mm[1]));
+    if (o && o.rate > 1e-9 && !(o.sent > 1e-9)) { st.ok = false; st.why = '내보낼 곳 없음'; }
+  }
+  return res;
+}
+
+// 상자 수에 따른 저장 한도
+export function storeCap(fx) { return ((fx && fx.m) || []).filter((mm) => mm[2] === 'box').length * FACTORY.storeCap; }
+
+// dt초 동안 쌓기 (st = { res: n, gold })
+export function accrue(fx, sol, dt) {
+  const st = fx.st || (fx.st = {});
+  const cap = storeCap(fx);
+  let used = Object.entries(st).reduce((s, [k, v]) => (k === 'gold' ? s : s + v), 0);
+  for (const [r, rate] of Object.entries(sol.store)) {
+    const add = Math.min(rate * dt, Math.max(0, cap - used));
+    if (add <= 0) continue;
+    st[r] = +((st[r] || 0) + add).toFixed(3); used += add;
+  }
+  if (sol.gold > 0) st.gold = Math.min(FACTORY.goldCap, +((st.gold || 0) + sol.gold * dt).toFixed(3));
+  return st;
+}

@@ -12,6 +12,7 @@ import { groundH } from './terrain.js';
 import { natMarketHtml, natLandHtml, natAction } from './natmarket-ui.js';
 import { fbSizesFor } from './fbedit.js';
 import { stallPanel, stallClick, builderLine, canStallHere } from './stall-ui.js';
+import { FxEdit, fxSummary } from './fxedit.js';
 import { isWalkin, walkinGeo } from '../shared/interior.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +27,7 @@ const fmtSec = (s) => (s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}
 export class UI {
   constructor(net, scene, cam) {
     this.net = net; this.scene = scene; this.cam = cam;
+    this.fxe = new FxEdit(this, scene);   // 공장 만들기
     this.sel = null;          // 선택: {type:'node'|'parcel'|'fort'|'town', ...}
     this.pending = null;      // 걸어가서 할 일
     this.panel = null;
@@ -253,6 +255,7 @@ export class UI {
 
   // ---------- 탭 선택 ----------
   tap(wx, wy) {
+    if (this.fxe.active) { this.fxe.tap(wx, wy); return; }
     // 땅·마을을 눌러도 이동하거나 배너가 뜨지 않는다. 가까이 있는 채집 노드를 누르면 바로 캔다.
     let best = null, bd = 1.0;
     for (const n of this.scene.nodeList) {
@@ -461,6 +464,11 @@ export class UI {
     let b = sel.slot != null ? v.b[sel.slot] : null;
     if (b && (b.k === 'part' || (b.k === 'custom' && !b.cb))) b = v.b[b.ref];   // 여러 칸 건물은 머리 칸 정보로
     let body = natLandHtml(v);
+    // 공장: 기계·흐름·창고, 고칠 권한이 있으면 「공장 만들기」
+    const canWork = isMine || (isOurs && (n.emp === S.you || rankOf(S.me.fame || 0) >= NATION.buildRankMin || (n.fbok || []).includes(S.you)));
+    const fsum = fxSummary(sel.i, v, this.scene);
+    if (fsum) body += `<div class="desc">${fsum}</div>`;
+    if (canWork && !v.au) body += `<div class="row"><button class="btn ${fsum ? 'primary' : ''}" data-a="fxedit">🏭 공장 만들기</button>${fsum ? '<button class="btn small" data-a="fxtake">📦 가져가기</button>' : ''}</div>`;
     if (b) {
       const def = BUILDINGS[b.k];
       const building = b.done > now();
@@ -596,6 +604,8 @@ export class UI {
     if (a === 'enter') { this.send({ t: 'enter', i: sel.i, s: sel.slot }); return; }
     if (a === 'clearnode') { if (confirm('이 나무·바위를 영영 없앨까요? 남은 자원은 가방에 들어와요.')) this.send({ t: 'clearnode', node: +b.dataset.id }); return; }
     if (a === 'stall') { this.open('stall', `${sel.i}:${sel.slot}`); return; }
+    if (a === 'fxedit') { this.fxe.open(sel.i); this.closeCtx && this.closeCtx(); return; }
+    if (a === 'fxtake') { this.send({ t: 'fxtake', i: sel.i }); return; }
     if (a === 'fbedit') { this.fb.open(sel.i, sel.slot); return; }
     const hs = (() => { const v0 = S.parcels.get(sel.i), b0 = v0 && v0.b[sel.slot]; return b0 && b0.k === 'part' ? b0.ref : sel.slot; })();
     if (a === 'rent') { this.send({ t: 'rent', i: sel.i, s: hs }); return; }

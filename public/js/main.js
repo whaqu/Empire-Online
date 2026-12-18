@@ -119,6 +119,13 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (busy()) return;
+  // 공장 만들기: 마우스가 가리키는 칸에 미리보기
+  if (ui.fxe.active && !pointers.size) {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    let p = cam.pick(e.clientX, e.clientY, w, h, 0);
+    for (let i = 0; i < 2; i++) p = cam.pick(e.clientX, e.clientY, w, h, groundH(p.x, p.z));
+    ui.fxe.hover(p.x, p.z);
+  }
   if (!pointers.has(e.pointerId)) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch && pointers.size === 2) {
@@ -446,7 +453,7 @@ function loop(ts) {
     ui.tick();
     ui.updateLabels();
     uiTimer += dt; miniTimer += dt;
-    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); layoutUI(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
+    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); layoutUI(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); ui.fxe.render(false); }
     if (miniTimer > 0.2) { miniTimer = 0; ui.drawMini(); }
   }
 }

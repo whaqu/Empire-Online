@@ -11,6 +11,7 @@ import { residents } from './residents.js';
 import { freeBuild } from './freebuild.js';
 import { stall } from './stall.js';
 import { landRes } from './landres.js';
+import { factory, machineCellFn, setMachineAt } from './factory.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
@@ -65,6 +66,7 @@ export class Game {
     for (const f of fortDefs()) if (!this.forts.has(f.id)) this.forts.set(f.id, { down: 0 });
     setBlocker(this.parcels);   // 건물은 통과할 수 없다
     setNodeGone((id) => this.nodeGone(id));   // 철거한 나무·바위는 안 막음
+    setMachineAt(machineCellFn(this.parcels));   // 공장 기계도 못 지나감
     this.purgeLegacy();
   }
 
@@ -1465,6 +1467,7 @@ export class Game {
     const slots = def.walkin ? regionSlots(size, slot) : [slot];
     if (!slots) return '그 자리에는 그 크기로 지을 수 없어요.';
     if (slots.some((q) => pc.b[q])) return slots.length > 1 ? '고른 칸에 이미 건물이 있어요.' : '이미 건물이 있어요.';
+    if (pc.fx && pc.fx.m.some((mm) => slots.includes((mm[0] >> 2) + 2 * (mm[1] >> 2)))) return '그 칸에 공장 기계가 있어요. 먼저 치워 주세요.';
     if (!this.near(p, slotCenter(i, slot), PLAYER.interactRange + 2 + (slots.length > 1 ? 4 : 0), now)) return '지을 곳 가까이 가야 해요.';
     const mult = def.walkin ? WALKIN.costMult[size] : 1;
     const cost = Object.fromEntries(Object.entries(def.cost).map(([k, v]) => [k, v * mult]));
@@ -1895,4 +1898,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, natMarket, residents, freeBuild, stall, landRes);
+Object.assign(Game.prototype, natMarket, residents, freeBuild, stall, landRes, factory);

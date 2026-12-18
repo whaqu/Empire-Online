@@ -1,0 +1,152 @@
+// 공장 기계 절차 모델 (외부 에셋 없음). 한 칸 = 1×1, 내보내는 쪽 = +x.
+// 돌아가는 부품: 파트 10(세로축), 11(톱날 축) — 셰이더가 iC.x 속도로 돌린다.
+import { B, hex, TEAM } from './models.js';
+
+const STEEL = hex('#6f7780'), STEELD = hex('#474d55'), STEELL = hex('#a3abb4'), RUBBER = hex('#2a2a2e');
+const YEL = hex('#e8b23a'), WOOD = hex('#8a5a33'), WOODL = hex('#b98a55'), WOODD = hex('#5a3a22');
+const BRICK = hex('#a24c36'), BRICKD = hex('#7a3628'), STONE = hex('#8d887d'), GOLD = hex('#e2b84c');
+const EMBER = hex('#ff8a2a'), COPPER = hex('#b8703c'), RED = hex('#b8352c'), CREAM = hex('#efe4c8');
+
+// 받침판: 모든 기계 공통 (땅에 박힌 철판 + 모서리 볼트)
+function plate(b, h = 0.08) {
+  b.box(0, -0.05, 0, 0.96, h + 0.05, 0.96, STEELD);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.cyl(sx * 0.4, h, sz * 0.4, 0.035, 0.03, STEELL, 6);
+}
+// 출구 슈트 (+x 쪽)
+function chute(b, y) {
+  b.box(0.36, y, 0, 0.3, 0.05, 0.34, STEEL, 0, 0.0);
+  for (const sz of [-1, 1]) b.box(0.36, y, sz * 0.17, 0.3, 0.12, 0.03, STEELD);
+  b.P(0);
+}
+// 화살표 (나가는 쪽 표시, 노란 칠)
+function arrow(b, y, x = 0) {
+  b.box(x - 0.06, y, 0, 0.18, 0.012, 0.07, YEL);
+  b.box(x + 0.07, y, -0.05, 0.12, 0.012, 0.05, YEL, -0.7);
+  b.box(x + 0.07, y, 0.05, 0.12, 0.012, 0.05, YEL, 0.7);
+}
+
+export function machineModels() {
+  const M = {};
+  // ⛏ 광석 채굴기: 세 다리 탑 + 모터 + 돌아가는 드릴(파트 10)
+  {
+    const b = new B();
+    plate(b);
+    for (const a of [0.5, 2.6, 4.7]) { const x = Math.cos(a) * 0.36, z = Math.sin(a) * 0.36; b.box(x, 0.08, z, 0.07, 1.3, 0.07, STEEL, -a, 0.12); }
+    b.box(0, 1.25, 0, 0.5, 0.36, 0.5, TEAM).box(0, 1.6, 0, 0.42, 0.08, 0.42, STEELD);
+    b.cyl(0.12, 1.68, 0.05, 0.12, 0.22, STEELL, 10).cyl(-0.14, 1.68, -0.08, 0.05, 0.4, STEELD, 6);   // 모터·배기관
+    b.box(0, 0.95, 0, 0.3, 0.3, 0.3, STEELD);
+    b.P(10);
+    b.cyl(0, 0.08, 0, 0.07, 0.9, STEELL, 8);
+    for (let k = 0; k < 6; k++) b.box(0, 0.12 + k * 0.13, 0, 0.26 - k * 0.015, 0.04, 0.05, STEEL, k * 0.9);   // 나선 날
+    b.cone(0, -0.02, 0, 0.09, 0.14, STEELL, 8);
+    b.P(0);
+    chute(b, 0.55); b.box(0.15, 0.45, 0, 0.18, 0.35, 0.18, STEEL);
+    arrow(b, 0.09, 0.3);
+    M.drill = b.done();
+  }
+  // 🪚 벌목기: 나무를 감싼 틀 + 팔 끝 둥근 톱(파트 11) — 나무는 원래 자리에 그대로 서 있다
+  {
+    const b = new B();
+    plate(b, 0.05);
+    for (const sz of [-1, 1]) b.box(-0.34, 0.05, sz * 0.34, 0.1, 1.1, 0.1, STEEL);
+    b.box(-0.34, 1.1, 0, 0.12, 0.1, 0.8, TEAM).box(0.05, 1.05, 0.34, 0.8, 0.1, 0.1, STEEL);
+    b.box(-0.34, 0.25, 0, 0.18, 0.3, 0.4, STEELD).cyl(-0.34, 0.55, 0, 0.09, 0.12, STEELL, 8);   // 모터
+    b.box(-0.2, 0.42, 0, 0.3, 0.05, 0.06, STEEL);   // 팔
+    b.P(11);
+    b.hcyl(-0.05, 0.42, 0, 0.2, 0.025, STEELL, Math.PI / 2, 16).hcyl(-0.05, 0.42, 0, 0.05, 0.05, STEELD, Math.PI / 2, 8);
+    for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5; b.box(-0.05 + Math.cos(a) * 0.21, 0.42 - 0.02 + Math.sin(a) * 0.21, 0, 0.05, 0.04, 0.03, STEEL); }
+    b.P(0);
+    chute(b, 0.3); b.box(0.3, 0.05, 0.3, 0.3, 0.25, 0.3, WOOD);   // 통나무 받이
+    arrow(b, 0.06, 0.3);
+    M.lumber = b.done();
+  }
+  // ➡ 컨베이어: 철 옆판 + 고무 벨트 + 롤러 + 노란 화살표
+  {
+    const b = new B();
+    for (const sz of [-1, 1]) { b.box(0, 0, sz * 0.4, 1.0, 0.24, 0.06, STEEL); b.box(0, 0.24, sz * 0.4, 1.0, 0.03, 0.09, STEELL); }
+    for (const sx of [-0.35, 0.35]) for (const sz of [-1, 1]) b.box(sx, -0.03, sz * 0.4, 0.06, 0.06, 0.1, STEELD);
+    b.box(0, 0.13, 0, 1.0, 0.06, 0.74, RUBBER);
+    for (const x of [-0.42, 0, 0.42]) b.hcyl(x, 0.12, 0, 0.06, 0.74, STEELL, Math.PI / 2, 8);
+    for (const x of [-0.26, 0.14]) arrow(b, 0.193, x);
+    M.belt = b.done();
+  }
+  // 🪵 자동 제재기: 나무 받침대 + 덮개 + 돌아가는 큰 톱(파트 11)
+  {
+    const b = new B();
+    plate(b);
+    b.box(0, 0.08, 0, 0.84, 0.42, 0.7, WOOD).box(0, 0.5, 0, 0.9, 0.06, 0.76, WOODD);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * 0.38, 0.08, sz * 0.32, 0.08, 0.42, 0.08, WOODD);
+    b.box(-0.2, 0.56, 0, 0.36, 0.3, 0.5, TEAM).box(-0.2, 0.86, 0, 0.4, 0.05, 0.54, STEELD);   // 모터 덮개
+    b.box(0.12, 0.56, 0, 0.5, 0.04, 0.12, STEELD);   // 톱 틈
+    b.P(11);
+    b.hcyl(0.12, 0.6, 0, 0.27, 0.025, STEELL, Math.PI / 2, 18).hcyl(0.12, 0.6, 0, 0.06, 0.06, STEELD, Math.PI / 2, 8);
+    for (let k = 0; k < 12; k++) { const a = k * Math.PI / 6; b.box(0.12 + Math.cos(a) * 0.28, 0.58 + Math.sin(a) * 0.28, 0, 0.05, 0.04, 0.03, STEEL); }
+    b.P(0);
+    b.box(-0.45, 0.56, -0.1, 0.12, 0.12, 0.5, WOODL);   // 들어가는 통나무
+    chute(b, 0.35);
+    arrow(b, 0.09, 0.3);
+    M.saw = b.done();
+  }
+  // 🔥 자동 제련기: 벽돌 화덕 + 굴뚝 + 빛나는 화구(파트 8)
+  {
+    const b = new B();
+    plate(b);
+    b.box(0, 0.08, 0, 0.86, 0.75, 0.86, [BRICK, BRICKD]);
+    for (let k = 1; k < 4; k++) b.box(0, 0.08 + k * 0.19, 0, 0.88, 0.025, 0.88, BRICKD);
+    b.box(0, 0.83, 0, 0.92, 0.08, 0.92, STONE);
+    b.box(-0.22, 0.9, -0.22, 0.3, 0.9, 0.3, [BRICK, BRICKD]).box(-0.22, 1.78, -0.22, 0.36, 0.08, 0.36, STONE);
+    b.box(0.2, 0.9, 0.15, 0.36, 0.18, 0.36, STEELD);   // 투입구
+    b.P(8).box(0.44, 0.18, 0, 0.03, 0.28, 0.36, EMBER).P(0);
+    b.box(0.45, 0.14, 0, 0.04, 0.04, 0.44, STEELD).box(0.45, 0.48, 0, 0.04, 0.04, 0.44, STEELD);
+    b.box(0.3, 0.08, -0.3, 0.3, 0.12, 0.24, hex('#3a3a3a'));   // 석탄 더미
+    b.box(0.3, 0.6, 0.3, 0.2, 0.2, 0.2, TEAM);
+    arrow(b, 0.09, 0.3);
+    M.smelt = b.done();
+  }
+  // ⚙ 자동 조립기: 철 상자 + 위에서 도는 톱니(파트 10) + 놋쇠 관
+  {
+    const b = new B();
+    plate(b);
+    b.box(0, 0.08, 0, 0.82, 0.6, 0.78, STEEL).box(0, 0.68, 0, 0.86, 0.06, 0.82, STEELD);
+    b.box(0, 0.25, 0.4, 0.5, 0.28, 0.02, hex('#1e2a33'));   // 창
+    b.P(8).box(0.18, 0.5, 0.41, 0.06, 0.06, 0.01, hex('#6dff8a')).P(0);
+    b.box(-0.3, 0.74, 0, 0.12, 0.4, 0.12, TEAM);
+    b.hcyl(0, 0.85, -0.3, 0.05, 0.7, COPPER, 0, 8);
+    b.P(10);
+    b.cyl(0, 0.74, 0, 0.24, 0.07, hex('#c8a24a'), 12);
+    for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5; b.box(Math.cos(a) * 0.27, 0.74, Math.sin(a) * 0.27, 0.07, 0.07, 0.07, hex('#c8a24a'), -a); }
+    b.cyl(0, 0.81, 0, 0.06, 0.08, STEELD, 8);
+    b.P(0);
+    chute(b, 0.35);
+    arrow(b, 0.09, 0.3);
+    M.asm = b.done();
+  }
+  // 📦 상자: 철띠 두른 나무 궤짝 (뚜껑 살짝 열림)
+  {
+    const b = new B();
+    b.box(0, 0, 0, 0.8, 0.5, 0.66, WOOD);
+    for (const x of [-0.39, 0.39]) b.box(x, 0, 0, 0.04, 0.52, 0.68, STEELD);
+    for (const y of [0.08, 0.38]) b.box(0, y, 0, 0.82, 0.05, 0.68, STEELD);
+    b.box(0, 0.5, -0.05, 0.82, 0.08, 0.7, WOODL, 0, -0.12);
+    b.box(0, 0.32, 0.34, 0.12, 0.12, 0.03, GOLD);
+    b.box(0, 0.5, 0.05, 0.7, 0.03, 0.5, hex('#d9b77c'));   // 안에 든 것
+    M.box = b.done();
+  }
+  // 💰 자동 판매대: 차양 달린 가판 + 금화 간판
+  {
+    const b = new B();
+    b.box(0, 0, 0, 0.86, 0.55, 0.55, WOOD).box(0, 0.55, 0, 0.92, 0.05, 0.6, WOODL);
+    for (const sx of [-1, 1]) b.box(sx * 0.42, 0.55, -0.26, 0.05, 0.75, 0.05, WOODD);
+    for (let k = 0; k < 4; k++) b.box(-0.33 + k * 0.22, 1.3, -0.1, 0.22, 0.04, 0.6, k % 2 ? CREAM : TEAM, 0, -0.25);
+    b.hcyl(0, 1.0, -0.26, 0.16, 0.04, GOLD, Math.PI / 2, 14).box(0, 0.98, -0.23, 0.1, 0.04, 0.01, hex('#8a6a1a'));
+    for (let k = 0; k < 5; k++) b.cyl(-0.2 + k * 0.1, 0.6, 0.1, 0.045, 0.02 + (k % 3) * 0.02, GOLD, 8);
+    b.box(-0.3, 0.6, -0.05, 0.2, 0.14, 0.16, WOODD);
+    M.sell = b.done();
+  }
+  // 컨베이어 위 짐 (색은 인스턴스)
+  { const b = new B(); b.box(0, 0, 0, 0.22, 0.18, 0.22, TEAM); b.box(0, 0.18, 0, 0.23, 0.02, 0.23, TEAM); M.fxitem = b.done(); }
+  // 칸 표시 (편집할 때 바닥 사각형)
+  { const b = new B(); b.P(8).box(0, 0, 0, 0.96, 0.03, 0.96, TEAM).P(0); M.fxcell = b.done(); }
+  return M;
+}
+export const MACHINE_KEYS = ['drill', 'lumber', 'belt', 'saw', 'smelt', 'asm', 'box', 'sell'];

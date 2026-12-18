@@ -25,6 +25,13 @@ float limbAngle(int part, vec4 c, out float piv){
   }
   return a;
 }
+// 기계 돌아가는 부품: 10 = 세로축(Y) 회전, 11 = 앞뒤축(Z) 회전 (톱날). 속도 c.x(라디안/초), 축 위치 x=c.z, y=c.y
+vec3 spinPart(int part, vec3 p, vec4 c, float t){
+  float a = t * c.x, cs = cos(a), sn = sin(a);
+  if (part == 10) { p.x -= c.z; p = vec3(cs*p.x + sn*p.z, p.y, -sn*p.x + cs*p.z); p.x += c.z; }
+  else { p.x -= c.z; p.y -= c.y; p = vec3(cs*p.x - sn*p.y, sn*p.x + cs*p.y, p.z); p.x += c.z; p.y += c.y; }
+  return p;
+}
 `;
 
 const VS = `#version 300 es
@@ -57,6 +64,7 @@ void main(){
     float a = limbAngle(part, iC, piv);
     p = rotX(p, a, piv); n = rotX(n, a, 0.0);
   }
+  if (part == 10 || part == 11) { vec4 z0 = vec4(iC.x, iC.y, iC.z, 0.0); p = spinPart(part, p, z0, uTime); n = spinPart(part, n, vec4(iC.x, 0.0, 0.0, 0.0), uTime); }
   float c = cos(iA.w), s = sin(iA.w);
   p *= iB.w;
   p = vec3(c*p.x + s*p.z, p.y, -s*p.x + c*p.z);
@@ -178,6 +186,7 @@ void main(){
   vec3 p = aPos;
   int part = int(aPart + 0.5);
   if (part >= 1 && part <= 4) { float piv; float a = limbAngle(part, iC, piv); p = rotX(p, a, piv); }
+  if (part == 10 || part == 11) p = spinPart(part, p, iC, uTime);
   float c = cos(iA.w), s = sin(iA.w);
   p *= iB.w;
   p = vec3(c*p.x + s*p.z, p.y, -s*p.x + c*p.z);

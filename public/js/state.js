@@ -1,6 +1,6 @@
 // 클라이언트 상태: 서버가 보낸 메시지를 반영한다. (판정은 모두 서버)
 import { NODES } from '../shared/data.js';
-import { nodeById, setNodeGone, parcelIndex } from '../shared/world.js';
+import { nodeById, setNodeGone, parcelIndex, setMachineAt, parcelOrigin } from '../shared/world.js';
 
 export const S = {
   you: null, offset: 0, steerUntil: 0, me: null, nx: null, slow: false,
@@ -15,6 +15,13 @@ export function on(fn) { S.listeners.push(fn); }
 function emit(msg) { for (const f of S.listeners) f(msg); }
 
 setNodeGone((id) => { const st = S.nodes.get(id); return !!(st && st.g); });
+// 공장 기계 칸은 못 지나감 (서버와 같은 규칙)
+setMachineAt((x, y) => {
+  const i = parcelIndex(x, y), v = S.parcels.get(i);
+  if (!v || !v.fx || !v.fx.m || !v.fx.m.length) return false;
+  const o = parcelOrigin(i), lx = Math.floor(x - o.x), ly = Math.floor(y - o.y);
+  return v.fx.m.some((mm) => mm[0] === lx && mm[1] === ly);
+});
 export function myNation() { return S.me && S.me.n ? S.nations.get(S.me.n) : null; }
 export function nodeAmount(id) {
   const nd = nodeById(id);

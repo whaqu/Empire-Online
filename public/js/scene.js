@@ -8,6 +8,7 @@ import { buildingAt, builtAt, chunk, posAt, parcelOrigin, slotCenter, parcelCent
 import { buildModels, hex } from './models.js';
 import { chunkGeometry, waterGeometry, chunksAround, groundH, decorations } from './terrain.js';
 import { S, now, nodeAmount } from './state.js';
+import { FxView } from './fxscene.js';
 
 const GRAY = hex('#9a927f');
 const DECOR = ['grass0', 'grass1', 'grassF', 'wild', 'flowerW', 'flowerY', 'flowerR', 'flowerP', 'dandelion', 'clover', 'fern', 'bush', 'bush2', 'pebbles', 'reeds', 'mushroom'];
@@ -90,6 +91,7 @@ export class Scene {
     // 흔들리는(캐는 중) 노드용 별도 메시
     this.dm = {};
     for (const k of [...TREES, ...ROCKS]) this.dm[k] = r.mesh(M[k], 4);
+    this.fx = new FxView(r);   // 공장 기계
     this.chunks = new Map();
     this.visKey = '';
     this.nodeVer = -1;
@@ -407,6 +409,7 @@ export class Scene {
     this.buildNodes(t * 1000);
     this.buildParcels(t * 1000);
     this.dynamic(t, dt);
+    this.fx.update(t, (x, z) => !this.view || inPoly(this.view, x, z));
     this.frame++;
     if (r.shadows && (!this.balance || this.frame % 2 === 0 || this.shadowCam !== this.visKey)) {
       this.shadowCam = this.visKey;
@@ -414,6 +417,7 @@ export class Scene {
       for (const k of this.casters) r.shadowDraw(m[k]);
       for (const sm of this.shells.values()) r.shadowDraw(sm);
       for (const k in this.dm) r.shadowDraw(this.dm[k]);
+      this.fx.shadow();
       r.shadowEnd();
     }
     r.frame(cam, t);
@@ -433,6 +437,7 @@ export class Scene {
     for (const k of this.buildingKeys) r.draw(m[k]);
     for (const k of BLOCK_KEYS) r.draw(m[k]);
     for (const sm of this.shells.values()) r.draw(sm);
+    this.fx.draw();
     for (const k of [...ROCKS, 'stump', 'post', 'site', 'fort', 'ruin', 'person', 'personTool', 'soldier', 'pebbles', 'mushroom', 'chip', 'arrow']) r.draw(m[k]);
     for (const k in this.dm) r.draw(this.dm[k], 0, 1, k.startsWith('pine') || k.startsWith('oak') || k === 'birch' ? false : true);
     if (this.borderMesh) r.draw(this.borderMesh, 0, 1, false);
