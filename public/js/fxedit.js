@@ -27,8 +27,10 @@ export function fxSummary(i, v, scene) {
   const flow = [...Object.entries(sol.store).map(([k, r]) => `${RES[k].name} ${fmtRate(r)}`), ...(sol.gold ? [`💰 ${fmtRate(sol.gold)}`] : [])];
   const fields = v.fx.m.filter((q) => q[2] === 'field');
   const ripe = fields.filter((q) => q[4] && !(sol.mach.get(q[1] * 8 + q[0]) || {}).auto && fieldGrowth(q, now(), growOf(v)) >= 1).length;
+  const rails = v.fx.m.filter((q) => q[2] === 'rail' || q[2] === 'station');
+  const railTxt = rails.length ? ` · 🛤 선로 ${rails.length}칸${rails.some((q) => q[2] === 'station') ? ` (역 ${rails.filter((q) => q[2] === 'station').map((q) => (q[4] === 'unload' ? '받기' : '보내기')).join('·')})` : ''}` : '';
   const farmTxt = fields.length ? ` · 🌾 밭 ${fields.length}칸${ripe ? ` (다 자람 ${ripe})` : ''}` : '';
-  return `🏭 기계 ${v.fx.m.length - fields.length}개${farmTxt}${flow.length ? ' · ' + flow.join(', ') : ''}${items.length ? `<br>📦 ${items.join(', ')}` : ''}`;
+  return `🏭 기계 ${v.fx.m.length - fields.length - rails.length}개${farmTxt}${railTxt}${flow.length ? ' · ' + flow.join(', ') : ''}${items.length ? `<br>📦 ${items.join(', ')}` : ''}`;
 }
 
 export class FxEdit {
@@ -93,6 +95,7 @@ export class FxEdit {
     this.last = c;
     const mm = this.machineAt(c);
     if (this.tool === 'del') { if (mm) this.ui.send({ t: 'fxdel', i: this.i, x: c.x, y: c.y }); return; }
+    if (mm && mm[2] === 'station' && this.k === 'station') { this.ui.send({ t: 'stmode', i: this.i, x: c.x, y: c.y }); return; }
     if (mm && mm[2] === 'field' && this.k === 'field') { this.ui.send({ t: 'plant', i: this.i, x: c.x, y: c.y, c: this.crop }); return; }
     if (mm) { this.ui.send({ t: 'fxrot', i: this.i, x: c.x, y: c.y }); return; }
     if (!this.canPut(c)) {

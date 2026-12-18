@@ -103,10 +103,17 @@ export const FACTORY = {
     asm:    { name: '자동 조립기', icon: '⚙', cost: { plank: 20, iron: 25 }, recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 8 }, desc: '철 2 + 목재 1 → 부품 1' },
     box:    { name: '상자',        icon: '📦', cost: { plank: 10 }, desc: '들어온 것을 모아요 (가져가기)' },
     sell:   { name: '자동 판매대', icon: '💰', cost: { plank: 15, iron: 5 }, desc: '들어온 것을 바로 골드로 팔아요' },
+    rail:   { name: '선로',        icon: '🛤', cost: { plank: 1, iron: 2 }, rail: true, desc: '이어진 선로를 따라 기차가 달려요 (밟고 지나갈 수 있음)' },
+    station:{ name: '역',          icon: '🚉', cost: { plank: 30, stone: 20, iron: 20 }, rail: true, desc: '선로 위 역. 같은 선로에 역이 둘 이상이면 증기기관차가 다녀요. 누르면 보내기/받기 바꾸기' },
     field:  { name: '밭',          icon: '🌾', cost: { wood: 2 }, field: true, desc: '씨를 뿌려 키워요. 앞에 컨베이어·상자가 있으면 저절로 거둬요' },
     bake:   { name: '자동 제빵기', icon: '🍞', cost: { stone: 30, plank: 10, iron: 6 }, recipe: { in: { wheat: 3 }, out: { bread: 1 }, cycle: 6 }, desc: '밀 3 → 빵 1' },
   },
 };
+
+// 철도: 선로(rail)·역(station)은 공장 칸. 여러 땅(내 땅·우리 나라 땅)에 걸쳐 이어질 수 있다.
+// 이어진 선로에 역이 2개 이상이면 기차 한 대가 역을 차례로 왕복한다.
+// '보내기' 역은 그 땅 창고 물건을 싣고, '받기' 역은 내려서 그 땅 창고에 넣는다 (초당 cap/한 바퀴 시간).
+export const RAIL = { speed: 3.2, dwell: 4, cap: 60, stationCap: 200 };
 
 // 나무·바위는 지나갈 수 없다 (몸통 반지름, 타일)
 export const NODE_BLOCK = { tree: 0.3, rock: 0.42, coal: 0.42, ore: 0.42 };

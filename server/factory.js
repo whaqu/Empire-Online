@@ -61,9 +61,10 @@ export const factory = {
     if (def.on) { if (!live || !def.on.includes(live.kind)) return `${def.name}은(는) ${def.on.map((k) => NODES[k].name).join('·')} 위에 놓아야 해요.`; }
     else if (live) return `${NODES[live.kind].name}을(를) 먼저 철거하세요.`;
     for (const [k, v] of Object.entries(def.cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
+    if (def.rail || (pc.fx && pc.fx.m.some((q) => q[2] === 'station'))) this.railSettle(now);
     this.settleFx(i, pc, now);
     for (const [k, v] of Object.entries(def.cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
-    fx.m.push(def.field ? [x, y, m.k, d, null, 0] : [x, y, m.k, d]);
+    fx.m.push(def.field ? [x, y, m.k, d, null, 0] : m.k === 'station' ? [x, y, m.k, d, 'load', now] : [x, y, m.k, d]);
     pc.fx = fx;
     this.mark('pc:' + i); this.mark('p:' + p.id);
     this.sendTo(p.id, this.me(p));
@@ -84,6 +85,7 @@ export const factory = {
     if (r.err) return r.err;
     const fx = r.pc.fx, k = fx ? fx.m.findIndex((q) => q[0] === m.x && q[1] === m.y) : -1;
     if (k < 0) return;
+    if (fx.m.some((q) => q[2] === 'station' || q[2] === 'rail')) this.railSettle(now);
     this.settleFx(r.i, r.pc, now);
     const def = FACTORY.kinds[fx.m[k][2]];
     for (const [rk, v] of Object.entries(def.cost)) { const back = Math.floor(v * FACTORY.refund); if (back) p.bag[rk] = (p.bag[rk] || 0) + back; }
@@ -103,6 +105,7 @@ export const factory = {
     if (r.err) return r.err;
     const fx = r.pc.fx;
     if (!fx) return;
+    if (fx.m.some((q) => q[2] === 'station')) this.railSettle(now);
     this.settleFx(r.i, r.pc, now);
     const st = fx.st || {};
     const toNation = r.pc.o.startsWith('n:') ? this.nations.get(r.pc.o.slice(2)) : null;

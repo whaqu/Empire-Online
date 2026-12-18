@@ -15,6 +15,7 @@ import { factory, machineCellFn, setMachineAt } from './factory.js';
 import { war } from './war.js';
 import { ai } from './ai.js';
 import { farm } from './farm.js';
+import { rail } from './rail.js';
 import {
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AI, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
@@ -1931,4 +1932,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm);
+Object.assign(Game.prototype, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail);

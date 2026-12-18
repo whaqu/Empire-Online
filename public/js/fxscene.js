@@ -2,7 +2,8 @@
 import { FACTORY } from '../shared/data.js';
 import { solve, DIRS } from '../shared/factory.js';
 import { parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
-import { machineModels, MACHINE_KEYS, CROP_KEYS } from './machines.js';
+import { machineModels, MACHINE_KEYS, CROP_KEYS, RAIL_KEYS } from './machines.js';
+import { railNet, trainAt } from '../shared/rail.js';
 import { fieldGrowth } from '../shared/factory.js';
 import { FARM } from '../shared/data.js';
 import { now } from './state.js';
@@ -25,7 +26,7 @@ export class FxView {
     this.r = r;
     const M = machineModels();
     this.m = {}; this.g = {};
-    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, 'fxitem', 'fxcell']) this.m[k] = r.mesh(M[k], 16);
+    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, ...RAIL_KEYS, 'fxitem', 'fxcell']) this.m[k] = r.mesh(M[k], 16);
     for (const k of MACHINE_KEYS) this.g[k] = r.mesh(M[k], 2);   // 미리보기(반투명)
     this.ver = -1; this.list = []; this.sols = new Map();
     this.edit = null;    // { i, ghost: {x,y,k,d,ok} }
@@ -43,11 +44,14 @@ export class FxView {
     const r = this.r, m = this.m;
     if (this.ver !== S.parcelVer) {
       this.ver = S.parcelVer;
+      this.lines = railNet(S.parcels).filter((l) => l.T);
+      this.railCells = new Set();
+      for (const [i, v] of S.parcels) if (v.fx) { const o = parcelOrigin(i); for (const q of v.fx.m) if (q[2] === 'rail' || q[2] === 'station') this.railCells.add((o.y + q[1]) * 4096 + o.x + q[0]); }
       this.list = [];
       for (const [i, v] of S.parcels) if (v.fx && v.fx.m && v.fx.m.length) this.list.push(i);
       if (this.edit && !this.list.includes(this.edit.i)) this.list.push(this.edit.i);
     }
-    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, 'fxitem', 'fxcell']) r.begin(m[k]);
+    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, ...RAIL_KEYS, 'fxitem', 'fxcell']) r.begin(m[k]);
     for (const k of MACHINE_KEYS) r.begin(this.g[k]);
     const col = (i) => { const v = S.parcels.get(i); const n = v && v.o.startsWith('n:') ? S.nations.get(v.o.slice(2)) : null; return n ? hex(n.color) : hex('#8f7f62'); };
     for (const i of this.list) {
@@ -59,6 +63,16 @@ export class FxView {
       const sol = this.solOf(i, v), tc = col(i);
       for (const mm of fx.m) {
         const [x, y, k, d] = mm, cx = o.x + x + 0.5, cz = o.y + y + 0.5, gy = groundH(cx, cz);
+        if (k === 'rail' || k === 'station') {
+          // 이웃 선로 쪽으로 반쪽씩 (모퉁이·갈림길 저절로)
+          const wx = o.x + x, wy = o.y + y;
+          r.add(m.railhub, cx, gy, cz, 0, 1, 1, 1, 1);
+          let any = false;
+          for (let q = 0; q < 4; q++) if (this.railCells.has((wy + DIRS[q][1]) * 4096 + wx + DIRS[q][0])) { any = true; r.add(m.railhalf, cx, gy, cz, -q * Math.PI / 2, 1, 1, 1, 1); }
+          if (!any) r.add(m.railhalf, cx, gy, cz, -d * Math.PI / 2, 1, 1, 1, 1);
+          if (k === 'station') r.add(m.station, cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1);
+          continue;
+        }
         const st = sol.mach.get(y * 8 + x);
         const run = k === 'belt' || k === 'box' || k === 'sell' || (st && st.ok);
         const sp = run && SPIN[k] ? SPIN[k] : 0;
@@ -84,6 +98,22 @@ export class FxView {
         }
       }
     }
+    // 기차: 노선마다 한 대 (기관차 + 화차 둘). 위치는 시각으로 정해짐 → 모두에게 같게 보임
+    this.smoke = [];
+    for (const line of this.lines || []) {
+      const tr = trainAt(line, Date.now() / 1000);
+      if (!tr || !inView(tr.x, tr.y)) continue;
+      const P = line.path, n = P.length;
+      // 경로 위 s 위치 → 점 (고리 모양으로 감김)
+      const sOf = tr.k + (tr.stop ? 0 : Math.hypot(tr.x - P[tr.k][0], tr.y - P[tr.k][1]));
+      const at = (sv) => { sv = ((sv % (n - 1)) + (n - 1)) % (n - 1); const k = Math.floor(sv), f = sv - k, a = P[k], b = P[Math.min(n - 1, k + 1)]; return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, ang: Math.atan2(b[0] - a[0], b[1] - a[1]) }; };
+      const v0 = S.parcels.get(line.stations[0].st.i), tc = col(line.stations[0].st.i);
+      const loc = at(sOf), lgy = groundH(loc.x, loc.y);
+      r.add(m.loco, loc.x, lgy + 0.06, loc.y, loc.ang, tc[0], tc[1], tc[2], 1);
+      for (let w = 1; w <= 2; w++) { const q = at(sOf - w * 1.45); r.add(m.wagon, q.x, groundH(q.x, q.y) + 0.06, q.y, q.ang, tc[0], tc[1], tc[2], 1); }
+      this.smoke.push([loc.x + Math.sin(loc.ang) * 0.65, lgy + 1.35, loc.y + Math.cos(loc.ang) * 0.65, tr.stop ? 0.4 : 0.7, 1.4]);
+      void v0;
+    }
     // 편집: 칸 표시와 미리보기
     const e = this.edit;
     if (e) {
@@ -102,14 +132,15 @@ export class FxView {
         r.add(this.g[gh.k], cx, groundH(cx, cz) + 0.01, cz, -gh.d * Math.PI / 2, c[0], c[1], c[2], 1);
       }
     }
-    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, 'fxitem', 'fxcell']) r.upload(m[k]);
+    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, ...RAIL_KEYS, 'fxitem', 'fxcell']) r.upload(m[k]);
     for (const k of MACHINE_KEYS) r.upload(this.g[k]);
   }
-  shadow() { for (const k of [...MACHINE_KEYS, ...CROP_KEYS]) this.r.shadowDraw(this.m[k]); }
+  shadow() { for (const k of [...MACHINE_KEYS, ...CROP_KEYS, 'station', 'loco', 'wagon']) this.r.shadowDraw(this.m[k]); }
   draw() {
     const r = this.r;
     for (const k of MACHINE_KEYS) r.draw(this.m[k]);
     for (const k of CROP_KEYS) r.draw(this.m[k], 0, 1, false);
+    for (const k of RAIL_KEYS) r.draw(this.m[k]);
     r.draw(this.m.fxitem);
     if (this.edit) { r.draw(this.m.fxcell, 0, 0.38, false); for (const k of MACHINE_KEYS) r.draw(this.g[k], 0, 0.55, false); }
   }

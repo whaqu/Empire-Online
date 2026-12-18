@@ -5,7 +5,7 @@ import { B, hex, TEAM } from './models.js';
 const STEEL = hex('#6f7780'), STEELD = hex('#474d55'), STEELL = hex('#a3abb4'), RUBBER = hex('#2a2a2e');
 const YEL = hex('#e8b23a'), WOOD = hex('#8a5a33'), WOODL = hex('#b98a55'), WOODD = hex('#5a3a22');
 const BRICK = hex('#a24c36'), BRICKD = hex('#7a3628'), STONE = hex('#8d887d'), GOLD = hex('#e2b84c');
-const EMBER = hex('#ff8a2a'), COPPER = hex('#b8703c'), RED = hex('#b8352c'), CREAM = hex('#efe4c8');
+const BRASS = hex('#c9a24a'), EMBER = hex('#ff8a2a'), COPPER = hex('#b8703c'), RED = hex('#b8352c'), CREAM = hex('#efe4c8');
 
 // 받침판: 모든 기계 공통 (땅에 박힌 철판 + 모서리 볼트)
 function plate(b, h = 0.08) {
@@ -191,6 +191,64 @@ export function machineModels() {
     for (let k = 0; k < 5; k++) b.sphere(-0.35 + k * 0.17, 0.08, 0.32 - (k % 2) * 0.64, 0.09, TEAM, { sy: 0.5, sub: 0, seed: k + 9 });
     M.croppumpkin = b.done();
   }
+  // 🛤 선로 반쪽: 가운데 → +x 가장자리 (이웃 방향마다 돌려 그림). 침목 + 쇠 레일 둘
+  {
+    const b = new B();
+    b.box(0.25, -0.03, 0, 0.5, 0.05, 0.9, hex('#8c8473'));   // 자갈
+    for (const x of [0.12, 0.37]) b.box(x, 0.0, 0, 0.12, 0.05, 0.86, hex('#5e4430'));
+    for (const z of [-0.24, 0.24]) b.box(0.25, 0.05, z, 0.52, 0.06, 0.06, STEELL).box(0.25, 0.04, z, 0.52, 0.02, 0.1, STEELD);
+    M.railhalf = b.done();
+  }
+  // 선로 가운데 (모든 칸): 침목 하나 + 자갈
+  {
+    const b = new B();
+    b.box(0, -0.03, 0, 0.9, 0.05, 0.9, hex('#8c8473'));
+    b.box(0, 0.0, 0, 0.9, 0.05, 0.12, hex('#5e4430')).box(0, 0.0, 0, 0.12, 0.05, 0.9, hex('#5e4430'));
+    M.railhub = b.done();
+  }
+  // 🚉 역: 승강장 + 지붕 + 이름판 + 등 (선로는 x축으로 지나감)
+  {
+    const b = new B();
+    b.box(0, -0.05, -0.75, 1.0, 0.35, 0.5, STONE).box(0, 0.3, -0.75, 1.0, 0.04, 0.52, hex('#c9c2b2'));
+    b.box(0, 0.33, -0.52, 1.0, 0.02, 0.05, YEL);
+    for (const x of [-0.4, 0.4]) b.cyl(x, 0.34, -0.85, 0.035, 1.1, STEELD, 6);
+    b.box(0, 1.42, -0.75, 1.15, 0.06, 0.7, TEAM, 0, 0.08).box(0, 1.4, -0.75, 1.15, 0.03, 0.72, STEELD);
+    b.box(0, 1.05, -0.97, 0.6, 0.2, 0.04, CREAM).box(0, 1.05, -0.99, 0.64, 0.24, 0.02, WOODD);
+    b.box(-0.2, 0.34, -0.92, 0.5, 0.06, 0.18, WOOD).box(-0.2, 0.4, -0.98, 0.5, 0.2, 0.04, WOOD);   // 의자
+    b.cyl(0.45, 0.34, -0.55, 0.03, 0.9, STEELD, 6);
+    b.P(8).box(0.45, 1.24, -0.55, 0.1, 0.12, 0.1, hex('#ffd98a')).P(0);
+    M.station = b.done();
+  }
+  // 🚂 증기기관차 (앞 = +z): 보일러·굴뚝·기관실·바퀴·배장기
+  {
+    const b = new B();
+    const BLK = hex('#25272b'), RED = hex('#a52a24');
+    b.box(0, 0.18, -0.1, 0.62, 0.12, 1.9, BLK);
+    for (const z of [-0.65, -0.15, 0.35, 0.75]) for (const sx of [-1, 1]) {
+      b.hcyl(sx * 0.32, 0.22, z, z > 0.6 ? 0.12 : 0.2, 0.06, RED, 0, 12).hcyl(sx * 0.35, 0.22, z, 0.05, 0.04, STEELL, 0, 6);
+    }
+    for (const sx of [-1, 1]) b.box(sx * 0.37, 0.22, -0.15, 0.03, 0.05, 1.0, STEELL);   // 연결봉
+    b.hcyl(0, 0.62, 0.25, 0.3, 1.2, BLK, Math.PI / 2, 14).hcyl(0, 0.62, 0.86, 0.31, 0.04, BRASS, Math.PI / 2, 14);
+    b.hcyl(0, 0.62, 0.89, 0.24, 0.03, hex('#3a3c40'), Math.PI / 2, 12);
+    for (const z of [-0.1, 0.35]) b.hcyl(0, 0.62, z, 0.32, 0.04, BRASS, Math.PI / 2, 14);
+    b.cyl(0, 0.9, 0.65, 0.08, 0.32, BLK, 10).cyl(0, 1.2, 0.65, 0.12, 0.08, BLK, 10, 0.08);   // 굴뚝
+    b.sphere(0, 0.95, 0.15, 0.1, BRASS);   // 증기 돔
+    b.box(0, 0.24, -0.65, 0.7, 0.75, 0.6, TEAM).box(0, 1.0, -0.65, 0.78, 0.06, 0.72, BLK);   // 기관실
+    b.P(9).box(0, 0.68, -0.34, 0.4, 0.22, 0.02, hex('#2a3a4a')).P(0);
+    b.box(0, 0.12, 1.02, 0.55, 0.18, 0.12, STEELD, 0, -0.4);   // 배장기
+    b.P(8).box(0, 0.62, 0.92, 0.1, 0.1, 0.04, hex('#ffe9a0')).P(0);   // 앞등
+    M.loco = b.done();
+  }
+  // 🚃 화차 (짐 실린 나무 칸)
+  {
+    const b = new B();
+    b.box(0, 0.16, 0, 0.6, 0.1, 1.3, hex('#25272b'));
+    for (const z of [-0.4, 0.4]) for (const sx of [-1, 1]) b.hcyl(sx * 0.3, 0.18, z, 0.15, 0.05, hex('#a52a24'), 0, 10);
+    b.box(0, 0.26, 0, 0.66, 0.4, 1.25, WOOD);
+    for (const z of [-0.6, 0, 0.6]) b.box(0, 0.26, z, 0.68, 0.42, 0.05, WOODD);
+    b.box(-0.12, 0.66, -0.25, 0.3, 0.22, 0.3, TEAM).box(0.12, 0.66, 0.2, 0.28, 0.25, 0.34, WOODL).box(0, 0.66, 0.0, 0.2, 0.18, 0.2, hex('#9c978c'));
+    M.wagon = b.done();
+  }
   // 컨베이어 위 짐 (색은 인스턴스)
   { const b = new B(); b.box(0, 0, 0, 0.22, 0.18, 0.22, TEAM); b.box(0, 0.18, 0, 0.23, 0.02, 0.23, TEAM); M.fxitem = b.done(); }
   // 칸 표시 (편집할 때 바닥 사각형)
@@ -198,4 +256,5 @@ export function machineModels() {
   return M;
 }
 export const MACHINE_KEYS = ['drill', 'lumber', 'belt', 'saw', 'smelt', 'asm', 'box', 'sell', 'field', 'bake'];
+export const RAIL_KEYS = ['railhalf', 'railhub', 'station', 'loco', 'wagon'];
 export const CROP_KEYS = ['cropwheat', 'croppotato', 'croppumpkin'];

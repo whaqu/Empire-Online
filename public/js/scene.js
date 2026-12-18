@@ -385,7 +385,7 @@ export class Scene {
       const y = groundH(x, z) + 1.5 + Math.sin(k * Math.PI) * (s.k === 'guard' ? 1.2 : 3.5);
       r.add(s.k === 'guard' ? m.arrow : m.chip, x, y, z, Math.atan2(s.x1 - s.x0, s.y1 - s.y0), 0.15, 0.15, 0.15, s.k === 'cannon' ? 2.4 : 1.4);
     }
-    for (const [x, y, z, s, a] of this.emitters || []) {
+    for (const [x, y, z, s, a] of [...(this.emitters || []), ...(this.fx.smoke || [])]) {
       for (let i = 0; i < 6; i++) {
         const ph = (t * 0.28 * (0.8 + a * 0.4) + i / 6 + x * 0.13) % 1;
         r.add(m.smoke, x + Math.sin(ph * 4 + i) * 0.15 + ph * 0.7, y + ph * 2.6, z - ph * 0.35, ph * 3, 1, 1, 1, s * (0.35 + ph * 1.3));
