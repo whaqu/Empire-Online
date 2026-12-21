@@ -3,7 +3,7 @@
 //  - 모드 바: ☰ 메뉴 · 🔨 건설 · 🏭 공장 · ⚔ 지휘 · 💬 대화
 //  - 지휘 모드: 내 군대 목록, 땅을 눌러 목표 → 출격·이리로·돌아오기
 //  - 메뉴 허브: 탭 하나짜리 창 (나·가방·나라·군사·시장·지도·접속자·대화·소식)
-import { PLAYER, NODES, RES, RES_KEYS, CROPS, FACTORY, BUILDINGS, NATION, UNITS, UNIT_KEYS, WAR } from '../shared/data.js';
+import { PLAYER, PLANT, NODES, RES, RES_KEYS, CROPS, FACTORY, BUILDINGS, NATION, UNITS, UNIT_KEYS, WAR } from '../shared/data.js';
 import { parcelIndex, parcelInfo, parcelCenter, posAt, CENTER, TOWN_R, islandAt } from '../shared/world.js';
 import { fieldGrowth } from '../shared/factory.js';
 import { S, now, myNation, nodeAmount } from './state.js';
@@ -37,6 +37,10 @@ export function computeActions(ui) {
       const ok = !pv || pv.o === 'p:' + S.you || (n && pv.o === 'n:' + n.id);
       if (ok) add('gather', nd.kind === 'tree' ? '🪓' : '⛏', `${NODES[nd.kind].name} 캐기`, () => ui.doGather(nd.id), `${Math.floor(nodeAmount(nd.id))}개 남음`);
     }
+  }
+  // 묘목 심기: 묘목이 있고 마을 밖일 때 (서버가 앞 빈 칸을 골라 50% 확률로 심는다)
+  if ((me.bag.sapling || 0) > 0 && Math.hypot(p.x - CENTER.x, p.y - CENTER.y) >= TOWN_R) {
+    add('plant', '🌱', '묘목 심기', () => ui.send({ t: 'planttree', ...(ui.facing ? ui.facing() : {}) }), `묘목 ${me.bag.sapling}개 · ${Math.round(PLANT.chance * 100)}% 확률`);
   }
   // 시장: E = 시장 열기
   if (Math.hypot(p.x - CENTER.x, p.y - CENTER.y) < TOWN_R) {

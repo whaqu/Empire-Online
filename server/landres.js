@@ -34,7 +34,8 @@ export const landRes = {
     const room = Math.max(0, this.capOf(p, now) - Object.values(p.bag).reduce((s, v) => s + v, 0));
     const got = Math.min(Math.floor(a), room);
     if (got > 0) { p.bag[def.res] = (p.bag[def.res] || 0) + got; this.mark('p:' + p.id); this.sendTo(p.id, this.me(p)); }
-    this.nodes.set(nd.id, { a: 0, t: now, g: 1 });
+    const old = this.nodes.get(nd.id);
+    this.nodes.set(nd.id, { a: 0, t: now, g: 1, ...(old && old.pl ? { pl: 1, by: old.by } : {}) });
     this.mark('nd:' + nd.id);
     this.broadcast({ t: 'nd', id: nd.id, a: 0, at: now, g: 1 });
     this.toast(p.id, `${NODES[nd.kind].name}을(를) 철거했어요${got ? ` (+${got})` : ''}.`);

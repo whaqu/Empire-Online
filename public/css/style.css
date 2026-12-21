@@ -103,6 +103,7 @@ small { color: var(--muted); font-size: 12px; }
 .ri-ore { background: #b0603a; } .ri-fish { background: #7fb2d4; } .ri-plank { background: #d9a868; }
 .ri-iron { background: #6f7680; } .ri-parts { background: #c9b04a; } .ri-gold { background: #e3b341; border-radius: 50%; }
 .ri-wheat { background: #e2c25a; border-radius: 2px 8px; } .ri-potato { background: #b58a52; border-radius: 45%; } .ri-pumpkin { background: #e07a24; border-radius: 50%; } .ri-bread { background: #c9862e; border-radius: 6px 6px 3px 3px; }
+.ri-sapling { background: #6aa84f; border-radius: 50% 50% 4px 4px; }
 .cost { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .cost .lack { color: var(--bad); }
 .tag { font-size: 11px; padding: 1px 7px; border-radius: 8px; background: rgba(255,255,255,.12); color: var(--muted); }

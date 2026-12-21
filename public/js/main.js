@@ -50,6 +50,7 @@ const net = new Net((m) => { apply(m); ui.onMsg(m); if (inter) inter.onMsg(m); i
   el.classList.toggle('hidden', st === 'open' || st === 'connecting' && !S.you);
 });
 const ui = new UI(net, scene, cam);
+ui.facing = () => { const Y = moveYaw(); return { dx: +(-Math.cos(Y)).toFixed(3), dy: +(-Math.sin(Y)).toFixed(3) }; };   // 묘목 심기: 바라보는 쪽
 applyQuality(r);   // 화질 설정 (기본: 부드럽게)
 
 // 미니맵 바탕 (타일 색)

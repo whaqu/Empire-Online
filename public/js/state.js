@@ -1,12 +1,12 @@
 // 클라이언트 상태: 서버가 보낸 메시지를 반영한다. (판정은 모두 서버)
 import { NODES, VERSION } from '../shared/data.js';
-import { nodeById, setNodeGone, parcelIndex, setMachineAt, parcelOrigin } from '../shared/world.js';
+import { nodeById, setNodeGone, parcelIndex, setMachineAt, parcelOrigin, addPlanted } from '../shared/world.js';
 
 export const S = {
   you: null, offset: 0, steerUntil: 0, me: null, nx: null, slow: false,
   players: new Map(), nations: new Map(), parcels: new Map(), nodes: new Map(),
   forts: [], marches: new Map(), trades: new Map(), armies: new Map(), shots: [], feed: [],
-  ver: 0, nodeVer: 0, parcelVer: 0, inside: null,
+  ver: 0, nodeVer: 0, plantVer: 0, parcelVer: 0, inside: null,
   listeners: [],
 };
 
@@ -53,7 +53,7 @@ export function apply(m) {
       S.parcels.clear();
       for (const [i, v] of m.parcels) S.parcels.set(i, v);
       S.nodes.clear();
-      for (const [id, a, t, g] of m.nodes) S.nodes.set(id, g ? { a, t, g } : { a, t });
+      for (const [id, a, t, g, pl] of m.nodes) { if (pl && addPlanted(id)) S.plantVer++; S.nodes.set(id, g ? { a, t, g } : { a, t }); }
       S.forts = m.forts;
       S.marches.clear();
       for (const mr of m.marches) S.marches.set(mr.id, mr);
@@ -80,7 +80,7 @@ export function apply(m) {
     case 'home': if (S.me) S.me.home = m.home; break;
     case 'out': { const p = S.players.get(S.you); if (p && m.mv) { p.mv = m.mv; p.sx = undefined; } S.steerUntil = 0; break; }
     case 'pc': if (m.v) S.parcels.set(m.i, m.v); else S.parcels.delete(m.i); S.parcelVer++; break;
-    case 'nd': S.nodes.set(m.id, m.g ? { a: 0, t: m.at, g: 1 } : { a: m.a, t: m.at }); S.nodeVer++; break;
+    case 'nd': if (m.pl && addPlanted(m.id)) S.plantVer++; S.nodes.set(m.id, m.g ? { a: 0, t: m.at, g: 1 } : { a: m.a, t: m.at }); S.nodeVer++; break;
     case 'mr': S.marches.set(m.m.id, m.m); break;
     case 'mrdel': S.marches.delete(m.id); break;
     case 'ar': { const o = S.armies.get(m.a.id); if (o) { m.a.sx = o.sx; m.a.sy = o.sy; m.a.prevU = o.u; } m.a.recv = performance.now(); S.armies.set(m.a.id, m.a); break; }

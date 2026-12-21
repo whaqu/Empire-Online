@@ -18,6 +18,7 @@ import { ai } from './ai.js';
 import { farm } from './farm.js';
 import { rail } from './rail.js';
 import { island } from './island.js';
+import { plant } from './plant.js';
 import { VERSION, BOAT,
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AI, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
@@ -25,7 +26,7 @@ import { VERSION, BOAT,
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
   nodeById, clipMove, posAt, walkable, setBlocker, setNodeGone, parcelOrigin, parcelInfo, parcelCenter, slotCenter, parcelIndex,
-  forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld, tileAt, T, islandAt,
+  forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld, tileAt, T, islandAt, addPlanted, resetPlanted,
 } from '../public/shared/world.js';
 import { resolveBattle, armySize } from '../public/shared/combat.js';
 
@@ -71,6 +72,7 @@ export class Game {
     this.leases = new Map();    // 입주자 pid -> { i, s } (집 임대)
     this.trades = new Map();    // 개인 거래 제안 (메모리만, 5분 뒤 만료)
     this.tradeSeq = 1;
+    resetPlanted();   // 심은 나무는 저장된 노드 상태에서 다시 만든다
     for (const [key, v] of rows) this.loadRow(key, v);
     for (const f of fortDefs()) if (!this.forts.has(f.id)) this.forts.set(f.id, { down: 0 });
     setBlocker(this.parcels);   // 건물은 통과할 수 없다
@@ -90,7 +92,7 @@ export class Game {
     }
     else if (kind === 'n') { v.garrison = v.garrison || {}; for (const k of UNIT_KEYS) v.garrison[k] = v.garrison[k] || 0; this.nations.set(id, v); }   // 새 병종(해군)이 생겨도 0부터
     else if (kind === 'pc') { this.parcels.set(Number(id), v); if (v.au) this.auctions.add(Number(id)); v.b.forEach((b, sl) => { if (b && b.rs) for (const r of b.rs) this.leases.set(r.p, { i: Number(id), s: sl }); }); }
-    else if (kind === 'nd') this.nodes.set(Number(id), v);
+    else if (kind === 'nd') { this.nodes.set(Number(id), v); if (v.pl) addPlanted(Number(id)); }
     else if (kind === 'm') this.marches.set(id, v);
     else if (kind === 'a') { v.hp = v.hp || {}; for (const k of UNIT_KEYS) v.hp[k] = v.hp[k] || 0; this.armies.set(id, v); }
     else if (kind === 'f') this.forts.set(id, v);
@@ -451,7 +453,7 @@ export class Game {
     const parcels = [];
     for (const [i, v] of this.parcels) parcels.push([i, pubParcel(v)]);
     const nodes = [];
-    for (const [id, v] of this.nodes) nodes.push(v.g ? [id, 0, v.t, 1] : [id, v.a, v.t]);
+    for (const [id, v] of this.nodes) nodes.push(v.g ? [id, 0, v.t, 1] : v.pl ? [id, v.a, v.t, 0, 1] : [id, v.a, v.t]);
     const players = [];
     for (const pid of this.online.keys()) players.push(this.pubPlayer(pid));
     const nations = [...this.nations.values()].map((n) => this.pubNation(n));
@@ -602,7 +604,7 @@ export class Game {
     if (bonus.length) this.mark('p:' + p.id);
     if (got > 0) {
       p.bag[def.res] = (p.bag[def.res] || 0) + got;
-      this.nodes.set(nd.id, { a: +(a - got).toFixed(2), t: now });
+      this.nodes.set(nd.id, { ...(this.nodes.get(nd.id) || {}), a: +(a - got).toFixed(2), t: now });   // 심은 나무 표시(pl·by)는 그대로
       this.mark('nd:' + nd.id);
       this.mark('p:' + p.id);
       this.broadcast({ t: 'nd', id: nd.id, a: a - got, at: now });
@@ -1955,4 +1957,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island);
+Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant);

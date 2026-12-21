@@ -78,6 +78,30 @@ export function tileAtRaw(x, y) {
 
 // 청크 캐시 (타일 배열 + 채집 노드)
 const chunkCache = new Map();
+// 🌱 심은 나무: 노드 id(= 타일)만 알면 위치·크기는 같은 해시로 정해진다 → 서버·브라우저가 id만 주고받는다
+const plantedByChunk = new Map();
+export function resetPlanted() { plantedByChunk.clear(); chunkCache.clear(); }
+// id 칸에 나무를 심는다. 이미 노드가 있으면 그대로 두고 false, 새로 붙였으면 true
+export function addPlanted(id) {
+  if (!Number.isInteger(id) || id < 0) return false;
+  const key = Math.floor(id / (C * C)), lt = id % (C * C);
+  if (key >= CHUNKS_PER_ROW * CHUNKS_PER_ROW) return false;
+  const cx = key % CHUNKS_PER_ROW, cy = Math.floor(key / CHUNKS_PER_ROW);
+  const x = cx * C + (lt % C), y = cy * C + Math.floor(lt / C);
+  const ch = chunk(cx, cy);
+  if (ch.byTile.has(lt)) return false;
+  const nd = {
+    id, kind: 'tree',
+    x: x + 0.5 + (hash(x, y, seed + 3) - 0.5) * 0.5,
+    y: y + 0.5 + (hash(x, y, seed + 4) - 0.5) * 0.5,
+    s: 0.8 + hash(x, y, seed + 5) * 0.5,
+  };
+  if (!plantedByChunk.has(key)) plantedByChunk.set(key, []);
+  plantedByChunk.get(key).push(nd);
+  ch.byTile.set(lt, ch.nodes.length); ch.nodes.push(nd);
+  return true;
+}
+export function nodeIdAt(tx, ty) { return Math.floor(ty / C) * CHUNKS_PER_ROW * C * C + Math.floor(tx / C) * C * C + (ty % C) * C + (tx % C); }
 export function chunk(cx, cy) {
   const key = cy * CHUNKS_PER_ROW + cx;
   let ch = chunkCache.get(key);
@@ -107,6 +131,10 @@ export function chunk(cx, cy) {
         });
       }
     }
+  }
+  for (const nd of plantedByChunk.get(key) || []) {   // 심은 나무 (캐시에서 밀려나도 다시 붙는다)
+    const lt = (Math.floor(nd.y) % C) * C + (Math.floor(nd.x) % C);
+    if (!byTile.has(lt)) { byTile.set(lt, nodes.length); nodes.push(nd); }
   }
   ch = { cx, cy, tiles, nodes, byTile };
   if (chunkCache.size > 96) chunkCache.delete(chunkCache.keys().next().value);

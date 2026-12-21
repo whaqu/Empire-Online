@@ -149,7 +149,7 @@ export class Scene {
     }
     const step = this.balance ? 2 : 4;
     const cell = Math.floor(cam.tx / step) + '_' + Math.floor(cam.tz / step) + '_' + Math.round(cam.zoom * 2);
-    const key = [...keep].filter((k) => this.chunks.has(k)).join(',') + '|' + cell + '|' + S.parcelVer + '|' + (cam.polyKey || '');
+    const key = [...keep].filter((k) => this.chunks.has(k)).join(',') + '|' + cell + '|' + S.parcelVer + '|' + S.plantVer + '|' + (cam.polyKey || '');
     // 키 큰 나무·건물이 화면 가장자리에서 잘리지 않게 여유를 둔다
     const vp = viewPoly(cam, (this.balance ? 3 : 6) + step);
     this.view = vp;
