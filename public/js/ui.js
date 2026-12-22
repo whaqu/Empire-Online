@@ -21,6 +21,7 @@ import { fbSizesFor } from './fbedit.js';
 import { stallPanel, stallClick, builderLine, canStallHere } from './stall-ui.js';
 import { FxEdit, fxSummary } from './fxedit.js';
 import { BuildMode } from './buildmode.js';
+import { BMove } from './bmove.js';
 import { Hud, Command, setupModeBar, hubTabs, HUB_TABS, newsHtml } from './hud.js';
 import { isWalkin, walkinGeo, buildingDist } from '../shared/interior.js';
 
@@ -48,6 +49,7 @@ export class UI {
     this.net = net; this.scene = scene; this.cam = cam;
     this.fxe = new FxEdit(this, scene);   // 공장 만들기
     this.bm = new BuildMode(this, scene);   // 건설 모드
+    this.mover = new BMove(this, scene);   // 건물 옮기기
     this.pm = new PlantMode(this, scene);   // 묘목·광맥 격자
     this.ride = new RideBar(this);   // 말 타기·먹이
     // UI 시스템 v2: 행동 바·지휘 모드·모드 바·메뉴 허브 탭
@@ -300,6 +302,7 @@ export class UI {
 
   // ---------- 탭 선택 ----------
   tap(wx, wy) {
+    if (this.mover.active) { this.mover.aim(wx, wy); return; }
     if (this.pm.active) { this.pm.tap(wx, wy); return; }
     if (this.fxe.active) { this.fxe.tap(wx, wy); return; }
     if (this.bm.active) { this.bm.tap(wx, wy); return; }

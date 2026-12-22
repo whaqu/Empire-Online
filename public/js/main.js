@@ -1,7 +1,7 @@
 // Empire Online 클라이언트 진입점
 import './nozoom.js';
 import { layoutUI, overlaps } from './layout.js';
-import { WORLD, PLAYER, USAGE } from '../shared/data.js';
+import { WORLD, PLAYER, USAGE, BUILD_MOVE } from '../shared/data.js';
 import { tileAt, T, posAt, clipMove, setBlocker, CENTER, parcelIndex, parcelOrigin, PARCELS_PER_ROW } from '../shared/world.js';
 import { isWalkin, walkinGeo, headOf } from '../shared/interior.js';
 import { unpackBlock, regionOrigin } from '../shared/freebuild.js';
@@ -113,12 +113,28 @@ if (TOUCH) { document.body.classList.add('touch'); $('keyhelp').textContent = '�
 
 // ---------- 입력 ----------
 const pointers = new Map();
-let drag = null, pinch = null;
+let drag = null, pinch = null, hold = 0;
+// 화면의 점 → 땅 위치 (땅 높이를 반영해 두 번 보정)
+function groundPick(cx, cy) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  let p = cam.pick(cx, cy, w, h, 0);
+  for (let i = 0; i < 2; i++) p = cam.pick(cx, cy, w, h, groundH(p.x, p.z));
+  return p;
+}
+// 상점·군사 건물을 꾹 누르면 들어 올린다
+function startHold(e) {
+  clearTimeout(hold);
+  if (fp.on || ui.pm.active || ui.fxe.active || ui.bm.active || ui.cmd.active) return;
+  const d = drag;
+  hold = setTimeout(() => {
+    if (drag === d && !d.moved && pointers.size === 1 && ui.mover.lift(e.clientX, e.clientY, cam, canvas.clientWidth, canvas.clientHeight)) d.lifted = true;
+  }, BUILD_MOVE.holdMs);
+}
 canvas.addEventListener('pointerdown', (e) => {
   if (busy()) return;
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size === 1) drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false };
+  if (pointers.size === 1) { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false }; startHold(e); }
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom };
@@ -142,6 +158,10 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   if (!drag) return;
+  if (drag.lifted) {   // 든 채로 끌기: 화면은 그대로, 놓을 자리만 따라온다
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { const p = groundPick(e.clientX, e.clientY); ui.mover.aim(p.x, p.z); }
+    return;
+  }
   if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) drag.moved = true;
   if (drag.moved && fp.on) {
     fp.yaw += (e.clientX - drag.x) * 0.0045;
@@ -158,9 +178,10 @@ canvas.addEventListener('pointermove', (e) => {
 });
 const endPointer = (e) => {
   if (!pointers.has(e.pointerId)) return;
+  clearTimeout(hold);
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
-  if (drag && !drag.moved && e.type === 'pointerup' && S.you && document.pointerLockElement !== canvas) {
+  if (drag && !drag.moved && !drag.lifted && e.type === 'pointerup' && S.you && document.pointerLockElement !== canvas) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     // 땅 높이를 반영해 두 번 보정
     let p = cam.pick(e.clientX, e.clientY, w, h, 0);

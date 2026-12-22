@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-23f';
+export const VERSION = '2026-12-23g';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -149,6 +149,9 @@ export const RAIL = { speed: 3.2, dwell: 4, cap: 60, stationCap: 200 };
 export const NODE_BLOCK = { tree: 0.3, rock: 0.42, coal: 0.42, ore: 0.42 };
 
 // 나라 시장: 나라에 다 지은 상점이 있으면 열린다. 상점 근처(또는 안)에서 이용.
+// 상점·군사 건물 옮기기 (꾹 눌러 들기): 내 위치에서 건물 pickRange 안에서 들고 range 안에 놓는다
+export const BUILD_MOVE = { pickRange: 14, range: 40, holdMs: 450 };
+
 export const NATMARKET = {
   shopRange: 8,          // 상점에서 이 거리 안
   autoRange: 30,         // 이 거리 안에 나라 상점이 있으면 나라 땅에 지을 때 모자란 재료를 자동 구매
@@ -243,16 +246,16 @@ export const BUILDINGS = {
                recipe: { in: { ore: 2, coal: 1 }, out: { iron: 1 }, cycle: 10 } },
   workshop:  { name: '공방',   cost: { plank: 40, iron: 20 }, time: 80, maxLevel: 3, walkin: true,
                recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 15 } },
-  barracks:  { name: '병영',   cost: { plank: 40, stone: 60 }, time: 60, maxLevel: 3, walkin: true },
-  shop:      { name: '상점',   cost: { plank: 30, stone: 30 }, time: 50, maxLevel: 3, enterable: true, holdable: true, walkin: true },
+  barracks:  { name: '병영', movable: true,   cost: { plank: 40, stone: 60 }, time: 60, maxLevel: 3, walkin: true },
+  shop:      { name: '상점', movable: true,   cost: { plank: 30, stone: 30 }, time: 50, maxLevel: 3, enterable: true, holdable: true, walkin: true },
   farm:      { name: '농가',   cost: { wood: 40, stone: 20 }, time: 30, personal: true, holdable: true, walkin: true, maxLevel: 3 },
   mill:      { name: '방앗간', cost: { wood: 60, stone: 50 }, time: 50, maxLevel: 3, walkin: true,
                recipe: { in: { wheat: 3 }, out: { bread: 1 }, cycle: 8 } },
-  tavern:    { name: '주점',   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true, holdable: true, walkin: true },
-  tower:     { name: '자동 포탑', cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18, walkin: true },
-  wall:      { name: '성벽',   cost: { stone: 120 }, time: 50, maxLevel: 3, hpBonus: 0.15 },
-  cannon:    { name: '대포',   cost: { stone: 40, iron: 30 }, time: 40, maxLevel: 3 },
-  guard:     { name: '근위대 초소', cost: { plank: 40, stone: 40, iron: 15 }, time: 45, maxLevel: 3 },
+  tavern:    { name: '주점', movable: true,   cost: { plank: 40, stone: 40 }, time: 55, maxLevel: 3, enterable: true, holdable: true, walkin: true },
+  tower:     { name: '자동 포탑', movable: true, cost: { stone: 80, iron: 20 }, time: 60, maxLevel: 3, defense: 18, walkin: true },
+  wall:      { name: '성벽', movable: true,   cost: { stone: 120 }, time: 50, maxLevel: 3, hpBonus: 0.15 },
+  cannon:    { name: '대포', movable: true,   cost: { stone: 40, iron: 30 }, time: 40, maxLevel: 3 },
+  guard:     { name: '근위대 초소', movable: true, cost: { plank: 40, stone: 40, iron: 15 }, time: 45, maxLevel: 3 },
   custom:    { name: '자유 건축', cost: {}, time: 0, maxLevel: 1, buildable: false },
   wing:      { name: '궁전', cost: {}, time: 0, maxLevel: 1, buildable: false },   // 여러 필지 궁전의 나머지 땅 (pi = 궁전 머리 필지)
   part:      { name: '건물', cost: {}, time: 0, maxLevel: 1, buildable: false },   // 여러 칸 건물의 나머지 칸 (ref = 머리 칸)

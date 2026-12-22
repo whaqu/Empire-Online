@@ -554,3 +554,8 @@ body.lite #goal { background-color: rgba(24, 20, 17, .92); }
 .item.mem { flex-wrap: wrap; }
 .item.mem .grow { flex: 1 1 60%; }
 .item.mem .btn, .item.mem .tag { flex: 0 0 auto; white-space: nowrap; }
+/* 건물 옮기기 바 */
+#movebar { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(10px + var(--safe-b)); width: min(560px, calc(100vw - 16px)); box-sizing: border-box;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--ui-line); background: rgba(24,20,16,.92); color: var(--ui-txt); }
+#movebar.hidden { display: none; }
+#movebar .mh { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }

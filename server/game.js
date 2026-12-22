@@ -5,6 +5,7 @@
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
 import { perms } from './perms.js';
+import { bmove } from './bmove.js';
 import { autoPlan, shopNear } from '../public/shared/autobuy.js';
 import { palace } from './palace.js';
 import { gifts } from './gifts.js';
@@ -2025,4 +2026,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, perms, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port, palace);
+Object.assign(Game.prototype, perms, bmove, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port, palace);

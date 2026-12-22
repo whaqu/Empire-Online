@@ -1,0 +1,32 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as W from '../public/shared/world.js';
+import { setup } from './helpers.js';
+
+test('상점·군사 건물 옮기기: 빈 칸으로, 진열·침대 시작점 유지, 권한·자리 검사', () => {
+  const t = setup(), { game, join, teleport, clock } = t;
+  const e = join('황제'), a = join('백성');
+  const dry = (i) => [0, 1, 2, 3].every((s) => { const c = W.slotCenter(i, s); return W.tileAt(c.x, c.y) !== W.T.WATER; });
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res && dry(pi) && dry(pi + 1))) pi++;
+  const n = { id: 'nB', name: '이사국', emperor: e.p.id, members: [e.p.id, a.p.id], wars: {}, peace: {}, color: '#fff', gold: 0, stock: {}, capital: pi, garrison: {}, train: [], open: true, req: {} };
+  game.nations.set('nB', n); e.p.nation = a.p.nation = 'nB';
+  const sl = [{ id: 1, r: 'wood', n: 3, pr: 5, p: a.p.id, pn: '백성' }];
+  game.parcels.set(pi, { o: 'n:nB', b: [{ k: 'shop', lv: 2, done: 0, x: { sz: 'h' }, sl }, { k: 'part', ref: 0, lv: 1, done: 0 }, { k: 'wall', lv: 1, done: 0 }, null] });
+  game.parcels.set(pi + 1, { o: 'n:nB', b: [null, null, null, null] });
+  a.p.home = { i: pi, s: 0, x: 1, z: 1, fl: 0 };
+  const c = W.parcelCenter(pi); teleport(e, c.x, c.y); teleport(a, c.x, c.y);
+  const move = (who, s, ti, ts) => { clock.advance(1100); who.send({ t: 'bmove', i: pi, s, ti, ts }); };
+  const P = () => game.parcels.get(pi).b, Q = () => game.parcels.get(pi + 1).b;
+  move(a, 2, pi, 3);
+  assert.equal(P()[2].k, 'wall', '권한 없으면 안 됨');
+  move(e, 0, pi, 2);
+  assert.equal(P()[0].k, 'shop', '성벽이 있는 칸과 겹침');
+  move(e, 0, pi + 1, 2);
+  assert.equal(Q()[2].k, 'shop', e.conn.errs().join('/'));
+  assert.deepEqual(Q()[3], { k: 'part', ref: 2, lv: 1, done: 0 });
+  assert.equal(Q()[2].sl.length, 1);
+  assert.equal(P()[0], null); assert.equal(P()[1], null);
+  assert.deepEqual([a.p.home.i, a.p.home.s], [pi + 1, 2]);
+  move(e, 2, pi, 0);
+  assert.equal(P()[0].k, 'wall', e.conn.errs().join('/'));
+});
