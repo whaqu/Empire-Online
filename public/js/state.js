@@ -1,6 +1,6 @@
 // 클라이언트 상태: 서버가 보낸 메시지를 반영한다. (판정은 모두 서버)
 import { NODES, VERSION } from '../shared/data.js';
-import { nodeById, setNodeGone, parcelIndex, setMachineAt, parcelOrigin, addPlanted } from '../shared/world.js';
+import { nodeById, setNodeGone, setFortDown, parcelIndex, setMachineAt, parcelOrigin, addPlanted } from '../shared/world.js';
 
 export const S = {
   you: null, offset: 0, steerUntil: 0, me: null, nx: null, slow: false,
@@ -14,6 +14,7 @@ export const now = () => Date.now() + S.offset;
 export function on(fn) { S.listeners.push(fn); }
 function emit(msg) { for (const f of S.listeners) f(msg); }
 
+setFortDown((id) => { const f = S.forts.find((q) => q.id === id); return !!f && f.down > now(); });
 setNodeGone((id) => { const st = S.nodes.get(id); return !!(st && st.g); });
 // 공장 기계 칸은 못 지나감 (서버와 같은 규칙)
 setMachineAt((x, y) => {

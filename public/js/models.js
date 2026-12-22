@@ -830,7 +830,7 @@ function fort() {
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     b.cyl(x, 0, z, 0.13, h, i % 2 ? BARK : BARK2, 7).cone(x, h, z, 0.13, 0.3, WOODL, 7);
   }
-  for (const y of [0.4, 0.95]) for (let i = 0; i < 11; i++) { const a0 = (i / 11) * Math.PI * 2, a1 = ((i + 1) / 11) * Math.PI * 2; if (a0 > 1.2 && a0 < 1.8) continue; const am = (a0 + a1) / 2; b.box(Math.cos(am) * (r - 0.15), y, Math.sin(am) * (r - 0.15), 0.06, 0.1, 2 * r * Math.sin(Math.PI / 11), WOODD, -am); }
+  for (const y of [0.4, 0.95]) for (let i = 0; i < 11; i++) { const a0 = (i / 11) * Math.PI * 2, a1 = ((i + 1) / 11) * Math.PI * 2; if (a0 > 1.1 && a0 < 1.7) continue; const am = (a0 + a1) / 2; b.box(Math.cos(am) * (r - 0.15), y, Math.sin(am) * (r - 0.15), 0.06, 0.1, 2 * r * Math.sin(Math.PI / 11), WOODD, -am); }
   const x = -1.8, z = -1.8;
   for (const dx of [-0.35, 0.35]) for (const dz of [-0.35, 0.35]) b.box(x + dx, 0, z + dz, 0.09, 2.4, 0.09, WOOD);
   b.box(x, 2.3, z, 1.0, 0.1, 1.0, WOODD).box(x, 2.4, z + 0.47, 1.0, 0.35, 0.06, WOOD).box(x - 0.47, 2.4, z, 0.06, 0.35, 1.0, WOOD).box(x, 2.4, z - 0.47, 1.0, 0.35, 0.06, WOOD);

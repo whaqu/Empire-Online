@@ -269,11 +269,12 @@ test('멈춤 명령은 서버의 현재 위치에서 멈추고 뒤로 되돌리�
 test('브라우저가 보낸 위치는 검증해서 받아들이고, 순간이동은 되돌린다', () => {
   const { clock, join, teleport } = setup();
   const a = join('달리는이');
-  teleport(a, W.CENTER.x, W.CENTER.y);
+  const X = W.CENTER.x - 6, Y = W.CENTER.y + 7.5;   // 마을에서 물건 없이 트인 길
+  teleport(a, X, Y);
   clock.advance(1000);
   // 1초 동안 브라우저가 앞으로 걸었다고 알림 → 인정
-  a.send({ t: 'move', x: W.CENTER.x + 40, y: W.CENTER.y, px: W.CENTER.x + PLAYER.speed, py: W.CENTER.y });
-  assert.ok(Math.abs(a.conn.att.mv.fx - (W.CENTER.x + PLAYER.speed)) < 0.01);
+  a.send({ t: 'move', x: X + 40, y: Y, px: X + PLAYER.speed, py: Y });
+  assert.ok(Math.abs(a.conn.att.mv.fx - (X + PLAYER.speed)) < 0.01);
   assert.equal(a.conn.last('fix'), null);
   // 1초 만에 30칸을 갔다고 주장 → 거절, 서버 위치로 되돌림
   clock.advance(1000);

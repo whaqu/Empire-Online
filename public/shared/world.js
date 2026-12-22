@@ -3,6 +3,7 @@
 import { ISLANDS, WORLD, NODES, NPC, LAND, FREEBUILD, NODE_BLOCK } from './data.js';
 import { occupancy, regionOrigin } from './freebuild.js';
 import { isWalkin, walkinGeo } from './interior.js';
+import { townHit, fortHit } from './props.js';
 
 export const T = { WATER: 0, SAND: 1, GRASS: 2, FOREST: 3, MOUNT: 4, TOWN: 5, ROCKY: 6 };
 export const NODE_KINDS = ['tree', 'rock', 'coal', 'ore'];
@@ -231,10 +232,26 @@ export function nodeBlockAt(x, y) {
 // 공장 기계 칸 (공장 모듈이 연결)
 let machineAt = () => false;
 export function setMachineAt(fn) { machineAt = fn; }
+// 마을의 분수·노점·시계탑·가로등·벤치·화단, 도적 요새의 울타리·천막 (무너진 요새는 안 막음)
+let fortDown = () => false;
+export function setFortDown(fn) { fortDown = fn; }
+export function propAt(x, y) {
+  if (townHit(x - CENTER.x, y - CENTER.y)) return true;
+  if (!fortList || x < 0 || y < 0 || x >= S || y >= S) return false;
+  const i = parcelIndex(x, y);
+  for (const f of fortList) if (f.parcel === i) { const c = parcelCenter(i); return fortHit(x - c.x, y - c.y) && !fortDown(f.id); }
+  return false;
+}
+// 막힌 자리면 가장 가까운 걸을 수 있는 자리
+export function freeNear(x, y, max = 6) {
+  if (walkable(x, y)) return { x, y };
+  for (let r = 0.3; r <= max; r += 0.3) for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, q = { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r }; if (walkable(q.x, q.y)) return q; }
+  return { x, y };
+}
 // boat: 배가 있는 사람은 물 위로도 다닌다 (물에는 건물·노드·기계가 없음)
 export function walkable(x, y, boat = false) {
   if (tileAt(x, y) === T.WATER) return !!boat && x >= 0.5 && y >= 0.5 && x <= S - 0.5 && y <= S - 0.5;
-  return !buildingAt(x, y) && !nodeBlockAt(x, y) && !machineAt(x, y);
+  return !buildingAt(x, y) && !nodeBlockAt(x, y) && !machineAt(x, y) && !propAt(x, y);
 }
 function floorOk(x, y, boat) { return boat || tileAt(x, y) !== T.WATER; }
 // 이 자리가 섬이면 그 섬 (물 위 포함, 섬 둘레 조금 넓게)
@@ -372,7 +389,7 @@ function isFortParcel(i) {
 
 export function spawnPoint(n = 0) {
   const a = (n * 2.39996) % (Math.PI * 2);
-  return { x: CENTER.x + Math.cos(a) * 4, y: CENTER.y + 6 + Math.sin(a) * 2 };
+  return freeNear(CENTER.x + Math.cos(a) * 4, CENTER.y + 6 + Math.sin(a) * 2);   // 노점 안에서 시작하지 않게
 }
 
 export function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }

@@ -27,7 +27,7 @@ import { CATCHUP, gatherAmount, gatherSecs, VERSION, BOAT,
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
 import {
   nodeById, clipMove, posAt, walkable, setBlocker, setNodeGone, parcelOrigin, parcelInfo, parcelCenter, slotCenter, parcelIndex,
-  forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld, tileAt, T, islandAt, addPlanted, resetPlanted,
+  forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld, tileAt, T, islandAt, addPlanted, resetPlanted, setFortDown, freeNear,
 } from '../public/shared/world.js';
 import { resolveBattle, armySize } from '../public/shared/combat.js';
 
@@ -77,6 +77,7 @@ export class Game {
     for (const [key, v] of rows) this.loadRow(key, v);
     for (const f of fortDefs()) if (!this.forts.has(f.id)) this.forts.set(f.id, { down: 0 });
     setBlocker(this.parcels);   // 건물은 통과할 수 없다
+    setFortDown((id) => { const f = this.forts.get(id); return !!f && f.down > (this.now || Date.now()); });
     setNodeGone((id) => this.nodeGone(id));   // 철거한 나무·바위는 안 막음
     setMachineAt(machineCellFn(this.parcels));   // 공장 기계도 못 지나감
     this.purgeLegacy();
@@ -521,7 +522,7 @@ export class Game {
       // 중앙 마을은 누구나 순간이동 가능
       const d = Math.hypot(m.x - CENTER.x, m.y - CENTER.y), k = d > TOWN_R - 1 ? (TOWN_R - 1) / d : 1;
       best = { x: CENTER.x + (m.x - CENTER.x) * k, y: CENTER.y + (m.y - CENTER.y) * k };
-      if (!walkable(best.x, best.y)) best = { x: CENTER.x, y: CENTER.y + TOWN_R - 2 };
+      best = freeNear(best.x, best.y);
     }
     if (!town && !p.nation) return '나라에 속해야 나라 땅으로 순간이동할 수 있어요. (중앙 마을은 누구나 가능)';
     if (wait > 0) return `순간이동은 ${Math.ceil(wait / 1000)}초 뒤에 다시 쓸 수 있어요.`;

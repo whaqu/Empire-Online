@@ -26,6 +26,7 @@ export function findPath(sx, sy, tx, ty, maxNodes = 6000) {
       const nx = x + dx, ny = y + dy;
       if (!ok(nx, ny) && !(nx === x1 && ny === y1)) continue;
       if (dx && dy && (!ok(x + dx, y) || !ok(x, y + dy))) continue;   // 모서리 끼어가기 금지
+      if (ok(nx, ny) && !walkable(x + 0.5 + dx / 2, y + 0.5 + dy / 2)) continue;   // 칸 사이에 가로등 같은 얇은 것
       const ng = gc + c, k = key(nx, ny);
       if (ng >= (g.get(k) ?? Infinity)) continue;
       g.set(k, ng); from.set(k, [x, y]);
@@ -37,7 +38,8 @@ export function findPath(sx, sy, tx, ty, maxNodes = 6000) {
   const pts = [];
   while (cur && !(cur[0] === x0 && cur[1] === y0)) { pts.push({ x: cur[0] + 0.5, y: cur[1] + 0.5 }); cur = from.get(key(cur[0], cur[1])); }
   pts.reverse();
-  if (from.has(key(x1, y1)) && pts.length) pts[pts.length - 1] = { x: tx, y: ty };
+  if (from.has(key(x1, y1)) && pts.length) { if (ok(x1, y1)) pts.push({ x: tx, y: ty }); else pts[pts.length - 1] = { x: tx, y: ty }; }
+  if (ok(x0, y0)) pts.unshift({ x: x0 + 0.5, y: y0 + 0.5 });   // 첫걸음이 막히면 내 칸 가운데로 비켜서 출발
   // 줄이기: 지금 자리에서 직선으로 닿는 가장 먼 점만
   const out = [];
   let px = sx, py = sy, i = 0;

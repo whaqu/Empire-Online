@@ -197,13 +197,16 @@ function dirVec(d) {
 function slide(me, p, d, t, tn) {
   const [dx, dz] = dirVec(d);
   const cands = [[dx, 0], [0, dz]].filter((c) => Math.abs(c[0]) + Math.abs(c[1]) > 0.2).sort((a, b) => Math.abs(b[0] + b[1]) - Math.abs(a[0] + a[1]));
-  for (const [cx, cz] of cands) {
-    const to = clipMove(p.x, p.y, p.x + cx * 40, p.y + cz * 40, !!(S.me && S.me.boat));
+  // 벽은 축을 따라 미끄러지고, 분수처럼 둥근 것은 비스듬히 조금씩 돌아간다 (맨 앞: 이제 곧장 갈 수 있으면 곧장)
+  const tries = [[dx, dz, 40], ...cands.map((c) => [c[0], c[1], 40])];
+  for (const a of [0.6, -0.6, 1.1, -1.1, 1.45, -1.45]) { const c = Math.cos(a), s = Math.sin(a); tries.push([dx * c - dz * s, dx * s + dz * c, 0.9]); }
+  for (const [cx, cz, far] of tries) {
+    const to = clipMove(p.x, p.y, p.x + cx * far, p.y + cz * far, !!(S.me && S.me.boat));
     if (Math.hypot(to.x - p.x, to.y - p.y) < 0.4) continue;
     lastSteer = t;
     me.mv = { fx: +p.x.toFixed(2), fy: +p.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: tn, sp: PLAYER.speed };
     S.steerUntil = performance.now() + 1500;
-    net.send({ t: 'move', x: +(p.x + cx * 40).toFixed(2), y: +(p.y + cz * 40).toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2) });
+    net.send({ t: 'move', x: +(p.x + cx * far).toFixed(2), y: +(p.y + cz * far).toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2) });
     return true;
   }
   return false;

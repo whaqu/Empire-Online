@@ -7,6 +7,7 @@ import { shellGeo, shellChimney, millHub } from './furniture.js';
 import { tileAt, T, buildingAt, builtAt, chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
 import { buildModels, hex } from './models.js';
 import { unclash } from './unclash.js';
+import { FORT_ROT } from '../shared/props.js';
 import { WATER_Y, ChunkJob, chunksAround, groundH } from './terrain.js';
 import { S, now, nodeAmount } from './state.js';
 import { FxView } from './fxscene.js';
@@ -308,7 +309,7 @@ export class Scene {
       if (vp && !inPoly(vp, c.x, c.y)) continue;
       const y = groundH(c.x, c.y);
       if (f.down > tn) r.add(m.ruin, c.x, y, c.y, 0, 1, 1, 1, 1);
-      else { r.add(m.fort, c.x, y, c.y, 0.3, 1, 1, 1, 1); this.emitters.push([c.x - 0.2, y + 0.7, c.y - 0.2, 0.4, 0.5]); }
+      else { r.add(m.fort, c.x, y, c.y, FORT_ROT, 1, 1, 1, 1); this.emitters.push([c.x - 0.2, y + 0.7, c.y - 0.2, 0.4, 0.5]); }
     }
     for (const k of this.buildingKeys) r.upload(m[k]);
     for (const k of BLOCK_KEYS) r.upload(m[k]);

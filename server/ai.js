@@ -2,7 +2,7 @@
 // 중앙 시장 주변에서만 지낸다: 가까운 공용 나무·바위를 캐고 → 시장에 팔고 → 마을을 거닐다 다시 캔다.
 // 나라에 들지 않고, 땅을 사지 않는다. 사람이 접속해 있을 때만 움직인다.
 import { AI, PLAYER, RES_KEYS, NODES } from '../public/shared/data.js';
-import { clipMove, posAt, chunk, CHUNKS_PER_ROW, CENTER, TOWN_R } from '../public/shared/world.js';
+import { clipMove, freeNear, posAt, chunk, CHUNKS_PER_ROW, CENTER, TOWN_R } from '../public/shared/world.js';
 import { findPath } from '../public/shared/path.js';
 
 const C = 64;
@@ -98,6 +98,7 @@ export const ai = {
   // 걷기: A* 길을 찾아 꼭짓점마다 한 구간씩
   aiWalk(p, conn, x, y, now) {
     const s = p.ai, pos = posAt(conn.att.mv, now);
+    ({ x, y } = freeNear(x, y));   // 분수·노점 안을 목표로 잡지 않게
     if ((s.stuck || 0) > 2) { s.jit = { x: (Math.random() - 0.5) * 5, y: (Math.random() - 0.5) * 5 }; s.stuck = 0; s.path = null; }
     if (s.jit) { x += s.jit.x; y += s.jit.y; }
     if (!s.path || !s.goal || Math.hypot(s.goal.x - x, s.goal.y - y) > 0.5 || !s.path.length) {
