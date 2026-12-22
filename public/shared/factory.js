@@ -5,6 +5,32 @@ import { FACTORY, FARM, NODES, RES, CROPS } from './data.js';
 
 export const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const key = (x, y) => y * 8 + x;
+const inside = (x, y) => x >= 0 && y >= 0 && x <= 7 && y <= 7;
+// 컨베이어이거나 컨베이어 위에 얹은 것
+export const onBeltLine = (k) => k === 'belt' || !!(FACTORY.kinds[k] && FACTORY.kinds[k].onBelt);
+
+// 분배기가 내보내는 방향들: 앞 + 양옆 중 '받을 수 있게 이어진' 쪽
+export function splitOuts(cells, mm) {
+  const [x, y, , d] = mm, out = [];
+  for (const q of [d & 3, (d + 1) & 3, (d + 3) & 3]) {
+    const nx = x + DIRS[q][0], ny = y + DIRS[q][1];
+    const c = inside(nx, ny) && cells.get(key(nx, ny));
+    if (!c) continue;
+    const def = FACTORY.kinds[c[2]];
+    if (!def || def.on || def.field || def.rail) continue;   // 채굴기·밭·선로는 받지 않음
+    if (onBeltLine(c[2])) {
+      if ((c[3] & 3) === ((q + 2) & 3)) continue;            // 분배기 쪽으로 오는 줄
+      if (q !== (d & 3) && (c[3] & 3) !== q) {               // 옆에서 꺾이는 줄: 뒤에서 다른 것이 밀어주면 남의 줄
+        const bx = nx - DIRS[c[3] & 3][0], by = ny - DIRS[c[3] & 3][1];
+        const b = inside(bx, by) && cells.get(key(bx, by));
+        if (b && (onBeltLine(b[2]) || FACTORY.kinds[b[2]].on) && (b[3] & 3) === (c[3] & 3)) continue;
+      }
+    }
+    out.push(q);
+  }
+  return out;
+}
+export const cellMap = (fx) => new Map(((fx && fx.m) || []).map((mm) => [key(mm[0], mm[1]), mm]));
 
 // opts.grow: 자라는 속도 배수 (농가 보너스)
 export function solve(fx, nodeAt, opts = {}) {
@@ -20,31 +46,48 @@ export function solve(fx, nodeAt, opts = {}) {
     const input = new Map();   // 가공기 key → {res: rate}
     const store = {}, mach = new Map();
     let gold = 0;
-    // 한 칸에서 내보낸 흐름을 따라간다. 실제로 받아 준 양을 돌려준다
-    const emit = (mm, r, rate) => {
-      let [x, y] = [mm[0] + DIRS[mm[3] & 3][0], mm[1] + DIRS[mm[3] & 3][1]];
-      const seen = new Set();
-      let amt = rate;
-      for (;;) {
-        if (x < 0 || y < 0 || x > 7 || y > 7) return 0;
-        const k = key(x, y), c = cells.get(k);
-        if (!c || seen.has(k)) return 0;
-        seen.add(k);
-        if (c[2] === 'belt') {
-          const L = load.get(k) || { n: 0, r: {} };
-          amt = Math.min(amt, FACTORY.beltRate - L.n);
-          if (amt <= 1e-9) return 0;
-          L.n += amt; L.r[r] = (L.r[r] || 0) + amt; load.set(k, L);
-          x += DIRS[c[3] & 3][0]; y += DIRS[c[3] & 3][1];
-          continue;
-        }
-        if (c[2] === 'box') { store[r] = (store[r] || 0) + amt; return amt; }
-        if (c[2] === 'sell') { gold += amt * RES[r].sell * FACTORY.sellMult; return amt; }
-        const rc = K[c[2]] && K[c[2]].recipe;
-        if (rc && rc.in[r]) { const I = input.get(k) || {}; I[r] = (I[r] || 0) + amt; input.set(k, I); return amt; }
-        return 0;   // 받아 줄 곳 없음 → 막힘
+    // 흐름을 따라간다. (x,y)에 r 을 amt 만큼 넣고, 실제로 받아 준 양(r 기준)을 돌려준다
+    const walk = (x, y, r, amt, path) => {
+      if (!inside(x, y)) return 0;
+      const k = key(x, y), c = cells.get(k);
+      if (!c || path.has(k)) return 0;
+      if (onBeltLine(c[2])) {
+        const L = load.get(k) || { n: 0, r: {}, o: {} };
+        amt = Math.min(amt, FACTORY.beltRate - L.n);
+        if (amt <= 1e-9) return 0;
+        L.n += amt; L.r[r] = (L.r[r] || 0) + amt; load.set(k, L);
+        const d = K[c[2]], cv = d.conv && d.conv.from === r ? d.conv : null;
+        const or = cv ? cv.to : r, out = cv ? amt / cv.per : amt;
+        L.o[or] = (L.o[or] || 0) + out;
+        path.add(k);
+        const go = (q, v) => walk(x + DIRS[q][0], y + DIRS[q][1], or, v, path);
+        let got = 0;
+        if (d.split) {
+          let open = splitOuts(cells, c);
+          // 똑같이 나누고, 못 받은 몫은 받을 수 있는 쪽에 다시 나눈다
+          while (open.length && out - got > 1e-9) {
+            const left = out - got, more = [];
+            let rest = left;
+            open.forEach((q, n) => {
+              const share = rest / (open.length - n), g = go(q, share);
+              rest -= g; got += g;
+              if (g >= share - 1e-9) more.push(q);
+            });
+            if (more.length === open.length) break;
+            open = more;
+          }
+        } else got = go(c[3] & 3, out);
+        path.delete(k);
+        if (cv) { const M = mach.get(k) || { ok: false, rate: 0, res: or, why: '내보낼 곳 없음' }; if (got > 1e-9) { M.ok = true; M.rate += got; M.why = ''; } mach.set(k, M); }
+        return cv ? got * cv.per : got;
       }
+      if (c[2] === 'box' || c[2] === 'vault') { store[r] = (store[r] || 0) + amt; return amt; }
+      if (c[2] === 'sell') { gold += amt * RES[r].sell * FACTORY.sellMult; return amt; }
+      const rc = K[c[2]] && K[c[2]].recipe;
+      if (rc && rc.in[r]) { const I = input.get(k) || {}; I[r] = (I[r] || 0) + amt; input.set(k, I); return amt; }
+      return 0;   // 받아 줄 곳 없음 → 막힘
     };
+    const emit = (mm, r, rate) => walk(mm[0] + DIRS[mm[3] & 3][0], mm[1] + DIRS[mm[3] & 3][1], r, rate, new Set());
     // 밭: 앞이 받아 주면 자동 농장 (다 자라는 대로 거두고 다시 심음)
     for (const mm of cells.values()) {
       if (mm[2] !== 'field' || !CROPS[mm[4]]) continue;
@@ -80,6 +123,10 @@ export function solve(fx, nodeAt, opts = {}) {
       next.set(key(mm[0], mm[1]), { res: or, rate, sent: prev ? prev.sent : 0 });
       mach.set(key(mm[0], mm[1]), { ok: rate > 1e-9 && (!prev || prev.sent > 1e-9 || pass === 0), rate, res: or, why: rate > 1e-9 ? '' : '재료 기다리는 중' });
     }
+    for (const mm of cells.values()) {
+      const d = K[mm[2]], k = key(mm[0], mm[1]);
+      if (d && d.onBelt && !mach.has(k)) mach.set(k, d.split ? { ok: load.has(k) && splitOuts(cells, mm).length > 0, why: '' } : { ok: false, why: '재료 기다리는 중' });
+    }
     res = { store, gold, load, mach };
     if (!changed && pass > 0) break;
     procOut = next;
@@ -99,8 +146,8 @@ export function fieldGrowth(mm, now, grow = 1) {
   return Math.min(1, ((now - mm[5]) / 1000) / (c.grow / grow));
 }
 
-// 상자 수에 따른 저장 한도
-export function storeCap(fx) { return ((fx && fx.m) || []).filter((mm) => mm[2] === 'box').length * FACTORY.storeCap; }
+// 상자·금고 수에 따른 저장 한도
+export function storeCap(fx) { return ((fx && fx.m) || []).reduce((n, mm) => n + (mm[2] === 'box' ? FACTORY.storeCap : mm[2] === 'vault' ? FACTORY.vaultCap : 0), 0); }
 
 // dt초 동안 쌓기 (st = { res: n, gold })
 export function accrue(fx, sol, dt) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
-import { RES, NATMARKET, LAND } from '../public/shared/data.js';
+import { RES, NATMARKET, LAND, BUILDINGS } from '../public/shared/data.js';
 import { setup } from './helpers.js';
 
 function buyable(game, n = 2) {
@@ -142,4 +142,43 @@ test('황제는 국고 자원을 꺼내고, 백성을 추방할 수 있다', asy
   assert.equal(a.p.nation, n.id, '백성은 추방 못 함');
   a.send({ t: 'kick', p: b.p.id });
   assert.equal(b.p.nation, null); assert.ok(!n.members.includes(b.p.id));
+});
+
+test('나라 땅 건설: 상점 30칸 안이면 모자란 재료를 사서 짓는다', () => {
+  const t = world(); const { e, n, pi, game, teleport } = t;
+  const c = W.slotCenter(pi, 1);
+  n.stock = { plank: 5 }; n.gold = 0; e.p.gold = 1000;
+  teleport(e, c.x, c.y);
+  const cost = BUILDINGS.barracks.cost, need = (cost.plank - 5) * RES.plank.buy + cost.stone * RES.stone.buy;
+  const build = () => { tick(t); e.send({ t: 'build', i: pi, s: 1, k: 'barracks', size: '1' }); };
+  build();
+  assert.ok(e.conn.errs().at(-1).includes('골드가 부족'), e.conn.errs().join('/'));
+  assert.equal(n.stock.plank, 5, '못 사면 아무것도 안 씀');
+  n.gold = need + 7;
+  // 상점이 30칸보다 멀면 자동 구매 없음
+  const shop = game.parcels.get(pi).b; game.parcels.get(pi).b = [null, null, null, null];
+  build();
+  assert.ok(e.conn.errs().at(-1).includes('국고에'));
+  game.parcels.get(pi).b = shop;
+  build();
+  assert.equal(game.parcels.get(pi).b[1].k, 'barracks', e.conn.errs().join('/'));
+  assert.equal(n.gold, 7);
+  assert.equal(n.stock.plank, 0);
+  assert.equal(e.p.gold, 1000, '나라 건물은 국고 돈');
+});
+
+test('나라 땅의 내 건물: 국고에서 먼저 사고 나머지는 시장 값, 내 골드로', () => {
+  const t = world(); const { a, n, pi, game, teleport } = t;
+  const c = W.slotCenter(pi, 1);
+  game.parcels.get(pi).h = { p: a.p.id, pn: '백성갑', pr: 1 };
+  n.stock = { plank: 3 }; n.gold = 0; a.p.bag = {}; a.p.gold = 5000;
+  teleport(a, c.x, c.y);
+  tick(t); a.send({ t: 'build', i: pi, s: 1, k: 'house', size: '1' });
+  const cost = BUILDINGS.house.cost;
+  let pay = 0, nat = 0;
+  for (const [r, v] of Object.entries(cost)) { const k = Math.min(v, n0(r)); nat += k * Math.round(RES[r].buy * NATMARKET.defaultRate); pay += (v - k) * RES[r].buy; }
+  function n0(r) { return r === 'plank' ? 3 : 0; }
+  assert.equal(game.parcels.get(pi).b[1].k, 'house', a.conn.errs().join('/'));
+  assert.equal(a.p.gold, 5000 - nat - pay);
+  assert.equal(n.gold, nat, '국고에서 산 값만 국고로');
 });

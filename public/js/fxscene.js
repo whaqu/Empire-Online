@@ -1,6 +1,6 @@
 // 공장 기계를 세상에 그린다: 기계(돌아가는 부품은 셰이더), 컨베이어 위로 움직이는 짐, 편집할 때 칸·미리보기.
 import { FACTORY } from '../shared/data.js';
-import { solve, DIRS } from '../shared/factory.js';
+import { solve, DIRS, splitOuts, cellMap, onBeltLine } from '../shared/factory.js';
 import { parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
 import { machineModels, MACHINE_KEYS, CROP_KEYS, RAIL_KEYS } from './machines.js';
 import { railNet, trainAt } from '../shared/rail.js';
@@ -15,17 +15,19 @@ export const RES_COL = {
   wood: hex('#9a6a3c'), stone: hex('#9c978c'), coal: hex('#2e2d2b'), ore: hex('#9b5a3e'), fish: hex('#7aa7c7'),
   plank: hex('#d8b27a'), iron: hex('#b8c0c8'), parts: hex('#d9a93c'), gold: hex('#f0c64a'),
 };
-const SPIN = { drill: 9, lumber: 14, saw: 16, asm: 2.2 };
+const SPIN = { woodp: 14, ironp: 2.4, split: 2, drill: 9, lumber: 14, saw: 16, asm: 2.2 };
 const BELT_SPEED = 1.4;   // 짐이 움직이는 빠르기 (칸/초, 보이기용)
 
 // 같은 땅에 다 지은 농가가 있으면 빨리 자람
 export function growOf(v) { return v.b.some((b) => b && b.k === 'farm' && b.done <= now()) ? 1 + FARM.farmBoost : 1; }
 
 // 옆에서만 받는 컨베이어는 꺾인 모양: +1 = 진행 방향의 +쪽(d+1)에서, -1 = 반대쪽, 0 = 직선
-const FEEDS = new Set(['belt', 'drill', 'lumber', 'saw', 'smelt', 'asm', 'bake', 'field']);
+const FEEDS = new Set(['belt', 'woodp', 'orep', 'ironp', 'split', 'drill', 'lumber', 'saw', 'smelt', 'asm', 'bake', 'field']);
 export function beltBend(fx, mm) {
   const [x, y, , d] = mm;
-  const feeds = (q) => fx.m.some((o) => FEEDS.has(o[2]) && o[0] === x + DIRS[q][0] && o[1] === y + DIRS[q][1] && ((o[3] + 2) & 3) === q);
+  const feeds = (q) => fx.m.some((o) => FEEDS.has(o[2]) && o[0] === x + DIRS[q][0] && o[1] === y + DIRS[q][1] && (((o[3] + 2) & 3) === q
+    || (o[2] === 'split' && splitOuts(cells, o).includes((q + 2) & 3))));
+  const cells = cellMap(fx);
   if (feeds((d + 2) & 3)) return 0;
   const a = feeds((d + 1) & 3), b = feeds((d + 3) & 3);
   return a === b ? 0 : a ? 1 : -1;
@@ -35,7 +37,7 @@ export class FxView {
     this.r = r;
     const M = machineModels();
     this.m = {}; this.g = {};
-    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, ...RAIL_KEYS, 'fxitem', 'fxcell']) this.m[k] = r.mesh(M[k], 16);
+    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, ...RAIL_KEYS, 'splitarm', 'fxitem', 'fxcell']) this.m[k] = r.mesh(M[k], 16);
     for (const k of MACHINE_KEYS) this.g[k] = r.mesh(M[k], 2);   // 미리보기(반투명)
     this.ver = -1; this.list = []; this.sols = new Map();
     this.edit = null;    // { i, ghost: {x,y,k,d,ok} }
@@ -61,7 +63,7 @@ export class FxView {
       for (const [i, v] of S.parcels) if (v.fx && v.fx.m && v.fx.m.length) this.list.push(i);
       if (this.edit && !this.list.includes(this.edit.i)) this.list.push(this.edit.i);
     }
-    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, ...RAIL_KEYS, 'fxitem', 'fxcell']) r.begin(m[k]);
+    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, ...RAIL_KEYS, 'splitarm', 'fxitem', 'fxcell']) r.begin(m[k]);
     for (const k of MACHINE_KEYS) r.begin(this.g[k]);
     const col = (i) => { const v = S.parcels.get(i); const n = v && v.o.startsWith('n:') ? S.nations.get(v.o.slice(2)) : null; return n ? hex(n.color) : hex('#8f7f62'); };
     for (const i of this.list) {
@@ -84,12 +86,16 @@ export class FxView {
           continue;
         }
         const st = sol.mach.get(y * 8 + x);
-        const run = k === 'belt' || k === 'box' || k === 'sell' || (st && st.ok);
+        const run = k === 'belt' || k === 'split' || k === 'box' || k === 'sell' || (st && st.ok);
         const sp = run && SPIN[k] ? SPIN[k] : 0;
         const piv = k === 'lumber' ? [0.42, -0.05] : k === 'saw' ? [0.6, 0.12] : [0, 0];
-        const bend = k === 'belt' ? beltBend(fx, mm) : 0;
+        const line = onBeltLine(k);
+        const bend = line ? beltBend(fx, mm) : 0;
         const mk = bend ? (bend > 0 ? 'beltp' : 'beltm') : k;
-        r.add(m[mk], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1, sp, piv[0], piv[1]);
+        if (line) r.add(m[bend ? mk : 'belt'], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1);   // 밑의 컨베이어
+        if (k !== 'belt') r.add(m[k], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1, sp, piv[0], piv[1]);
+        else if (!line) r.add(m[mk], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1);
+        if (k === 'split') for (const q2 of splitOuts(cellMap(fx), mm)) if (q2 !== (d & 3)) r.add(m.splitarm, cx, gy, cz, -q2 * Math.PI / 2, tc[0], tc[1], tc[2], 1);
         if (k === 'field' && mm[4]) {
           // 작물: 자동 밭은 늘 무르익은 모습이 오르내림, 손 밭은 심은 뒤 자란 만큼
           const g = st && st.auto ? 0.65 + 0.35 * Math.abs(Math.sin(t * 0.3 + x + y)) : fieldGrowth(mm, now(), growOf(v));
@@ -97,15 +103,16 @@ export class FxView {
           const col = mm[4] === 'wheat' ? (ripe ? [0.92, 0.74, 0.3] : [0.45 + 0.3 * g, 0.62, 0.25]) : [0.3 + 0.1 * g, 0.55, 0.22];
           r.add(m['crop' + mm[4]], cx, gy + 0.04, cz, (x * 7 + y * 3) % 4 * 0.2, col[0], col[1], col[2], sc);
         }
-        if (k !== 'belt') continue;
+        if (!line) continue;
         // 컨베이어 위 짐: 흐름(개/초)에 맞춰 간격을 두고 움직인다
         const L = sol.load.get(y * 8 + x);
         if (!L || L.n <= 0) continue;
-        const gap = Math.max(0.28, BELT_SPEED / L.n), ress = Object.keys(L.r);
+        const gap = Math.max(0.28, BELT_SPEED / L.n), ress = Object.keys(L.r), outs = Object.keys(L.o);
         const ph = ((t * BELT_SPEED) % gap + gap) % gap;
         let q = 0;
         for (let s = ph; s < 1; s += gap, q++) {
-          const rk = ress[q % ress.length], c2 = RES_COL[rk] || RES_COL.stone, u = s - 0.5;
+          const list = s < 0.5 ? ress : outs;   // 가공기를 지나면 바뀐 물건
+          const rk = list[q % list.length], c2 = RES_COL[rk] || RES_COL.stone, u = s - 0.5;
           let px = u, pz = 0;
           if (bend) { px = 0.5 - 0.5 * Math.cos(s * Math.PI / 2); pz = bend * 0.5 * (1 - Math.sin(s * Math.PI / 2)); }
           const S2 = DIRS[(d + 1) & 3];
@@ -160,7 +167,7 @@ export class FxView {
         for (const dy of [0.09, 0.15]) r.add(m.fxcell, cx, y + dy, cz, 0, 1, 0.95, 0.45, 1);
       }
     }
-    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, ...RAIL_KEYS, 'fxitem', 'fxcell']) r.upload(m[k]);
+    for (const k of [...MACHINE_KEYS, ...CROP_KEYS, ...RAIL_KEYS, 'splitarm', 'fxitem', 'fxcell']) r.upload(m[k]);
     for (const k of MACHINE_KEYS) r.upload(this.g[k]);
   }
   shadow() { for (const k of [...MACHINE_KEYS, ...CROP_KEYS, 'station', 'loco', 'wagon']) this.r.shadowDraw(this.m[k]); }
@@ -169,6 +176,7 @@ export class FxView {
     for (const k of MACHINE_KEYS) r.draw(this.m[k]);
     for (const k of CROP_KEYS) r.draw(this.m[k], 0, 1, false);
     for (const k of RAIL_KEYS) r.draw(this.m[k]);
+    r.draw(this.m.splitarm);
     r.draw(this.m.fxitem);
   }
   // 편집용 반투명 칸·미리보기 (땅을 그린 뒤에)

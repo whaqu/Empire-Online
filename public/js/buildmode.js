@@ -5,8 +5,9 @@ import { parcelIndex, parcelOrigin, slotCenter } from '../shared/world.js';
 import { harborList } from '../shared/travel.js';
 import { walkinGeo } from '../shared/interior.js';
 import { regionSlots } from '../shared/freebuild.js';
-import { S, myNation } from './state.js';
+import { S, myNation, now } from './state.js';
 import { goalBtn } from './goal.js';
+import { autoPlan, shopNear } from '../shared/autobuy.js';
 
 const CATS = [
   ['grow', '🌱 묘목·광맥', []],
@@ -97,8 +98,19 @@ export class BuildMode {
     if (v.fx && v.fx.m.some((mm) => mm[2] !== 'field' && rg.slots.includes((mm[0] >> 2) + 2 * (mm[1] >> 2)))) return { ok: false, why: '공장 기계가 있는 칸이에요.' };
     const mult = def.walkin ? WALKIN.costMult[this.sz] : 1;
     const box = src === 'bag' ? S.me.bag : (S.nx ? S.nx.stock : {});
-    for (const [k, x] of Object.entries(def.cost)) if ((box[k] || 0) < x * mult) return { ok: false, why: `${src === 'bag' ? '가방' : '국고'}에 ${RES[k].name}이(가) 부족해요 (${x * mult}).` };
-    return { ok: true, rg, mult, src };
+    const plan = this.plan(def, mult, src);
+    if (plan.short && !plan.auto) for (const [k, x] of Object.entries(def.cost)) if ((box[k] || 0) < x * mult) return { ok: false, why: `${src === 'bag' ? '가방' : '국고'}에 ${RES[k].name}이(가) 부족해요 (${x * mult}).` };
+    if (plan.short && !plan.ok) return { ok: false, why: `${src === 'bag' ? '' : '국고 '}골드가 부족해요 (재료 사는 데 ${plan.total}골드).` };
+    return { ok: true, rg, mult, src, buy: plan.short ? plan.total : 0 };
+  }
+  // 모자란 재료 자동 구매 계산 (나라 땅 + 가까운 나라 상점)
+  plan(def, mult, src) {
+    const { n, v } = this.rules(), nx = S.nx;
+    const cost = Object.fromEntries(Object.entries(def.cost).map(([r, x]) => [r, x * mult]));
+    const plan = autoPlan(cost, src, { bag: S.me.bag, stock: nx ? nx.stock : {}, price: (r) => (nx && nx.mk ? nx.mk[r] || 0 : 0), gold: src === 'bag' ? S.me.gold : (nx ? nx.gold : 0) });
+    const pos = this.ui.myPos();
+    plan.auto = !!(n && nx && v && v.o === 'n:' + n.id && pos && shopNear(S.parcels, n.id, pos, now()));
+    return plan;
   }
   updateGhost(slot = this.slot) {
     const def = BUILDINGS[this.k], rg = this.region(slot);
@@ -174,8 +186,8 @@ export class BuildMode {
     const def = BUILDINGS[this.k], c = this.can();
     const plain = this.cat === 'etc' || this.cat === 'grow' || this.cat === 'bp';   // 건물이 아닌 칸
     const sizes = def.walkin && !plain ? `<div class="bsz">${Object.keys(FREEBUILD.sizes).map((z) => `<button class="btn small ${this.sz === z ? 'primary' : ''}" data-b="sz" data-z="${z}">${FREEBUILD.sizes[z].name.replace(/ \(.*\)/, '')} ×${WALKIN.costMult[z]}</button>`).join('')}</div>` : '';
-    const info = plain ? '' : `<div class="binfo"><b>${ICON[this.k] || ''} ${def.name}</b> · ${this.ui.kindDesc(this.k) || ''} · ${def.time}초 · ${c.src === 'nation' || (!c.ok && this.allowed(this.k) === 'nation') ? '국고' : '내 가방'}</div>`;
-    const go = plain ? '' : `<button class="btn ${c.ok ? 'primary' : ''} bgo" data-b="go" ${c.ok ? '' : 'disabled'}>${c.ok ? '🔨 여기에 짓기' : this.slot === null ? '👆 땅의 칸을 누르세요' : esc(c.why)}</button>`;
+    const info = plain ? '' : `<div class="binfo"><b>${ICON[this.k] || ''} ${def.name}</b> · ${this.ui.kindDesc(this.k) || ''} · ${def.time}초 · ${c.src === 'nation' || (!c.ok && this.allowed(this.k) === 'nation') ? '국고' : '내 가방'}${c.buy ? ' + 모자란 재료 자동 구매' : ''}</div>`;
+    const go = plain ? '' : `<button class="btn ${c.ok ? 'primary' : ''} bgo" data-b="go" ${c.ok ? '' : 'disabled'}>${c.ok ? c.buy ? `🛒 재료 ${c.buy}골드에 사서 짓기` : '🔨 여기에 짓기' : this.slot === null ? '👆 땅의 칸을 누르세요' : esc(c.why)}</button>`;
     const src = this.allowed(this.k), mult = def.walkin ? WALKIN.costMult[this.sz] : 1;
     const gather = plain || !src ? '' : goalBtn(def.name + ' 짓기', Object.fromEntries(Object.entries(def.cost).map(([r, x]) => [r, x * mult])), src);
     const html = `<div class="bhead"><b>🔨 건설</b><div class="bcats">${cats}</div><button class="btn small" data-b="done">닫기</button></div>

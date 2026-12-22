@@ -80,7 +80,9 @@ export class FxEdit {
   machineAt(c) { const v = S.parcels.get(this.i); return v && v.fx ? v.fx.m.find((mm) => mm[0] === c.x && mm[1] === c.y) : null; }
   canPut(c) {
     const def = FACTORY.kinds[this.k], o = parcelOrigin(this.i), wx = o.x + c.x + 0.5, wy = o.y + c.y + 0.5;
-    if (this.machineAt(c)) return false;
+    const under = this.machineAt(c);
+    if (def.onBelt) return !!under && under[2] === 'belt';
+    if (under) return false;
     if (tileAt(wx, wy) === T.WATER || tileAt(wx, wy) === T.MOUNT || buildingAt(wx, wy)) return false;
     const n = nodeAtTile(o.x + c.x, o.y + c.y), st = n && S.nodes.get(n.id), live = n && !(st && st.g) ? n : null;
     return def.on ? !!(live && def.on.includes(live.kind)) : !live;
@@ -95,7 +97,8 @@ export class FxEdit {
     const c = this.last, e = this.scene.fx.edit;
     if (!e) return;
     e.sel = this.sel;
-    e.ghost = c && this.tool === 'put' && !this.machineAt(c) ? { x: c.x, y: c.y, k: this.k, d: this.d, ok: this.canPut(c) } : null;
+    const under = c && this.machineAt(c), onBelt = FACTORY.kinds[this.k].onBelt;
+    e.ghost = c && this.tool === 'put' && (!under || (onBelt && under[2] === 'belt')) ? { x: c.x, y: c.y, k: this.k, d: under ? under[3] : this.d, ok: this.canPut(c) } : null;
   }
   tap(x, z) {
     const c = this.cellOf(x, z);
@@ -103,15 +106,17 @@ export class FxEdit {
     this.last = c;
     const mm = this.machineAt(c);
     if (this.tool === 'del') { if (mm) this.ui.send({ t: 'fxdel', i: this.i, x: c.x, y: c.y }); return; }
+    // 컨베이어 위에 얹는 것: 컨베이어 칸을 누르면 바로 설치
+    const install = !!(mm && mm[2] === 'belt' && FACTORY.kinds[this.k].onBelt);
     const again = mm && this.sel && this.sel.x === c.x && this.sel.y === c.y;
     this.sel = mm ? { x: c.x, y: c.y } : null;
     this.refreshGhost(); this.render(true);
     if (mm && mm[2] === 'station' && this.k === 'station') { this.ui.send({ t: 'stmode', i: this.i, x: c.x, y: c.y }); return; }
     if (mm && mm[2] === 'field' && this.k === 'field') { this.ui.send({ t: 'plant', i: this.i, x: c.x, y: c.y, c: this.crop }); return; }
-    if (mm) { if (again) this.ui.send({ t: 'fxrot', i: this.i, x: c.x, y: c.y }); return; }   // 처음 누르면 고르기, 다시 누르면 돌리기
+    if (mm && !install) { if (again) this.ui.send({ t: 'fxrot', i: this.i, x: c.x, y: c.y }); return; }   // 처음 누르면 고르기, 다시 누르면 돌리기
     if (!this.canPut(c)) {
       const def = FACTORY.kinds[this.k];
-      this.ui.toast(def.on ? `${def.name}은(는) ${def.on.map((k) => NODES[k].name).join('·')} 위에 놓아요.` : '빈 칸에 놓아요 (나무·바위는 먼저 철거).', 'err');
+      this.ui.toast(def.onBelt ? `${def.name}은(는) 컨베이어 위에 설치해요. 컨베이어를 먼저 까세요.` : def.on ? `${def.name}은(는) ${def.on.map((k) => NODES[k].name).join('·')} 위에 놓아요.` : '빈 칸에 놓아요 (나무·바위는 먼저 철거).', 'err');
       return;
     }
     const def = FACTORY.kinds[this.k];

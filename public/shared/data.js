@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-23c';
+export const VERSION = '2026-12-23d';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -112,6 +112,7 @@ export const LAND = {
 export const FACTORY = {
   maxPerParcel: 48,
   storeCap: 300,          // 상자 하나당 저장 한도 (자원 합)
+  vaultCap: 1000,         // 금고 하나당 저장 한도
   beltRate: 2.0,          // 컨베이어 한 칸 최대 개/초
   sellMult: 0.85,         // 자동 판매대: 시장 파는 값 × 이 비율
   goldCap: 20000,
@@ -121,12 +122,17 @@ export const FACTORY = {
     drill:  { name: '광석 채굴기', icon: '⛏', cost: { stone: 20, plank: 10, iron: 8 }, on: ['rock', 'coal', 'ore'], mult: 0.22, desc: '바위·광맥 위에 놓으면 돌·석탄·철광석을 계속 캐요' },
     lumber: { name: '벌목기',      icon: '🪚', cost: { stone: 10, plank: 6, iron: 4 },  on: ['tree'], mult: 0.2, desc: '나무 위에 놓으면 나무를 계속 베요' },
     belt:   { name: '컨베이어',    icon: '➡', cost: { plank: 1, iron: 1 }, desc: '받은 것을 화살표 쪽으로 옮겨요' },
+    // onBelt: 깔린 컨베이어 위에 얹는다 (치우면 컨베이어는 남음). conv: 지나가는 per개를 1개로 바꿈, 다른 물건은 그냥 통과
+    woodp:  { name: '나무 가공기',   icon: '🪓', cost: { stone: 10, plank: 6, iron: 6 }, onBelt: true, conv: { from: 'wood', to: 'plank', per: 2 }, desc: '컨베이어 위에 설치 · 나무 2 → 목재 1' },
+    orep:   { name: '철광석 가공기', icon: '♨', cost: { stone: 30, iron: 8 }, onBelt: true, conv: { from: 'ore', to: 'iron', per: 2 }, desc: '컨베이어 위에 설치 · 철광석 2 → 철 1 (석탄 필요 없음)' },
+    ironp:  { name: '철 가공기',     icon: '🔩', cost: { plank: 10, iron: 20 }, onBelt: true, conv: { from: 'iron', to: 'parts', per: 2 }, desc: '컨베이어 위에 설치 · 철 2 → 부품 1' },
+    split:  { name: '분배기',        icon: '🔀', cost: { plank: 4, iron: 4 }, onBelt: true, split: true, desc: '컨베이어 위에 설치 · 앞과 양옆의 이어진 곳으로 똑같이 나눠 보내요' },
     saw:    { name: '자동 제재기', icon: '🪵', cost: { stone: 20, plank: 10, iron: 10 }, recipe: { in: { wood: 2 }, out: { plank: 1 }, cycle: 3 }, desc: '나무 2 → 목재 1' },
     smelt:  { name: '자동 제련기', icon: '🔥', cost: { stone: 40, iron: 12 }, recipe: { in: { ore: 2, coal: 1 }, out: { iron: 1 }, cycle: 5 }, desc: '철광석 2 + 석탄 1 → 철 1' },
     asm:    { name: '자동 조립기', icon: '⚙', cost: { plank: 20, iron: 25 }, recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 8 }, desc: '철 2 + 목재 1 → 부품 1' },
     box:    { name: '상자',        icon: '📦', cost: { plank: 10 }, desc: '들어온 것을 모아요 (가져가기)' },
     sell:   { name: '자동 판매대', icon: '💰', cost: { plank: 15, iron: 5 }, desc: '들어온 것을 바로 골드로 팔아요' },
-    vault:  { name: '금고',        icon: '🏦', cost: { stone: 30, iron: 20, plank: 10 }, desc: '내 땅(나라 땅이면 나라 땅) 모든 자동 판매대와 저절로 이어져, 판 돈을 여기서 한 번에 가져가요' },
+    vault:  { name: '금고',        icon: '🏦', cost: { stone: 30, iron: 20, plank: 10 }, desc: '컨베이어로 오는 자원을 모두 담고, 모든 자동 판매대와도 저절로 이어져 판 돈까지 한 번에 가져가요' },
     rail:   { name: '선로',        icon: '🛤', cost: { plank: 1, iron: 2 }, rail: true, desc: '이어진 선로를 따라 기차가 달려요 (밟고 지나갈 수 있음)' },
     station:{ name: '역',          icon: '🚉', cost: { plank: 30, stone: 20, iron: 20 }, rail: true, desc: '선로 위 역. 같은 선로에 역이 둘 이상이면 증기기관차가 다녀요. 누르면 보내기/받기 바꾸기' },
     field:  { name: '밭',          icon: '🌾', cost: { wood: 2 }, field: true, desc: '씨를 뿌려 키워요. 앞에 컨베이어·상자가 있으면 저절로 거둬요 (손으로 거둘 때의 40%)' },
@@ -145,6 +151,7 @@ export const NODE_BLOCK = { tree: 0.3, rock: 0.42, coal: 0.42, ore: 0.42 };
 // 나라 시장: 나라에 다 지은 상점이 있으면 열린다. 상점 근처(또는 안)에서 이용.
 export const NATMARKET = {
   shopRange: 8,          // 상점에서 이 거리 안
+  autoRange: 30,         // 이 거리 안에 나라 상점이 있으면 나라 땅에 지을 때 모자란 재료를 자동 구매
   defaultRate: 0.85,     // 국고 판매가 기본값 = 중앙 시장 사는 값 × 이 비율 (황제가 바꿈)
   orderMax: 5,           // 한 사람이 올릴 수 있는 매물 수
   ordersMax: 60,         // 나라 전체 매물 수 (나라 행 크기 제한)

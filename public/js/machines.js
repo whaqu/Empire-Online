@@ -99,6 +99,66 @@ export function machineModels() {
     b.box(0, 0.95, 0, 0.3, 0.08, 0.2, GOLD);
     M.vault = b.done();
   }
+  // 컨베이어 위에 얹는 것들: 양옆 기둥(벨트 옆판 바깥) + 위의 덮개. 짐(높이 0.19)은 아래로 지나간다
+  const gantry = (b, col, top) => {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * 0.2, -0.04, sz * 0.47, 0.08, 0.6, 0.06, STEELD);
+    b.box(0, 0.42, 0, 0.52, 0.2, 1.02, col).box(0, 0.62, 0, 0.56, 0.04, 1.06, top);
+  };
+  // 🪓 나무 가공기: 나무 덮개 + 위에서 도는 톱
+  {
+    const b = new B();
+    gantry(b, WOOD, WOODD);
+    b.box(0, 0.66, -0.3, 0.3, 0.18, 0.24, TEAM).box(0.08, 0.66, 0.32, 0.26, 0.09, 0.14, WOODL);
+    b.P(11);
+    b.hcyl(0, 0.8, 0.02, 0.19, 0.025, STEELL, Math.PI / 2, 16).hcyl(0, 0.8, 0.02, 0.05, 0.06, STEELD, Math.PI / 2, 8);
+    for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5; b.box(Math.cos(a) * 0.2, 0.78 + Math.sin(a) * 0.2, 0.02, 0.045, 0.036, 0.032, STEEL); }
+    b.P(0);
+    M.woodp = b.done();
+  }
+  // ♨ 철광석 가공기: 벽돌 화덕 덮개 + 굴뚝 + 빛나는 입구
+  {
+    const b = new B();
+    gantry(b, [BRICK, BRICKD], STONE);
+    b.box(-0.08, 0.66, -0.28, 0.22, 0.5, 0.22, [BRICK, BRICKD]).box(-0.08, 1.16, -0.28, 0.28, 0.06, 0.28, STONE);
+    b.box(0.08, 0.66, 0.2, 0.26, 0.12, 0.3, STEELD).box(0.08, 0.78, 0.2, 0.18, 0.05, 0.22, TEAM);
+    b.P(8);
+    for (const sx of [-1, 1]) b.box(sx * 0.264, 0.45, 0, 0.012, 0.11, 0.5, EMBER);
+    b.P(0);
+    M.orep = b.done();
+  }
+  // 🔩 철 가공기: 강철 프레스 + 위에서 도는 톱니
+  {
+    const b = new B();
+    gantry(b, STEEL, STEELL);
+    for (const sz of [-1, 1]) b.cyl(0, 0.66, sz * 0.38, 0.06, 0.22, BRASS, 8);
+    b.box(0, 0.88, 0, 0.14, 0.06, 0.9, TEAM);
+    b.cyl(0, 0.28, 0, 0.07, 0.14, STEELL, 8).box(0, 0.25, 0, 0.2, 0.035, 0.24, STEELD);   // 누르는 머리
+    b.P(10);
+    b.cyl(0, 0.94, 0, 0.18, 0.07, BRASS, 16).cyl(0, 1.01, 0, 0.05, 0.05, STEELD, 8);
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; b.box(Math.cos(a) * 0.2, 0.946, Math.sin(a) * 0.2, 0.07, 0.056, 0.07, COPPER, -a); }
+    b.P(0);
+    M.ironp = b.done();
+  }
+  // 🔀 분배기: 벨트 위 낮은 원반 + 도는 날개 + 앞 화살표
+  {
+    const b = new B();
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * 0.4, -0.02, sz * 0.47, 0.08, 0.42, 0.07, STEELL);
+    for (const sx of [-1, 1]) b.box(sx * 0.4, 0.36, 0, 0.06, 0.06, 0.96, TEAM);
+    b.box(0, 0.37, 0, 0.76, 0.04, 0.08, STEEL);
+    b.P(10);
+    b.cyl(0, 0.41, 0, 0.14, 0.07, BRASS, 14);
+    for (let k = 0; k < 3; k++) { const a = k * Math.PI * 2 / 3; b.box(Math.cos(a) * 0.2, 0.425, Math.sin(a) * 0.2, 0.18, 0.04, 0.05, STEELL, -a); }
+    b.P(0);
+    arrow(b, 0.414, 0.4);
+    M.split = b.done();
+  }
+  // 분배기 옆 출구 (+x 로 뻗음)
+  {
+    const b = new B();
+    b.box(0.42, 0.285, 0, 0.26, 0.035, 0.3, STEEL);
+    arrow(b, 0.323, 0.4);
+    M.splitarm = b.done();
+  }
   // 🪵 자동 제재기: 나무 받침대 + 덮개 + 돌아가는 큰 톱(파트 11)
   {
     const b = new B();
@@ -284,6 +344,6 @@ export function machineModels() {
   { const b = new B(); b.P(8).box(0, 0, 0, 0.96, 0.03, 0.96, TEAM).P(0); M.fxcell = b.done(); }
   return M;
 }
-export const MACHINE_KEYS = ['drill', 'lumber', 'belt', 'saw', 'smelt', 'asm', 'box', 'sell', 'field', 'bake', 'beltp', 'beltm', 'vault'];
+export const MACHINE_KEYS = ['drill', 'lumber', 'belt', 'saw', 'smelt', 'asm', 'box', 'sell', 'field', 'bake', 'beltp', 'beltm', 'vault', 'woodp', 'orep', 'ironp', 'split'];
 export const RAIL_KEYS = ['railhalf', 'railhub', 'station', 'loco', 'wagon'];
 export const CROP_KEYS = ['cropwheat', 'croppotato', 'croppumpkin'];

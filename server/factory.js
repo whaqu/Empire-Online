@@ -51,8 +51,10 @@ export const factory = {
     const def = FACTORY.kinds[m.k];
     if (x === null || y === null || !def) return;
     const fx = pc.fx || { m: [], st: {}, t: now };
-    if (fx.m.some((mm) => mm[0] === x && mm[1] === y)) return '이미 기계가 있는 칸이에요.';
-    if (fx.m.length >= FACTORY.maxPerParcel) return `한 땅에 기계는 ${FACTORY.maxPerParcel}개까지예요.`;
+    const under = fx.m.find((mm) => mm[0] === x && mm[1] === y);
+    if (def.onBelt) { if (!under || under[2] !== 'belt') return `${def.name}은(는) 컨베이어 위에 설치해요.`; }
+    else if (under) return '이미 기계가 있는 칸이에요.';
+    else if (fx.m.length >= FACTORY.maxPerParcel) return `한 땅에 기계는 ${FACTORY.maxPerParcel}개까지예요.`;
     if (def.field && (pc.fx && pc.fx.m.filter((q) => q[2] === 'field').length >= 40)) return '밭은 한 땅에 40칸까지예요.';
     const o = parcelOrigin(i), wx = o.x + x + 0.5, wy = o.y + y + 0.5;
     if (tileAt(wx, wy) === T.WATER || tileAt(wx, wy) === T.MOUNT) return '물·산에는 놓을 수 없어요.';
@@ -66,7 +68,8 @@ export const factory = {
     this.settleFx(i, pc, now);
     if (bp) { p.bp[m.k] = bp - 1; if (!p.bp[m.k]) delete p.bp[m.k]; }
     else for (const [k, v] of Object.entries(def.cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
-    fx.m.push(def.field ? [x, y, m.k, d, null, 0] : m.k === 'station' ? [x, y, m.k, d, 'load', now] : [x, y, m.k, d]);
+    if (def.onBelt) under[2] = m.k;   // 방향은 깔린 컨베이어 그대로
+    else fx.m.push(def.field ? [x, y, m.k, d, null, 0] : m.k === 'station' ? [x, y, m.k, d, 'load', now] : [x, y, m.k, d]);
     pc.fx = fx;
     this.mark('pc:' + i); this.mark('p:' + p.id);
     this.sendTo(p.id, this.me(p));
@@ -95,7 +98,8 @@ export const factory = {
     const def = FACTORY.kinds[fx.m[k][2]];
     if (keep) { p.bp = p.bp || {}; p.bp[fx.m[k][2]] = (p.bp[fx.m[k][2]] || 0) + 1; }
     else for (const [rk, v] of Object.entries(def.cost)) { const back = Math.floor(v * FACTORY.refund); if (back) p.bag[rk] = (p.bag[rk] || 0) + back; }
-    fx.m.splice(k, 1);
+    if (def.onBelt) fx.m[k][2] = 'belt';   // 얹은 것만 떼고 컨베이어는 남긴다
+    else fx.m.splice(k, 1);
     // 상자가 줄면 넘치는 건 버린다
     const cap = storeCap(fx);
     let used = 0;

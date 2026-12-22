@@ -4,6 +4,7 @@
 // store: { put(key, obj), del(key) }   — 변경분만 쓴다
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
+import { autoPlan, shopNear } from '../public/shared/autobuy.js';
 import { palace } from './palace.js';
 import { gifts } from './gifts.js';
 import { checkLayout, furnitureOf, roomDims, isWalkin, walkinGeo, growOptions, starterFor } from '../public/shared/interior.js';
@@ -1582,26 +1583,41 @@ export class Game {
     const cost = Object.fromEntries(Object.entries(def.cost).map(([k, v]) => [k, v * mult]));
     const nb = { k: kind, lv: 1, done: now + def.time * 1000 * (1 + (mult - 1) * 0.5), by: p.id, bn: p.name };
     if (size) nb.x = { sz: size };
-    if ((def.personal && pc.o === 'p:' + p.id) || held) {
-      for (const [k, v] of Object.entries(cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
-      for (const [k, v] of Object.entries(cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
-      nb.own = p.id;
-      this.mark('p:' + p.id);
-      this.sendTo(p.id, this.me(p));
-    } else {
+    const useBag = (def.personal && pc.o === 'p:' + p.id) || held;
+    if (!useBag) {
       if (!n) return '나라 건물은 건국 후에 지을 수 있어요.';
       if (n.emperor !== p.id && rankOf(p.fame) < NATION.buildRankMin) return '나라 건물은 황제나 기사 이상만 지을 수 있어요.';
-      this.settleNation(n, now);
-      for (const [k, v] of Object.entries(cost)) if ((n.stock[k] || 0) < v) return `국고에 ${RES[k].name}이(가) 부족해요 (${v}개).`;
-      for (const [k, v] of Object.entries(cost)) n.stock[k] -= v;
-      this.mark('n:' + n.id);
-      this.sendNation(n, now);
     }
+    if (useBag) nb.own = p.id;
+    const err = this.payBuild(p, n, pc, cost, useBag ? 'bag' : 'nation', def.name, now);
+    if (err) return err;
     for (const q of slots) pc.b[q] = q === slot ? nb : { k: 'part', ref: slot, lv: 1, done: 0 };
     this.mark('pc:' + i);
     this.sendParcel(i);
     this.addXp(p, 20);
     this.quest(p, 'build', 1);
+  }
+
+  // 건설 재료 내기. 나라 땅이고 가까이에 나라 상점이 있으면 모자란 만큼 사서 낸다 (전부 살 수 있을 때만)
+  payBuild(p, n, pc, cost, src, what, now) {
+    if (n) this.settleNation(n, now);
+    const box = src === 'bag' ? p.bag : n.stock;
+    const plan = autoPlan(cost, src, { bag: p.bag, stock: n ? n.stock : {}, price: (r) => (n ? this.natPrice(n, r) : 0), gold: src === 'bag' ? p.gold : n.gold });
+    if (plan.short) {
+      const auto = n && pc.o === 'n:' + n.id && shopNear(this.parcels, n.id, this.posOf(p, null, now), now, PLAYER.rangeSlack);
+      if (!auto) for (const [k, v] of Object.entries(cost)) if ((box[k] || 0) < v) return `${src === 'bag' ? '' : '국고에 '}${RES[k].name}이(가) 부족해요 (${v}개).`;
+      if (!plan.ok) return `${src === 'bag' ? '' : '국고 '}골드가 부족해요 (모자란 재료 사는 데 ${plan.total}골드).`;
+    }
+    for (const [k, v] of Object.entries(plan.use)) { if (!v) continue; box[k] -= v; if (!box[k] && src === 'bag') delete box[k]; }
+    if (plan.short) {
+      for (const [k, v] of Object.entries(plan.nat)) n.stock[k] -= v;
+      if (src === 'bag') { p.gold -= plan.total; n.gold += plan.natPay; } else n.gold -= plan.total;
+      const list = Object.entries(cost).map(([k, v]) => [k, v - (plan.use[k] || 0)]).filter(([, v]) => v > 0).map(([k, v]) => `${RES[k].name} ${v}`).join(', ');
+      this.toast(p.id, `🛒 ${list} 자동 구매 (-${plan.total}골드${src === 'bag' ? '' : ', 국고에서'})`);
+      if (src !== 'bag' && n.emperor !== p.id) this.toast(n.emperor, `🛒 ${p.name}님이 ${what}을(를) 지으며 국고 ${plan.total}골드로 재료를 샀어요.`);
+    }
+    if (src === 'bag') { this.mark('p:' + p.id); this.sendTo(p.id, this.me(p)); }
+    if (src !== 'bag' || plan.natPay > 0) { this.mark('n:' + n.id); this.sendNation(n, now); }
   }
 
   c_upgrade(p, m, now) {
