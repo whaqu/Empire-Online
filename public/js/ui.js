@@ -8,7 +8,7 @@ import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } fr
 import {
   nodeById, islandAt, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs, chunk, CHUNKS_PER_ROW, PARCELS_PER_ROW,
 } from '../shared/world.js';
-import { portLandOf } from '../shared/travel.js';
+import { portLandOf, MERCHANT } from '../shared/travel.js';
 import { armySize } from '../shared/combat.js';
 import { Goal, goalBtn } from './goal.js';
 import { palaceBox, moveButton } from './palace-ui.js';
@@ -1397,6 +1397,7 @@ export class UI {
       put('f' + f.id, cc.x, groundH(cc.x, cc.y) + 3.4, cc.y, `도적 요새 Lv${f.level}`, 'blbl');
     }
     put('town', CENTER.x, 5.5, CENTER.y - 9, '중앙 마을 · 시장', 'blbl');
+    put('merchant', MERCHANT.x, groundH(MERCHANT.x, MERCHANT.y) + 2.3, MERCHANT.y, '🐎 마차 상인 · 말', 'blbl');
     // 내가 가까이 서 있는 건물: 이름·지은 사람·가게
     // 필드 군대 이름표: 나라·병사 수·점령 진행
     for (const a of S.armies.values()) {
@@ -1578,6 +1579,7 @@ export class UI {
     ctx.beginPath(); ctx.arc(q.x, q.y, 6, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 3; ctx.font = 'bold 15px sans-serif';
     { const t = this.bigToCanvas(CENTER.x, CENTER.y, M); ctx.strokeText('중앙 마을', t.x + 7, t.y - 7); ctx.fillText('중앙 마을', t.x + 7, t.y - 7); }
+    { const t = this.bigToCanvas(MERCHANT.x, MERCHANT.y, M); ctx.strokeText('🐎 마차 상인', t.x + 7, t.y + 18); ctx.fillText('🐎 마차 상인', t.x + 7, t.y + 18); }
     for (const n of S.nations.values()) { const c = parcelCenter(n.cap), t = this.bigToCanvas(c.x, c.y, M); ctx.strokeText(n.name, t.x + 7, t.y - 7); ctx.fillText(n.name, t.x + 7, t.y - 7); }
   }
 }
