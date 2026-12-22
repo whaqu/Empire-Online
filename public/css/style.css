@@ -104,6 +104,7 @@ small { color: var(--muted); font-size: 12px; }
 .ri-iron { background: #6f7680; } .ri-parts { background: #c9b04a; } .ri-gold { background: #e3b341; border-radius: 50%; }
 .ri-wheat { background: #e2c25a; border-radius: 2px 8px; } .ri-potato { background: #b58a52; border-radius: 45%; } .ri-pumpkin { background: #e07a24; border-radius: 50%; } .ri-bread { background: #c9862e; border-radius: 6px 6px 3px 3px; }
 .ri-sapling { background: #6aa84f; border-radius: 50% 50% 4px 4px; }
+.ri-prospector { background: linear-gradient(135deg, #7fd0e0 50%, #8a6a3f 50%); border-radius: 50%; }
 .cost { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .cost .lack { color: var(--bad); }
 .tag { font-size: 11px; padding: 1px 7px; border-radius: 8px; background: rgba(255,255,255,.12); color: var(--muted); }
@@ -367,6 +368,13 @@ body.fbedit #eyebtn, body.inside #eyebtn, body.sheet-open #eyebtn, body.sheet-op
 /* 건물 이름표 (가까이 선 건물) */
 .blbl.bown { padding: 4px 9px; border-radius: 10px; font-size: 12px; line-height: 1.35; text-align: center; background: rgba(20, 17, 14, 0.78); border: 1px solid rgba(255,255,255,.14); }
 .blbl.bown small { color: #e8dcc4; font-size: 11px; }
+
+/* 묘목·광맥 놓기 바 */
+#plantbar { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(10px + var(--safe-b)); width: max-content; max-width: calc(100vw - 16px);
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+  background: rgba(22, 19, 16, 0.92); border: 1px solid rgba(255,255,255,.12); border-radius: 16px; padding: 10px 14px; color: #f3e9d6; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+#plantbar.hidden { display: none; }
+#plantbar small { color: #b9ad97; font-size: 12px; }
 
 /* 공장 만들기 바 */
 #fxbar { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(10px + var(--safe-b)); width: min(880px, calc(100vw - 16px));

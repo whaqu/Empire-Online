@@ -83,25 +83,40 @@ const chunkCache = new Map();
 const plantedByChunk = new Map();
 export function resetPlanted() { plantedByChunk.clear(); chunkCache.clear(); chunkJobs.clear(); }
 // id 칸에 나무를 심는다. 이미 노드가 있으면 그대로 두고 false, 새로 붙였으면 true
-export function addPlanted(id) {
+export function addPlanted(id, pl = 1) {
   if (!Number.isInteger(id) || id < 0) return false;
   const key = Math.floor(id / (C * C)), lt = id % (C * C);
   if (key >= CHUNKS_PER_ROW * CHUNKS_PER_ROW) return false;
   const cx = key % CHUNKS_PER_ROW, cy = Math.floor(key / CHUNKS_PER_ROW);
   const x = cx * C + (lt % C), y = cy * C + Math.floor(lt / C);
+  if ((plantedByChunk.get(key) || []).some((n) => n.id === id)) return false;
   const ch = chunk(cx, cy);
-  if (ch.byTile.has(lt)) return false;
   const nd = {
-    id, kind: 'tree',
+    id, kind: NODE_KINDS[pl - 1] || 'tree', placed: true,   // pl: 1 나무, 2 바위, 3 석탄, 4 철광
     x: x + 0.5 + (hash(x, y, seed + 3) - 0.5) * 0.5,
     y: y + 0.5 + (hash(x, y, seed + 4) - 0.5) * 0.5,
     s: 0.8 + hash(x, y, seed + 5) * 0.5,
   };
   if (!plantedByChunk.has(key)) plantedByChunk.set(key, []);
   plantedByChunk.get(key).push(nd);
-  ch.byTile.set(lt, ch.nodes.length); ch.nodes.push(nd);
+  putNode(ch, lt, nd);
   return true;
 }
+// 심은 것은 같은 칸의 (베어 낸) 자연 노드를 대신한다
+function putNode(ch, lt, nd) {
+  const k = ch.byTile.get(lt);
+  if (k === undefined) { ch.byTile.set(lt, ch.nodes.length); ch.nodes.push(nd); } else ch.nodes[k] = nd;
+}
+// 심은 것 치우기: 청크를 버리고 다시 만들면 원래 자연 상태가 돌아온다
+export function removePlanted(id) {
+  const key = Math.floor(id / (C * C)), list = plantedByChunk.get(key);
+  if (!list) return false;
+  const k = list.findIndex((n) => n.id === id);
+  if (k < 0) return false;
+  list.splice(k, 1); chunkCache.delete(key);
+  return true;
+}
+export function plantedIds() { const out = []; for (const l of plantedByChunk.values()) for (const n of l) out.push(n.id); return out; }
 export function nodeIdAt(tx, ty) { return Math.floor(ty / C) * CHUNKS_PER_ROW * C * C + Math.floor(tx / C) * C * C + (ty % C) * C + (tx % C); }
 // 타일은 한 줄(ly)씩 만든다. chunkStep 은 시간이 되면 멈췄다가 다음에 이어서, chunk 는 남은 것을 바로 끝낸다
 const chunkJobs = new Map();
@@ -149,8 +164,7 @@ export function chunk(cx, cy) {
   while (job.ly < C) chunkRow(job);
   const { tiles, nodes, byTile } = job;
   for (const nd of plantedByChunk.get(key) || []) {   // 심은 나무 (캐시에서 밀려나도 다시 붙는다)
-    const lt = (Math.floor(nd.y) % C) * C + (Math.floor(nd.x) % C);
-    if (!byTile.has(lt)) { byTile.set(lt, nodes.length); nodes.push(nd); }
+    putNode(job, (Math.floor(nd.y) % C) * C + (Math.floor(nd.x) % C), nd);
   }
   ch = { cx, cy, tiles, nodes, byTile };
   if (chunkCache.size > 96) chunkCache.delete(chunkCache.keys().next().value);

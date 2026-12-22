@@ -1,6 +1,7 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
+import { PlantMode } from './plantmode.js';
 import { powerReason, CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT,
-  WAR, levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
+  WAR, levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, PLANT, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
 import {
@@ -43,6 +44,7 @@ export class UI {
     this.net = net; this.scene = scene; this.cam = cam;
     this.fxe = new FxEdit(this, scene);   // 공장 만들기
     this.bm = new BuildMode(this, scene);   // 건설 모드
+    this.pm = new PlantMode(this, scene);   // 묘목·광맥 격자
     // UI 시스템 v2: 행동 바·지휘 모드·모드 바·메뉴 허브 탭
     setupModeBar(this);
     this.hud = new Hud(this);
@@ -278,6 +280,7 @@ export class UI {
 
   // ---------- 탭 선택 ----------
   tap(wx, wy) {
+    if (this.pm.active) { this.pm.tap(wx, wy); return; }
     if (this.fxe.active) { this.fxe.tap(wx, wy); return; }
     if (this.bm.active) { this.bm.tap(wx, wy); return; }
     if (this.cmd.active) { this.cmd.tap(wx, wy); return; }
@@ -468,7 +471,7 @@ export class UI {
       const owner = !pv ? '주인 없는 땅 · 누구나 캘 수 있어요' : mineLand ? '내(나라) 땅' : '남의 땅 · 주인만 캘 수 있어요';
       return `<h3>${def.name}</h3><div class="desc">${RES[def.res].name} ${a}/${def.max} 남음 · ${owner}</div>
         <div class="row">${!pv || mineLand ? `<button class="btn primary" data-a="gather" data-id="${sel.id}" ${a < 1 ? 'disabled' : ''}>캐기</button>` : ''}
-        ${mineLand ? `<button class="btn" data-a="clearnode" data-id="${sel.id}">🪓 철거 (남은 것 가져가기)</button>` : ''}</div>`;
+        ${mineLand || (S.placed.get(sel.id) || {}).by === S.you ? `<button class="btn" data-a="clearnode" data-id="${sel.id}">🪓 철거 (${(S.placed.get(sel.id) || {}).k === 1 ? '묘목 회수' : '남은 것 가져가기'})</button>` : ''}</div>`;
     }
     if (sel.type === 'town') {
       return `<h3>중앙 마을</h3><div class="desc">시장에서 자원을 사고팔 수 있어요.</div>
@@ -682,10 +685,14 @@ export class UI {
     if (a === 'join') { this.send({ t: 'join', n: b.dataset.n }); return; }
     if (a === 'cmdopen') { this.select(null); this.cmd.open(); return; }
     if (a === 'armyback') { this.send({ t: 'army', id: b.dataset.id, cmd: 'back' }); return; }
+    if (a === 'clearnode') {
+      const tree = (S.placed.get(+b.dataset.id) || {}).k === 1;
+      if (confirm(tree ? `심은 나무를 철거할까요? 나무는 안 나오고, ${Math.round(PLANT.refund * 100)}% 확률로 묘목만 돌려받아요.` : '이 나무·바위를 영영 없앨까요? 남은 자원은 가방에 들어와요.')) this.send({ t: 'clearnode', node: +b.dataset.id });
+      return;
+    }
     if (!sel || sel.type !== 'parcel') return;
     if (a.startsWith('nat') && natAction(this, a, b.dataset, sel)) return;
     if (a === 'enter') { this.send({ t: 'enter', i: sel.i, s: sel.slot }); return; }
-    if (a === 'clearnode') { if (confirm('이 나무·바위를 영영 없앨까요? 남은 자원은 가방에 들어와요.')) this.send({ t: 'clearnode', node: +b.dataset.id }); return; }
     if (a === 'stall') { this.open('stall', `${sel.i}:${sel.slot}`); return; }
     if (a === 'fxedit') { this.fxe.open(sel.i); this.closeCtx && this.closeCtx(); return; }
     if (a === 'fxtake') { this.send({ t: 'fxtake', i: sel.i }); return; }

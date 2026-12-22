@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-22e';
+export const VERSION = '2026-12-22f';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -44,7 +44,8 @@ export const RES = {
   potato:{ name: '감자',   sell: 3,  buy: 7 },
   pumpkin:{ name: '호박',  sell: 10, buy: 22 },
   bread: { name: '빵',     sell: 16, buy: 34 },
-  sapling:{ name: '나무 묘목', sell: 6, buy: 20 },   // 심으면 PLANT.chance 확률로 나무가 자란다
+  sapling:{ name: '나무 묘목', sell: 6, buy: 20, tool: true },   // 심으면 PLANT.chance 확률로 나무가 자란다
+  prospector: { name: '광맥 탐사기', sell: 40, buy: 120, tool: true },   // 1회용: 내 땅 칸에 랜덤 광맥을 만든다 (PROSPECT)
 };
 // 농사: 밭(공장 칸 'field')에 씨를 뿌리면 자란다. 다 자라면 손으로 거두거나,
 // 밭이 바라보는 쪽에 컨베이어·상자·가공기가 있으면 저절로 거두고 다시 심는다(자동 농장).
@@ -57,8 +58,16 @@ export const CROPS = {
 export const PLANT = {
   chance: 0.5,
   startAmt: 2,
-  reachMin: 1.0, reachMax: 3.2,   // 내 위치에서 이만큼 떨어진 칸에 심는다 (바로 앞 칸 우선)
-  maxPerPlayer: 60,                // 한 사람이 심어 둔 나무 수 한도 (저장 행·전송량 보호)
+  reach: 12,          // 내 위치에서 이 거리 안의 칸(지금 땅 8x8 격자)에 심는다
+  tooClose: 0.75,     // 내가 서 있는 칸에는 못 심는다
+  maxPerPlayer: 60,   // 한 사람이 심어 둔 나무 수 한도 (저장 행·전송량 보호)
+  refund: 0.8,        // 심은 나무를 철거하면 이 확률로 묘목 1개만 돌려받는다
+};
+// ⛏ 광맥 탐사기: 1회용. 랜덤 광맥(가중치 kinds)이 생긴다. 철거하면 남은 자원만 가방에.
+export const PROSPECT = {
+  startAmt: 12,
+  maxPerPlayer: 12,
+  kinds: { rock: 0.45, coal: 0.35, ore: 0.2 },
 };
 export const FARM = {
   farmBoost: 0.35,   // 같은 땅에 농가가 있으면 자라는 속도 +35%
@@ -528,5 +537,6 @@ export const BOAT = {
 // 🎁 운영자 선물: 이름이 같은 사람에게 한 번만 준다 (id로 중복 방지). found: true = 건국 비용(NATION.foundCost)만큼.
 export const GIFTS = [
   { id: 'g20261218-cheetos-found', name: '치토스', found: true },
+  { id: 'g20261222-cheetos-res50', name: '치토스', bagMax: true, give: Object.fromEntries(Object.keys(RES).filter((k) => !RES[k].tool).map((k) => [k, 50])), msg: '가방 최대 확장 + 자원 50개씩' },
   { id: 'g20261218-cheetos-res50', name: '치토스', give: { gold: 1000, ...Object.fromEntries(Object.keys(RES).map((k) => [k, 50])) }, msg: '모든 자원 50개씩 + 1000골드' },
 ];

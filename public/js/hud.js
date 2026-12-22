@@ -53,14 +53,13 @@ export function computeActions(ui) {
       if (ok) add('gather', nd.kind === 'tree' ? '🪓' : '⛏', `${NODES[nd.kind].name} 캐기`, () => ui.doGather(nd.id), `${Math.floor(nodeAmount(nd.id))}개 남음`);
     }
   }
-  // 묘목 심기: 묘목이 있고 마을 밖일 때 (서버가 앞 빈 칸을 골라 50% 확률로 심는다)
-  if ((me.bag.sapling || 0) > 0 && Math.hypot(p.x - CENTER.x, p.y - CENTER.y) >= TOWN_R) {
-    add('plant', '🌱', '묘목 심기', () => ui.send({ t: 'planttree', ...(ui.facing ? ui.facing() : {}) }), `묘목 ${me.bag.sapling}개 · ${Math.round(PLANT.chance * 100)}% 확률`);
-  }
+  // 묘목 심기·광맥 탐사: 누르면 내 땅에 8x8 격자 (plantmode.js)
+  if ((me.bag.sapling || 0) > 0 && Math.hypot(p.x - CENTER.x, p.y - CENTER.y) >= TOWN_R) add('plant', '🌱', '묘목 심기', () => ui.pm.open('tree'), `묘목 ${me.bag.sapling}개 · ${Math.round(PLANT.chance * 100)}% 확률`);
+  if ((me.bag.prospector || 0) > 0 && Math.hypot(p.x - CENTER.x, p.y - CENTER.y) >= TOWN_R) add('prospect', '⛏', '광맥 탐사', () => ui.pm.open('vein'), `탐사기 ${me.bag.prospector}개`);
   // 시장: E = 시장 열기
   if (Math.hypot(p.x - CENTER.x, p.y - CENTER.y) < TOWN_R) {
     add('market', '🪙', '시장 열기', () => ui.open('market'), '사고팔기·경매·거래');
-    const sell = RES_KEYS.filter((k) => me.bag[k]);
+    const sell = RES_KEYS.filter((k) => me.bag[k] && !RES[k].tool);   // 묘목·탐사기는 전부 팔기에서 제외
     if (sell.length) add('sellall', '💰', '전부 팔기', () => { for (const k of sell) ui.send({ t: 'sell', res: k, n: me.bag[k] }); }, `+${sell.reduce((s, k) => s + me.bag[k] * RES[k].sell, 0)}골드`);
   }
   // 내가 서 있는 땅

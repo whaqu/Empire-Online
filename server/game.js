@@ -96,7 +96,7 @@ export class Game {
     }
     else if (kind === 'n') { v.garrison = v.garrison || {}; for (const k of UNIT_KEYS) v.garrison[k] = v.garrison[k] || 0; this.nations.set(id, v); }   // 새 병종(해군)이 생겨도 0부터
     else if (kind === 'pc') { this.parcels.set(Number(id), v); if (v.au) this.auctions.add(Number(id)); v.b.forEach((b, sl) => { if (b && b.rs) for (const r of b.rs) this.leases.set(r.p, { i: Number(id), s: sl }); }); }
-    else if (kind === 'nd') { this.nodes.set(Number(id), v); if (v.pl) addPlanted(Number(id)); }
+    else if (kind === 'nd') { this.nodes.set(Number(id), v); if (v.pl && !v.g) addPlanted(Number(id), v.pl); }
     else if (kind === 'm') this.marches.set(id, v);
     else if (kind === 'a') { v.hp = v.hp || {}; for (const k of UNIT_KEYS) v.hp[k] = v.hp[k] || 0; this.armies.set(id, v); }
     else if (kind === 'f') this.forts.set(id, v);
@@ -486,7 +486,7 @@ export class Game {
     const parcels = [];
     for (const [i, v] of this.parcels) parcels.push([i, pubParcel(v)]);
     const nodes = [];
-    for (const [id, v] of this.nodes) nodes.push(v.g ? [id, 0, v.t, 1] : v.pl ? [id, v.a, v.t, 0, 1] : [id, v.a, v.t]);
+    for (const [id, v] of this.nodes) nodes.push(v.g ? [id, 0, v.t, 1] : v.pl ? [id, v.a, v.t, 0, v.pl, v.by] : [id, v.a, v.t]);
     const players = [];
     for (const pid of this.online.keys()) players.push(this.pubPlayer(pid));
     const nations = [...this.nations.values()].map((n) => this.pubNation(n));

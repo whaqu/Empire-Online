@@ -1,67 +1,72 @@
-// 🌱 나무 묘목 심기: 가방의 묘목 1개를 써서 내 앞 빈 칸에 PLANT.chance 확률로 나무를 자라게 한다. Game 에 붙는다.
-// 심은 나무 = 노드 상태 { a, t, pl: 1, by: 심은 사람 } (id가 타일이라 위치·크기는 world.js가 같은 해시로 만든다).
-import { PLANT, NODES, PLAYER } from '../public/shared/data.js';
-import {
-  posAt, tileAt, T, nodeAtTile, nodeIdAt, addPlanted, buildingAt, builtAt, nodeBlockAt, parcelIndex, parcelInfo, walkable,
-} from '../public/shared/world.js';
+// 🌱 묘목 심기 · ⛏ 광맥 탐사기 · 심은 것 철거. Game 에 붙는다.
+// 놓은 것 = 노드 상태 { a, t, pl: 종류(1 나무 2 바위 3 석탄 4 철광), by: 놓은 사람 } (id가 타일이라 위치·크기는 world.js가 같은 해시로 만든다).
+import { PLANT, PROSPECT, NODES } from '../public/shared/data.js';
+import { posAt, nodeIdAt, addPlanted, removePlanted, nodeAtTile, parcelIndex, NODE_KINDS } from '../public/shared/world.js';
+import { placeBlock, PLACE_WHY } from '../public/shared/plant.js';
 
 export const plant = {
-  // 칸(tx,ty)에 나무를 심을 수 있나: 마른 땅, 건물·기계·살아 있는 노드 없음, 내가 캘 수 있는 땅(주인 없음·내 땅·우리 나라 땅)
-  plantable(p, tx, ty) {
-    const t = tileAt(tx + 0.5, ty + 0.5);
-    if (t !== T.GRASS && t !== T.FOREST && t !== T.SAND) return false;
-    const cx = tx + 0.5, cy = ty + 0.5;
-    if (!walkable(cx, cy) || builtAt(cx, cy)) return false;
-    for (const [ax, ay] of [[0, 0], [-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]]) if (buildingAt(cx + ax, cy + ay)) return false;
-    const nd = nodeAtTile(tx, ty);
-    if (nd && !(nd.kind === 'tree' && this.nodeGone(nd.id))) return false;   // 베어 낸 나무 자리는 다시 심을 수 있다
-    const i = parcelIndex(cx, cy), pc = this.parcels.get(i);
-    if (pc) {
-      if (pc.au) return false;
-      if (!this.canGatherNode(p, { x: cx, y: cy })) return false;
-    } else if (parcelInfo(i).kind === 'town') return false;
-    return true;
+  // 칸을 골라 놓기 전 공통 검사. 문제가 있으면 안내 문장
+  placeCheck(p, m, now, conn, item, vein) {
+    if (conn.att.in) return '건물 안에서는 할 수 없어요.';
+    if ((p.bag[item] || 0) < 1) return vein ? '광맥 탐사기가 없어요. 중앙 시장에서 살 수 있어요.' : '나무 묘목이 없어요. 중앙 시장에서 살 수 있어요.';
+    const tx = m.x, ty = m.y;
+    if (!Number.isInteger(tx) || !Number.isInteger(ty)) return '격자에서 칸을 골라 주세요.';
+    const pos = posAt(conn.att.mv, now), d = Math.hypot(tx + 0.5 - pos.x, ty + 0.5 - pos.y);
+    if (d > PLANT.reach) return '더 가까이 가야 해요.';
+    if (d < PLANT.tooClose) return '내가 서 있는 칸에는 놓을 수 없어요.';
+    const why = placeBlock(tx, ty, this.parcels.get(parcelIndex(tx + 0.5, ty + 0.5)), p.id, p.nation, (id) => this.nodeGone(id), vein);
+    if (why) return PLACE_WHY[why];
+    let mine = 0;
+    for (const v of this.nodes.values()) if (v.pl && !v.g && v.by === p.id && (v.pl > 1) === vein) mine++;
+    const max = (vein ? PROSPECT : PLANT).maxPerPlayer;
+    if (mine >= max) return `${vein ? '만들어 둔 광맥' : '심어 둔 나무'}이 너무 많아요 (최대 ${max}개).`;
+    return null;
+  },
+  useItem(p, item) { p.bag[item] -= 1; if (!p.bag[item]) delete p.bag[item]; this.mark('p:' + p.id); },
+  putPlaced(p, tx, ty, pl, amount, now) {
+    const id = nodeIdAt(tx, ty);
+    removePlanted(id);
+    addPlanted(id, pl);
+    this.nodes.set(id, { a: amount, t: now, pl, by: p.id });
+    this.mark('nd:' + id);
+    this.broadcast({ t: 'nd', id, a: amount, at: now, pl, by: p.id });
   },
 
   c_planttree(p, m, now, conn) {
-    if (conn.att.in) return '건물 안에서는 심을 수 없어요.';
-    if ((p.bag.sapling || 0) < 1) return '나무 묘목이 없어요. 중앙 시장에서 살 수 있어요.';
-    let mine = 0;
-    for (const v of this.nodes.values()) if (v.pl && v.by === p.id && !v.g) mine++;
-    if (mine >= PLANT.maxPerPlayer) return `심어 둔 나무가 너무 많아요 (최대 ${PLANT.maxPerPlayer}그루).`;
-    this.settleGather(p, conn, now);
-    const pos = posAt(conn.att.mv, now);
-    // 바라보는 쪽(m.dx,m.dy)의 한 칸 앞을 우선, 없으면 가까운 칸
-    let fx = Number(m.dx), fy = Number(m.dy);
-    const fl = Math.hypot(fx, fy);
-    if (Number.isFinite(fl) && fl > 0.01) { fx /= fl; fy /= fl; } else { fx = 0; fy = 0; }
-    const want = { x: pos.x + fx * 1.8, y: pos.y + fy * 1.8 };
-    let best = null, bd = Infinity;
-    const R = Math.ceil(PLANT.reachMax);
-    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-      const tx = Math.floor(pos.x) + dx, ty = Math.floor(pos.y) + dy;
-      const d = Math.hypot(tx + 0.5 - pos.x, ty + 0.5 - pos.y);
-      if (d < PLANT.reachMin || d > PLANT.reachMax) continue;
-      const sc = Math.hypot(tx + 0.5 - want.x, ty + 0.5 - want.y);
-      if (sc >= bd || !this.plantable(p, tx, ty)) continue;
-      best = [tx, ty]; bd = sc;
+    const err = this.placeCheck(p, m, now, conn, 'sapling', false);
+    if (err) return err;
+    this.useItem(p, 'sapling');
+    if ((this.rand || Math.random)() >= PLANT.chance) this.toast(p.id, '🥀 묘목이 뿌리를 못 내리고 말라 버렸어요...');
+    else {
+      this.putPlaced(p, m.x, m.y, 1, PLANT.startAmt, now);
+      this.addXp(p, 3);
+      this.toast(p.id, '🌳 나무가 자라기 시작했어요! (다 자라면 캘 수 있어요)');
     }
-    if (!best) return '여기엔 심을 빈 땅이 없어요. 풀밭의 빈 곳으로 가 보세요.';
-    p.bag.sapling -= 1; if (!p.bag.sapling) delete p.bag.sapling;
-    this.mark('p:' + p.id);
-    const rnd = (this.rand || Math.random)();
-    if (rnd >= PLANT.chance) {
-      this.toast(p.id, '🥀 묘목이 뿌리를 못 내리고 말라 버렸어요...');
-      this.sendTo(p.id, this.me(p));
-      return;
-    }
-    const id = nodeIdAt(best[0], best[1]);
-    const fresh = addPlanted(id);
-    this.nodes.set(id, { a: PLANT.startAmt, t: now, pl: 1, by: p.id });
-    this.mark('nd:' + id);
-    this.broadcast({ t: 'nd', id, a: PLANT.startAmt, at: now, ...(fresh ? { pl: 1 } : {}) });
-    this.addXp(p, 3);
-    this.toast(p.id, '🌳 나무가 자라기 시작했어요! (다 자라면 캘 수 있어요)');
     this.sendTo(p.id, this.me(p));
+  },
+
+  c_prospect(p, m, now, conn) {
+    const err = this.placeCheck(p, m, now, conn, 'prospector', true);
+    if (err) return err;
+    this.useItem(p, 'prospector');
+    let r = (this.rand || Math.random)(), kind = 'ore';
+    for (const [k, w] of Object.entries(PROSPECT.kinds)) { if (r < w) { kind = k; break; } r -= w; }
+    this.putPlaced(p, m.x, m.y, NODE_KINDS.indexOf(kind) + 1, PROSPECT.startAmt, now);
+    this.addXp(p, 3);
+    this.toast(p.id, `⛏ ${NODES[kind].name}을(를) 찾았어요!`);
+    this.sendTo(p.id, this.me(p));
+  },
+
+  // 놓은 것을 월드에서 없앤다: 캐던 사람은 먼저 정산, 밑에 자연 노드가 있던 칸이면 '베어 냄'으로 남긴다
+  dropPlaced(id, tx, ty, now) {
+    for (const [pid, c] of this.online) {
+      const q = this.players.get(pid);
+      if (q && c.att.g && c.att.g.node === id && this.settleGather(q, c, now)) this.broadcast({ t: 'g', id: pid, node: null });
+    }
+    removePlanted(id);
+    const under = !!nodeAtTile(tx, ty);
+    if (under) this.nodes.set(id, { a: 0, t: now, g: 1 }); else this.nodes.delete(id);
+    this.mark('nd:' + id);
+    this.broadcast({ t: 'nd', id, rm: 1, at: now, ...(under ? { g: 1 } : {}) });
   },
 };

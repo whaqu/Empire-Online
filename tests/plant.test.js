@@ -1,87 +1,113 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RES, PLANT } from '../public/shared/data.js';
-import { CENTER, nodeAtTile, nodeById, tileAt, T, resetPlanted, walkable } from '../public/shared/world.js';
+import { RES, PLANT, PROSPECT, GIFTS, BAG_TIERS, bagCapFor } from '../public/shared/data.js';
+import { CENTER, nodeAtTile, nodeById, tileAt, T, resetPlanted, walkable, parcelIndex, parcelOrigin, parcelInfo } from '../public/shared/world.js';
+import { wetTile } from '../public/shared/plant.js';
 import { setup } from './helpers.js';
 
-// 마을 밖, 주변이 모두 빈 풀밭인 곳 하나
-function grassSpot() {
-  for (let r = 60; r < 200; r += 3) for (let a = 0; a < 6.28; a += 0.2) {
-    const x = Math.floor(CENTER.x + Math.cos(a) * r), y = Math.floor(CENTER.y + Math.sin(a) * r);
+// 마을 밖, 8x8 전체가 빈 풀밭인 땅 하나
+function grassLand() {
+  for (let r = 60; r < 260; r += 5) for (let a = 0; a < 6.28; a += 0.15) {
+    const i = parcelIndex(CENTER.x + Math.cos(a) * r, CENTER.y + Math.sin(a) * r), o = parcelOrigin(i);
+    if (parcelInfo(i).kind === 'town') continue;
     let ok = true;
-    for (let dy = -4; dy <= 4 && ok; dy++) for (let dx = -4; dx <= 4; dx++) if (tileAt(x + dx, y + dy) !== T.GRASS || nodeAtTile(x + dx, y + dy)) { ok = false; break; }
-    if (ok) return { x: x + 0.5, y: y + 0.5 };
+    for (let y = 0; y < 8 && ok; y++) for (let x = 0; x < 8; x++) if (tileAt(o.x + x, o.y + y) !== T.GRASS || nodeAtTile(o.x + x, o.y + y)) { ok = false; break; }
+    if (ok) return { i, o };
   }
   throw new Error('no grass');
 }
-const planted = (game) => [...game.nodes.entries()].filter(([, v]) => v.pl);
-
-test('묘목은 시장에서 사고, 심으면 50%: 실패는 묘목만 사라지고 성공은 나무가 생긴다', () => {
+const placed = (game) => [...game.nodes.entries()].filter(([, v]) => v.pl && !v.g);
+function world(name) {
   resetPlanted();
-  const { game, join, teleport, clock } = setup();
-  const a = join('심는이');
-  assert.equal(PLANT.chance, 0.5);
+  const env = setup(), a = env.join(name), land = grassLand();
+  env.game.parcels.set(land.i, { o: 'p:' + a.p.id, b: [null, null, null, null] });
+  const { o } = land;
+  env.teleport(a, o.x + 2.5, o.y + 2.5); env.clock.advance(1100);
+  return { ...env, a, o, i: land.i };
+}
+
+test('묘목: 내 땅의 고른 칸에 딱 심고, 실패하면 묘목만 사라진다', () => {
+  const { game, a, o, clock } = world('심는이');
   assert.ok(RES.sapling && RES.sapling.buy > RES.sapling.sell);
-  a.p.gold = 1000;
-  teleport(a, CENTER.x + 2, CENTER.y + 2); clock.advance(1100);
-  a.send({ t: 'buy', res: 'sapling', n: 4 });
-  assert.equal(a.p.bag.sapling, 4);
-  const sp = grassSpot();
-  teleport(a, sp.x, sp.y); clock.advance(1100);
-  game.rand = () => 0.9;   // 실패
-  a.send({ t: 'planttree', dx: 1, dy: 0 });
-  assert.equal(a.p.bag.sapling, 3);
-  assert.equal(planted(game).length, 0);
-  game.rand = () => 0.1;   // 성공
-  a.send({ t: 'planttree', dx: 1, dy: 0 });
-  assert.equal(a.p.bag.sapling, 2);
-  const [[id, st]] = planted(game);
+  a.p.bag.sapling = 4;
+  game.rand = () => 0.9;
+  a.send({ t: 'planttree', x: o.x + 4, y: o.y + 2 });
+  assert.equal(a.p.bag.sapling, 3); assert.equal(placed(game).length, 0);
+  game.rand = () => 0.1; clock.advance(1100);
+  a.send({ t: 'planttree', x: o.x + 4, y: o.y + 2 });
+  const [[id, st]] = placed(game);
   assert.equal(st.by, a.p.id); assert.equal(st.a, PLANT.startAmt);
   const nd = nodeById(id);
-  assert.ok(nd && nd.kind === 'tree');
-  assert.ok(nd.x > sp.x, '바라본 쪽(+x)에 심김');
-  assert.ok(!walkable(nd.x, nd.y), '자란 나무는 길을 막는다');
-  // 또 심으면 다른 칸
-  a.send({ t: 'planttree', dx: 1, dy: 0 });
-  assert.equal(planted(game).length, 2);
-  assert.notEqual(planted(game)[0][0], planted(game)[1][0]);
+  assert.equal(nd.kind, 'tree');
+  assert.equal(Math.floor(nd.x), o.x + 4); assert.equal(Math.floor(nd.y), o.y + 2);
+  assert.ok(!walkable(nd.x, nd.y));
+  clock.advance(1100);
+  a.send({ t: 'planttree', x: o.x + 4, y: o.y + 2 });
+  assert.equal(a.p.bag.sapling, 2, '이미 심은 칸은 묘목을 안 씀');
+  assert.ok(a.conn.errs().some((x) => x.includes('이미')));
 });
 
-test('묘목이 없거나 마을 안이면 못 심는다', () => {
-  resetPlanted();
-  const { game, join, teleport, clock } = setup();
-  const a = join('빈손');
-  const sp = grassSpot();
-  teleport(a, sp.x, sp.y); clock.advance(1100);
-  a.send({ t: 'planttree' });
-  assert.ok(a.conn.errs().some((x) => x.includes('묘목이 없어요')));
-  a.p.bag.sapling = 1; game.rand = () => 0;
-  teleport(a, CENTER.x, CENTER.y); clock.advance(1100);
-  a.send({ t: 'planttree' });
-  assert.equal(a.p.bag.sapling, 1, '마을에는 심을 칸이 없어 묘목을 안 씀');
-  assert.equal(planted(game).length, 0);
+test('남의 땅·주인 없는 땅·바다·내 칸에는 못 심는다', () => {
+  const { game, a, o, i, teleport, clock } = world('막힘');
+  a.p.bag.sapling = 3; game.rand = () => 0;
+  const no = (x, y) => { clock.advance(1100); a.send({ t: 'planttree', x, y }); };
+  no(o.x + 2, o.y + 2);
+  game.parcels.set(i, { o: 'p:other', b: [null, null, null, null] }); no(o.x + 4, o.y + 2);
+  game.parcels.delete(i); no(o.x + 4, o.y + 2);
+  // 바다: 물 칸을 내 땅으로 만들어도 거절
+  let w = null;
+  for (let y = 0; y < CENTER.y * 2 && !w; y += 3) for (let x = 0; x < CENTER.x * 2; x += 3) if (tileAt(x, y) === T.WATER) { w = [x, y]; break; }
+  assert.ok(wetTile(...w));
+  game.parcels.set(parcelIndex(w[0] + 0.5, w[1] + 0.5), { o: 'p:' + a.p.id, b: [null, null, null, null] });
+  teleport(a, w[0] + 2.5, w[1] + 0.5); no(...w);
+  assert.equal(a.p.bag.sapling, 3); assert.equal(placed(game).length, 0);
 });
 
-test('심은 나무는 저장 후 다시 불러와도 남고, 캐도 심은 표시가 유지된다', () => {
-  resetPlanted();
-  const { game, store, join, teleport, clock } = setup();
-  const a = join('저장이');
-  a.p.bag.sapling = 1; game.rand = () => 0;
-  const sp = grassSpot();
-  teleport(a, sp.x, sp.y); clock.advance(1100);
-  a.send({ t: 'planttree', dx: 0, dy: 1 });
-  const [[id]] = planted(game);
-  // 다 자란 것으로 두고 캐기 → 상태가 바뀌어도 pl·by 유지
-  game.nodes.set(id, { ...game.nodes.get(id), a: 20, t: clock.now });
-  const nd = nodeById(id);
-  teleport(a, nd.x, nd.y - 1); clock.advance(1100);
-  a.send({ t: 'gather', node: id }); clock.advance(3000); a.send({ t: 'stop' });
-  assert.ok(game.nodes.get(id).pl && game.nodes.get(id).by === a.p.id, '캐도 표시 유지');
-  assert.ok((a.p.bag.wood || 0) > 0);
+test('심은 나무 철거: 자원 없이 80% 확률로 묘목만 돌아온다', () => {
+  const { game, a, o, clock } = world('철거');
+  assert.equal(PLANT.refund, 0.8);
+  a.p.bag.sapling = 2; game.rand = () => 0;
+  for (const [x, roll, back] of [[3, 0.5, 1], [3, 0.9, 0]]) {
+    game.rand = () => 0; clock.advance(1100);
+    a.send({ t: 'planttree', x: o.x + x, y: o.y + 2 });
+    const [[id]] = placed(game), before = a.p.bag.sapling || 0;
+    game.nodes.set(id, { ...game.nodes.get(id), a: 20, t: clock.now });
+    game.rand = () => roll; clock.advance(1100);
+    a.send({ t: 'clearnode', node: id });
+    assert.equal((a.p.bag.sapling || 0) - before, back);
+    assert.equal(a.p.bag.wood || 0, 0);
+    assert.equal(game.nodes.has(id), false);
+    assert.equal(nodeById(id), null);
+  }
+});
+
+test('광맥 탐사기: 랜덤 광맥을 만들고, 저장 후에도 남고, 부술 수 있다', () => {
+  const { game, store, a, o, clock } = world('광부');
+  a.p.bag.prospector = 3;
+  for (const [n, roll, kind] of [[3, 0.1, 'rock'], [4, 0.6, 'coal'], [5, 0.95, 'ore']]) {
+    game.rand = () => roll; clock.advance(1100);
+    a.send({ t: 'prospect', x: o.x + n, y: o.y + 2 });
+    assert.equal(nodeAtTile(o.x + n, o.y + 2).kind, kind);
+  }
+  assert.equal(a.p.bag.prospector, undefined);
   game.flush();
   resetPlanted();
-  assert.equal(nodeAtTile(Math.floor(nd.x), Math.floor(nd.y)), null, '초기화 직후엔 없음');
   const g2 = new (game.constructor)(store, [...store.rows.entries()]);
-  assert.ok(g2.nodes.get(id).pl);
-  assert.equal(nodeById(id).kind, 'tree', '다시 불러오면 나무가 월드에 다시 생김');
+  assert.equal(g2.nodes.size >= 3, true);
+  assert.equal(nodeAtTile(o.x + 5, o.y + 2).kind, 'ore');
+  const id = nodeAtTile(o.x + 3, o.y + 2).id;
+  clock.advance(1100);
+  a.send({ t: 'clearnode', node: id });
+  assert.equal(a.p.bag.stone, PROSPECT.startAmt);
+  assert.equal(nodeById(id), null);
+});
+
+test('치토스 선물: 묘목·탐사기 빼고 자원 50개씩', () => {
+  const g = GIFTS.find((x) => x.id === 'g20261222-cheetos-res50');
+  assert.equal(g.give.wood, 50); assert.equal(g.give.bread, 50);
+  assert.ok(!('sapling' in g.give) && !('prospector' in g.give) && !('gold' in g.give));
+  resetPlanted();
+  const { game, join } = setup(), a = join('치토스');
+  assert.equal(a.p.bagLv, BAG_TIERS.length, '가방 최대');
+  assert.ok(a.p.bag.iron >= 50 && game.capOf(a.p) >= bagCapFor(BAG_TIERS.length));
 });

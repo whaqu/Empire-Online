@@ -30,6 +30,7 @@ export class FxView {
     for (const k of MACHINE_KEYS) this.g[k] = r.mesh(M[k], 2);   // 미리보기(반투명)
     this.ver = -1; this.list = []; this.sols = new Map();
     this.edit = null;    // { i, ghost: {x,y,k,d,ok} }
+    this.plant = null;   // 묘목·광맥 격자 (plantmode.js)
   }
   nodeAtFn(i) {
     const o = parcelOrigin(i);
@@ -132,6 +133,18 @@ export class FxView {
         r.add(this.g[gh.k], cx, groundH(cx, cz) + 0.01, cz, -gh.d * Math.PI / 2, c[0], c[1], c[2], 1);
       }
     }
+    if (this.plant) {
+      const g = this.plant.view();
+      for (const c of g.cells) {
+        const cx = c.tx + 0.5, cz = c.ty + 0.5;
+        const col2 = !c.why ? [0.2, 0.62, 0.25] : c.why === 'land' || c.why === 'far' ? [0.3, 0.3, 0.3] : [0.62, 0.16, 0.12];
+        r.add(m.fxcell, cx, groundH(cx, cz) + 0.03, cz, 0, col2[0], col2[1], col2[2], 1);
+      }
+      if (g.sel) {   // 고른 칸: 밝게, 살짝 떠서 깜빡임 없이
+        const cx = g.sel.tx + 0.5, cz = g.sel.ty + 0.5, y = groundH(cx, cz);
+        for (const dy of [0.09, 0.15]) r.add(m.fxcell, cx, y + dy, cz, 0, 1, 0.95, 0.45, 1);
+      }
+    }
     for (const k of [...MACHINE_KEYS, ...CROP_KEYS, ...RAIL_KEYS, 'fxitem', 'fxcell']) r.upload(m[k]);
     for (const k of MACHINE_KEYS) r.upload(this.g[k]);
   }
@@ -146,6 +159,7 @@ export class FxView {
   // 편집용 반투명 칸·미리보기 (땅을 그린 뒤에)
   drawEdit() {
     const r = this.r;
+    if (this.plant) r.draw(this.m.fxcell, 0, 0.42, false);
     if (this.edit) { r.draw(this.m.fxcell, 0, 0.38, false); for (const k of MACHINE_KEYS) r.draw(this.g[k], 0, 0.55, false); }
   }
 }

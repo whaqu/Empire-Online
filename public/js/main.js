@@ -52,7 +52,7 @@ const net = new Net((m) => { apply(m); ui.onMsg(m); if (inter) inter.onMsg(m); i
 });
 const ui = new UI(net, scene, cam);
 // 다른 탭에 가 있어도 끊으면 안 되는 일: 채집, 저장 전인 자유 건축·꾸미기, 건설·공장 만들기
-net.busy = () => { const me = S.players.get(S.you); return !!((me && me.g != null) || (fb && fb.active) || (inter && inter.ed) || ui.bm.active || ui.fxe.active); };
+net.busy = () => { const me = S.players.get(S.you); return !!((me && me.g != null) || (fb && fb.active) || (inter && inter.ed) || ui.bm.active || ui.fxe.active || ui.pm.active); };
 ui.facing = () => { const Y = moveYaw(); return { dx: +(-Math.cos(Y)).toFixed(3), dy: +(-Math.sin(Y)).toFixed(3) }; };   // 묘목 심기: 바라보는 쪽
 applyQuality(r);   // 화질 설정 (기본: 부드럽게)
 
@@ -126,11 +126,11 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (busy()) return;
   // 공장 만들기: 마우스가 가리키는 칸에 미리보기
-  if ((ui.fxe.active || ui.bm.active) && !pointers.size) {
+  if ((ui.pm.active || ui.fxe.active || ui.bm.active) && !pointers.size) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     let p = cam.pick(e.clientX, e.clientY, w, h, 0);
     for (let i = 0; i < 2; i++) p = cam.pick(e.clientX, e.clientY, w, h, groundH(p.x, p.z));
-    if (ui.fxe.active) ui.fxe.hover(p.x, p.z); else ui.bm.hover(p.x, p.z);
+    if (ui.pm.active) ui.pm.hover(p.x, p.z); else if (ui.fxe.active) ui.fxe.hover(p.x, p.z); else ui.bm.hover(p.x, p.z);
   }
   if (!pointers.has(e.pointerId)) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -442,7 +442,7 @@ function perfCheck(dt) {
 // ---------- 루프 ----------
 let last = performance.now();
 let uiTimer = 0, miniTimer = 0, uiStep = 0;
-const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.bm.render(false), () => ui.hud.tick(), () => ui.cmd.render(false), () => ui.goal.render()];
+const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.pm.render(), () => ui.bm.render(false), () => ui.hud.tick(), () => ui.cmd.render(false), () => ui.goal.render()];
 function loop(ts) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (ts - last) / 1000);
