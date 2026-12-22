@@ -8,6 +8,7 @@ import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } fr
 import {
   nodeById, islandAt, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs, chunk, CHUNKS_PER_ROW, PARCELS_PER_ROW,
 } from '../shared/world.js';
+import { portLandOf } from '../shared/travel.js';
 import { armySize } from '../shared/combat.js';
 import { Goal, goalBtn } from './goal.js';
 import { palaceBox, moveButton } from './palace-ui.js';
@@ -542,8 +543,9 @@ export class UI {
       if (info.res) return `<h3>${info.kind === 'forest' ? '🌲 숲 땅' : '⛏ 광산 땅'} <span class="tag">${info.price}골드</span></h3>
         <div class="desc">사면 이 땅의 ${info.kind === 'forest' ? '나무' : '돌·석탄·철광석'}은 내 것. 철거하거나 🏭 채굴기·컨베이어로 자동 공장을 만들 수 있어요.</div>
         <div class="row"><button class="btn primary" data-a="buyland" ${can ? '' : 'disabled'}>땅 사기</button></div>`;
+      const pk = n ? portLandOf(sel.i, n.cap) : -1;
       return `<h3>빈 땅 <span class="tag">${info.price}골드</span></h3>
-        <div class="desc">${n ? `「${esc(n.name)}」 땅 근처라면 나라 땅으로 넓힐 수 있어요.` : '땅을 사면 집을 짓고, 자원을 모아 나라를 세울 수 있어요.'}</div>
+        <div class="desc">${pk >= 0 ? (S.ports[pk] ? '⚓ 항구 근처 땅 — 바다 건너여도 나라 땅으로 살 수 있어요.' : '⚓ 섬 항구를 지으면 나라 땅으로 살 수 있어요.') : n ? `「${esc(n.name)}」 땅 근처라면 나라 땅으로 넓힐 수 있어요.` : '땅을 사면 집을 짓고, 자원을 모아 나라를 세울 수 있어요.'}</div>
         <div class="row"><button class="btn primary" data-a="buyland" ${can ? '' : 'disabled'}>땅 사기</button>${can ? '' : '<span class="desc">골드가 부족해요 — 자원을 캐서 시장에 파세요.</span>'}</div>`;
     }
     const isMine = v.o === 'p:' + S.you;

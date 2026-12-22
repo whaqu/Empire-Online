@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAYER, RIDE, PORT, HORSE, ISLANDS } from '../public/shared/data.js';
+import { PLAYER, RIDE, PORT, HORSE, ISLANDS, NATION } from '../public/shared/data.js';
+import * as W from '../public/shared/world.js';
 import { CENTER, tileAt, T, walkable, parcelIndex, parcelInfo, resetPlanted } from '../public/shared/world.js';
-import { MERCHANT, harborList, speedAt, restedStamina } from '../public/shared/travel.js';
+import { MERCHANT, harborList, speedAt, restedStamina, portLandOf } from '../public/shared/travel.js';
 import { setup } from './helpers.js';
 
 test('항구 자리: 섬마다 하나, 살 수 있는 땅이고 뱃길은 모두 바다 위', () => {
@@ -96,4 +97,31 @@ test('항구: 항구 땅을 가진 나라가 국고로 짓고, 배를 타면 건
   assert.equal(a.conn.att.sail, null);
   assert.ok(Math.hypot(a.conn.att.mv.tx - h.main.x, a.conn.att.mv.ty - h.main.y) < 4, '육지 항구 도착');
   assert.ok(walkable(a.conn.att.mv.tx, a.conn.att.mv.ty));
+});
+
+test('섬 나라: 항구를 지으면 바다 건너 육지 항구 근처 땅을 살 수 있다', () => {
+  const t = setup(); const { game, join, teleport } = t;
+  const a = join('섬왕');
+  const h = harborList()[0];
+  const buy = (i) => { const c = W.parcelCenter(i); teleport(a, c.x, c.y); a.p.gold = 5000; a.conn.out.length = 0; a.send({ t: 'land', i }); return game.parcels.get(i); };
+  assert.ok(buy(h.parcel), '섬 항구 땅');
+  Object.assign(a.p.bag, NATION.foundCost);
+  a.send({ t: 'found', name: '섬나라', i: h.parcel });
+  const n = game.nations.get(a.p.nation);
+  assert.ok(n);
+  const main = W.parcelIndex(h.main.x, h.main.y);
+  let near = null, far = null;
+  for (let i = 0; i < W.PARCELS_PER_ROW ** 2; i++) {
+    const info = W.parcelInfo(i), c = W.parcelCenter(i);
+    if (!info.buyable || info.res || game.parcels.has(i) || W.islandAt(c.x, c.y)) continue;
+    if (near === null && portLandOf(i, n.capital) === 0) near = i;
+    if (far === null && portLandOf(i, n.capital) < 0) far = i;
+  }
+  assert.ok(near !== null && far !== null);
+  assert.ok(!buy(near), '항구 짓기 전에는 못 산다');
+  assert.ok(a.conn.errs().some((x) => x.includes('항구를 먼저')));
+  game.meta.ports = { 0: 1 };
+  assert.ok(buy(near), '항구를 지으면 산다');
+  assert.equal(game.parcels.get(near).o, 'n:' + n.id);
+  assert.ok(!buy(far), '항구에서 먼 곳은 여전히 못 산다');
 });

@@ -34,6 +34,7 @@ import {
   nodeById, clipMove, posAt, walkable, setBlocker, setNodeGone, parcelOrigin, parcelInfo, parcelCenter, slotCenter, parcelIndex,
   forts as fortDefs, spawnPoint, CENTER, TOWN_R, PARCELS_PER_ROW, initWorld, tileAt, T, islandAt, addPlanted, resetPlanted, setFortDown, freeNear,
 } from '../public/shared/world.js';
+import { portLandOf } from '../public/shared/travel.js';
 import { resolveBattle, armySize } from '../public/shared/combat.js';
 
 const DAY = (t) => Math.floor(t / 86400000);
@@ -1186,7 +1187,11 @@ export class Game {
       const ci = parcelCenter(i), isl = islandAt(ci.x, ci.y);
       const near2 = (j) => Math.abs(j % PARCELS_PER_ROW - i % PARCELS_PER_ROW) + Math.abs(Math.floor(j / PARCELS_PER_ROW) - Math.floor(i / PARCELS_PER_ROW)) <= 2;
       const base = isl ? owned.filter((j) => { const c = parcelCenter(j); return islandAt(c.x, c.y) === isl; }) : owned;
-      if (base.length ? !base.some(near2) : !isl) return '나라 땅 근처(2칸 이내)만 넓힐 수 있어요.';
+      // ⚓ 섬 나라는 항구를 지으면 바다 건너 육지 항구 근처도 살 수 있다 (거기서부터는 보통처럼 이어 넓힘)
+      const pk = portLandOf(i, n.capital);
+      if ((base.length ? !base.some(near2) : !isl) && !(pk >= 0 && this.portLevel(pk))) {
+        return pk >= 0 ? '섬 항구를 먼저 지으면 이 땅(육지 항구 근처)을 살 수 있어요.' : '나라 땅 근처(2칸 이내)만 넓힐 수 있어요.';
+      }
     } else if (countOwned.length >= LAND.maxPerPlayer) return `개인은 최대 ${LAND.maxPerPlayer}필지까지예요.`;
     if (p.gold < info.price) return `돈이 부족해요 (${info.price}골드).`;
     p.gold -= info.price;

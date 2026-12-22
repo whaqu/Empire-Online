@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-23a';
+export const VERSION = '2026-12-23b';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -548,6 +548,7 @@ export const RIDE = {
 export const HORSE = { minStart: 0.3, foods: ['bread', 'fish', 'wheat', 'potato', 'pumpkin'], feedSec: 45, feedMult: 4, feedMaxSec: 180 };   // 먹이 1개 = feedSec 동안 회복 feedMult 배
 // ⛴ 항구: 섬마다 정해진 자리의 땅을 가진 나라가 짓는다 (비용은 국고). 지으면 육지 맞은편에도 항구가 생긴다.
 export const PORT = {
+  landR: 3,   // 섬 나라(궁전이 섬)는 항구를 지으면 육지 항구에서 이 칸 수(가로+세로) 안의 땅을 살 수 있다
   levels: [
     { name: '나룻배', speed: 5, gold: 1000, res: { wood: 100, stone: 50 } },
     { name: '페리', speed: 9, gold: 3000, res: { plank: 80, iron: 30 } },

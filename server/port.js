@@ -1,7 +1,7 @@
 // ⛴ 항구와 뱃길: 섬의 정해진 항구 땅을 가진 나라가 항구를 짓고(3단계), 누구나 섬↔육지를 배로 오간다. Game 에 붙는다.
 // 저장: meta.ports { 섬 번호: 단계 }. 항해 중인 사람은 conn.att.sail { to:{x,y}, end }.
-import { PORT, RES } from '../public/shared/data.js';
-import { posAt, freeNear } from '../public/shared/world.js';
+import { PORT, RES, ISLANDS } from '../public/shared/data.js';
+import { posAt, freeNear, parcelCenter, islandAt } from '../public/shared/world.js';
 import { harborList } from '../public/shared/travel.js';
 
 export const port = {
@@ -25,6 +25,8 @@ export const port = {
     this.mark('meta:0'); this.mark('n:' + n.id); this.sendNation(n, now);
     this.broadcast({ t: 'ports', ports: this.meta.ports });
     this.news(`⛴ 「${n.name}」가 ${h.name}에 ${def.name} 항구를 열었어요! 육지에서도 건너갈 수 있어요.`);
+    const c = parcelCenter(n.capital);
+    if (lv === 0 && islandAt(c.x, c.y) === ISLANDS[m.k]) this.toast(p.id, `⚓ 이제 바다 건너 육지 항구 근처(${PORT.landR}칸 안)에도 나라 땅을 살 수 있어요.`);
   },
   c_sail(p, m, now, conn) {
     const h = harborList()[m.k];
