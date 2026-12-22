@@ -97,6 +97,23 @@ test('컨베이어 위 가공기 3종 + 분배기: 절반은 철, 절반은 부�
   assert.equal(storeCap(fx), FACTORY.vaultCap);
 });
 
+test('금고는 4방향에서 받고, 분배기는 뒤쪽으로도 내보낸다', () => {
+  const ore = (x0, y0) => (x, y) => (x === x0 && y === y0 ? 'ore' : null);
+  const rate = NODES.ore.rate * FACTORY.kinds.drill.mult;
+  // 금고를 안 보고 있는 채굴기·컨베이어도 옆에 금고가 있으면 들어감
+  for (const [vx, vy] of [[4, 3], [3, 4], [2, 3], [3, 2]]) {
+    const s = solve({ m: [[3, 3, 'drill', 0], [vx, vy, 'vault', 0]] }, ore(3, 3));
+    assert.ok(Math.abs(s.store.ore - rate) < 1e-9, `${vx},${vy}`);
+  }
+  const b = solve({ m: [[0, 3, 'drill', 0], [1, 3, 'belt', 0], [1, 4, 'vault', 0]] }, ore(0, 3));
+  assert.ok(Math.abs(b.store.ore - rate) < 1e-9, '지나는 방향이 달라도');
+  // 아래에서 들어온 분배기(방향은 →): 뒤(←)·위·앞 세 곳으로
+  const s = solve({ m: [[3, 5, 'drill', 3], [3, 4, 'belt', 3], [3, 3, 'split', 0], [2, 3, 'belt', 2], [1, 3, 'vault', 0],
+    [4, 3, 'sell', 0], [3, 2, 'vault', 0]] }, ore(3, 5));
+  assert.ok(Math.abs(s.store.ore - rate * 2 / 3) < 1e-9, `${s.store.ore}`);
+  assert.ok(s.gold > 0);
+});
+
 test('가공기는 컨베이어 위에만 설치되고, 치우면 컨베이어가 남는다', () => {
   const t = setup(), { game, join, teleport, clock } = t;
   const a = join('가공장');

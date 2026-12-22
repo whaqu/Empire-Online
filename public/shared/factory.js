@@ -9,15 +9,16 @@ const inside = (x, y) => x >= 0 && y >= 0 && x <= 7 && y <= 7;
 // 컨베이어이거나 컨베이어 위에 얹은 것
 export const onBeltLine = (k) => k === 'belt' || !!(FACTORY.kinds[k] && FACTORY.kinds[k].onBelt);
 
-// 분배기가 내보내는 방향들: 앞 + 양옆 중 '받을 수 있게 이어진' 쪽
+// 분배기가 내보내는 방향들: 4방향 중 '밖으로 가져가는' 쪽 (분배기로 들어오는 쪽만 빼고)
 export function splitOuts(cells, mm) {
   const [x, y, , d] = mm, out = [];
-  for (const q of [d & 3, (d + 1) & 3, (d + 3) & 3]) {
+  for (const q of [d & 3, (d + 1) & 3, (d + 3) & 3, (d + 2) & 3]) {
     const nx = x + DIRS[q][0], ny = y + DIRS[q][1];
     const c = inside(nx, ny) && cells.get(key(nx, ny));
     if (!c) continue;
     const def = FACTORY.kinds[c[2]];
     if (!def || def.on || def.field || def.rail) continue;   // 채굴기·밭·선로는 받지 않음
+    if (def.recipe && (c[3] & 3) === ((q + 2) & 3)) continue; // 분배기로 만들어 보내는 기계
     if (onBeltLine(c[2])) {
       if ((c[3] & 3) === ((q + 2) & 3)) continue;            // 분배기 쪽으로 오는 줄
       if (q !== (d & 3) && (c[3] & 3) !== q) {               // 옆에서 꺾이는 줄: 뒤에서 다른 것이 밀어주면 남의 줄
@@ -41,6 +42,8 @@ export function solve(fx, nodeAt, opts = {}) {
   const procs = [...cells.values()].filter((mm) => K[mm[2]] && K[mm[2]].recipe);
   let procOut = new Map();     // 가공기 key → { res, rate }
   let res;
+  // 금고는 4방향: 앞으로 못 간 짐은 옆에 붙은 금고로
+  const byVault = (x, y) => DIRS.some(([dx, dy]) => inside(x + dx, y + dy) && cells.get(key(x + dx, y + dy))?.[2] === 'vault');
   for (let pass = 0; pass < 8; pass++) {
     const load = new Map();    // 컨베이어 key → { n: 합, r: {res: rate} }
     const input = new Map();   // 가공기 key → {res: rate}
@@ -77,6 +80,7 @@ export function solve(fx, nodeAt, opts = {}) {
             open = more;
           }
         } else got = go(c[3] & 3, out);
+        if (out - got > 1e-9 && byVault(x, y)) { store[or] = (store[or] || 0) + out - got; got = out; }
         path.delete(k);
         if (cv) { const M = mach.get(k) || { ok: false, rate: 0, res: or, why: '내보낼 곳 없음' }; if (got > 1e-9) { M.ok = true; M.rate += got; M.why = ''; } mach.set(k, M); }
         return cv ? got * cv.per : got;
@@ -87,7 +91,12 @@ export function solve(fx, nodeAt, opts = {}) {
       if (rc && rc.in[r]) { const I = input.get(k) || {}; I[r] = (I[r] || 0) + amt; input.set(k, I); return amt; }
       return 0;   // 받아 줄 곳 없음 → 막힘
     };
-    const emit = (mm, r, rate) => walk(mm[0] + DIRS[mm[3] & 3][0], mm[1] + DIRS[mm[3] & 3][1], r, rate, new Set());
+    const emit = (mm, r, rate) => {
+      const got = walk(mm[0] + DIRS[mm[3] & 3][0], mm[1] + DIRS[mm[3] & 3][1], r, rate, new Set());
+      if (mm[2] === 'field' || rate - got <= 1e-9 || !byVault(mm[0], mm[1])) return got;
+      store[r] = (store[r] || 0) + rate - got;
+      return rate;
+    };
     // 밭: 앞이 받아 주면 자동 농장 (다 자라는 대로 거두고 다시 심음)
     for (const mm of cells.values()) {
       if (mm[2] !== 'field' || !CROPS[mm[4]]) continue;
