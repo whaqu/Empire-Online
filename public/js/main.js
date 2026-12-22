@@ -14,6 +14,7 @@ import { UI, applyQuality } from './ui.js';
 import { banner } from './fx.js';
 import { groundH } from './terrain.js';
 import { Interior } from './interior.js';
+import { stepMove } from './walk.js';
 import { FreeBuild } from './fbedit.js';
 
 const $ = (id) => document.getElementById(id);
@@ -189,30 +190,13 @@ window.addEventListener('blur', () => { keys.clear(); ui.showTab(false); });
 // ---------- 방향 이동 (WASD / 조이스틱) ----------
 // 방향이 바뀔 때만 멀리 있는 목표를 보낸다 → 메시지가 아주 적다 (서버 한도 절약)
 const joy = { x: 0, y: 0, on: false };
-let sentDir = null, sentYaw = 0, lastSteer = 0, lastSlide = 0;
-let appDir = null, appYaw = 0, unsent = false;   // 화면에 적용한 방향 (서버에 보낸 것과 따로)
+let sentDir = null, sentYaw = 0, lastSteer = 0;
+let self = null, lastT = 0, sentHead = 0;   // 걷는 동안의 내 위치 {x,y} (프레임마다 직접 옮김)
 function dirVec(d) {
   const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);
   const Y = moveYaw();
   const fwd = [-Math.cos(Y), -Math.sin(Y)], right = [Math.sin(Y), -Math.cos(Y)];
   return [fwd[0] * -sy + right[0] * sx, fwd[1] * -sy + right[1] * sx];
-}
-function slide(me, p, d, t, tn) {
-  const [dx, dz] = dirVec(d);
-  const cands = [[dx, 0], [0, dz]].filter((c) => Math.abs(c[0]) + Math.abs(c[1]) > 0.2).sort((a, b) => Math.abs(b[0] + b[1]) - Math.abs(a[0] + a[1]));
-  // 벽은 축을 따라 미끄러지고, 분수처럼 둥근 것은 비스듬히 조금씩 돌아간다 (맨 앞: 이제 곧장 갈 수 있으면 곧장)
-  const tries = [[dx, dz, 40], ...cands.map((c) => [c[0], c[1], 40])];
-  for (const a of [0.6, -0.6, 1.1, -1.1, 1.45, -1.45]) { const c = Math.cos(a), s = Math.sin(a); tries.push([dx * c - dz * s, dx * s + dz * c, 0.9]); }
-  for (const [cx, cz, far] of tries) {
-    const to = clipMove(p.x, p.y, p.x + cx * far, p.y + cz * far, !!(S.me && S.me.boat));
-    if (Math.hypot(to.x - p.x, to.y - p.y) < 0.4) continue;
-    lastSteer = t;
-    me.mv = { fx: +p.x.toFixed(2), fy: +p.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: tn, sp: PLAYER.speed };
-    S.steerUntil = performance.now() + 1500;
-    net.send({ t: 'move', x: +(p.x + cx * far).toFixed(2), y: +(p.y + cz * far).toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2) });
-    return true;
-  }
-  return false;
 }
 function wantedDir() {
   let fx = 0, fy = 0;
@@ -229,51 +213,43 @@ function wantedDir() {
 // 움직이는 동안 1초마다 현재 위치(px,py)를 보내 검증·저장한다.
 function steer(t) {
   const me = S.players.get(S.you);
+  const dt = Math.min(0.1, Math.max(0, (t - lastT) / 1000));   // 화면이 그려지는 시각 기준 → 걸음이 고르다
+  lastT = t;
   if (!me || !me.mv) return;
   const d = wantedDir();
   const tn = now();
-  const p = posAt(me.mv, tn);
+  if (self && me.mv !== self.mv) self = null;   // 서버가 자리를 바로잡았거나 순간이동 → 거기서부터
+  const p = self || posAt(me.mv, tn);
+  S.self = null;
   const holdMs = 1500;   // 이 시간 동안은 서버가 되돌려 보내는 내 이동을 무시
   if (d === null) {
-    if (sentDir === null && appDir === null) return;
+    if (sentDir === null && !self) return;
     // 입력이 끝남 → 그 자리에서 바로 멈추고 위치를 저장
     me.mv = { fx: p.x, fy: p.y, tx: p.x, ty: p.y, t0: tn, sp: PLAYER.speed };
     net.send({ t: 'move', x: +p.x.toFixed(2), y: +p.y.toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2), stop: 1 });
-    sentDir = null; appDir = null; unsent = false; lastSteer = t;
+    sentDir = null; self = null; lastSteer = t;
     S.steerUntil = performance.now() + holdMs;
     return;
   }
-  // 화면 속 내 이동은 방향을 바꾼 바로 그 프레임에 바뀌고, 서버에 알리는 것만 간격을 둔다 (예전엔 전송 간격만큼 늦게 반응)
-  const turned = d !== appDir || Math.abs(moveYaw() - appYaw) > 0.12;
-  const changed = turned || unsent;
-  // 건물에 막혀 멈춰 있으면 벽을 따라 미끄러진다 (한 축으로만 이동해 본다)
-  if (!changed && !p.moving && t - lastSteer >= 150 && t - lastSlide >= 150) {
-    lastSlide = t;
-    if (slide(me, p, d, t, tn)) return;
-  }
-  const gap = S.slow ? USAGE.moveMinMsSlow : USAGE.moveMinMs + 50;
-  const syncMs = S.slow ? USAGE.moveMinMsSlow : PLAYER.syncMs;
-  const due = t - lastSteer >= (changed ? gap : syncMs);   // 방향이 바뀌면 곧, 그대로면 1초마다
-  if (!turned && !due) return;
-  ui.pending = null;
-  const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);
-  // 화면 위쪽 = 카메라 앞쪽
-  const Y = moveYaw();
-  const fwd = [-Math.cos(Y), -Math.sin(Y)], right = [Math.sin(Y), -Math.cos(Y)];
-  const dx = fwd[0] * -sy + right[0] * sx, dz = fwd[1] * -sy + right[1] * sx;
-  const ahead = 40;
-  const gx = p.x + dx * ahead, gy = p.y + dz * ahead;
-  if (turned || !p.moving) {
-    const to = clipMove(p.x, p.y, gx, gy, !!(S.me && S.me.boat));
-    me.mv = { fx: p.x, fy: p.y, tx: to.x, ty: to.y, t0: tn, sp: PLAYER.speed };
-    appDir = d; appYaw = Y; unsent = true;
-    cam.pan.x *= 0.3; cam.pan.y *= 0.3;
-  }
+  const [dx, dz] = dirVec(d);
+  const to = stepMove(p.x, p.y, dx, dz, PLAYER.speed * (self ? dt : Math.min(dt, 0.02)), !!(S.me && S.me.boat));
+  const moved = Math.hypot(to.x - p.x, to.y - p.y);
+  // 실제로 가는 방향 (벽을 따라 갈 때는 누른 방향과 다르다)
+  const hx = moved > 1e-4 ? (to.x - p.x) / moved : dx, hz = moved > 1e-4 ? (to.y - p.y) / moved : dz;
+  const head = Math.atan2(hz, hx);
+  me.mv = { fx: to.x, fy: to.y, tx: to.x + hx * 0.5, ty: to.y + hz * 0.5, t0: tn, sp: PLAYER.speed };
+  self = { x: to.x, y: to.y, mv: me.mv };
+  S.self = { x: to.x, y: to.y, moving: moved > 1e-4 };
+  if (sentDir === null) { cam.pan.x *= 0.3; cam.pan.y *= 0.3; }
   me.g = null;
+  ui.pending = null;
   S.steerUntil = performance.now() + holdMs;
-  if (!due) return;
-  lastSteer = t; sentDir = d; unsent = false;
-  net.send({ t: 'move', x: +gx.toFixed(2), y: +gy.toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2) });
+  // 서버에 알리기: 누른 방향이나 가는 방향이 바뀌면 곧, 그대로면 1초마다
+  const changed = d !== sentDir || Math.abs(moveYaw() - sentYaw) > 0.12 || Math.abs(Math.atan2(Math.sin(head - sentHead), Math.cos(head - sentHead))) > 0.5;
+  const gap = S.slow ? USAGE.moveMinMsSlow : changed ? USAGE.moveMinMs + 100 : PLAYER.syncMs;
+  if (t - lastSteer < gap) return;
+  lastSteer = t; sentDir = d; sentYaw = moveYaw(); sentHead = head;
+  net.send({ t: 'move', x: +(to.x + hx * 40).toFixed(2), y: +(to.y + hz * 40).toFixed(2), px: +to.x.toFixed(2), py: +to.y.toFixed(2) });
 }
 // 조이스틱 (터치 기기)
 if (TOUCH) {
@@ -476,6 +452,7 @@ function loop(ts) {
   const w = canvas.width, h = canvas.height;
   cam.canvasSize = { w: canvas.clientWidth, h: canvas.clientHeight };
   if (inter.active || fb.active) {
+    S.self = null; self = null;
     doorBtn.classList.add('hidden');
     // 건물 안: 1인칭 실내 (걸어 들어가는 건물은 바깥도 함께) / 자유 건축 편집기
     lighting(ts);
@@ -514,10 +491,13 @@ function loop(ts) {
   if (S.you) {
     try { ui.tick(); ui.updateLabels(); } catch (e) { if (!loop.warned) { loop.warned = 1; console.error(e); } }
     miniTimer += dt;
-    // UI 일은 프레임마다 하나씩 (0.1초마다 한꺼번에 하면 그 프레임만 늦어 걸음이 튄다)
+    // UI 일은 프레임마다 나눠서 (0.1초마다 한꺼번에 하면 그 프레임만 늦어 걸음이 튄다)
     // 한 부분이 오류가 나도 나머지 화면·그림은 계속
-    const f = UI_STEPS[uiStep = (uiStep + 1) % UI_STEPS.length];
-    try { f(); } catch (e) { if (!f.warned) { f.warned = 1; console.error(e); } }
+    // 한 바퀴는 어느 속도의 기기에서도 0.1초 안 (60프레임이면 프레임당 2개)
+    for (let k = Math.min(UI_STEPS.length, Math.ceil(UI_STEPS.length * dt / 0.1)); k > 0; k--) {
+      const f = UI_STEPS[uiStep = (uiStep + 1) % UI_STEPS.length];
+      try { f(); } catch (e) { if (!f.warned) { f.warned = 1; console.error(e); } }
+    }
     if (miniTimer > 0.2) { miniTimer = 0; ui.drawMini(); }
   }
 }

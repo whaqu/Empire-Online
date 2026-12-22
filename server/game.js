@@ -20,6 +20,7 @@ import { rail } from './rail.js';
 import { island } from './island.js';
 import { plant } from './plant.js';
 import { fair } from './fair.js';
+import { defend } from './defend.js';
 import { CATCHUP, gatherAmount, gatherSecs, VERSION, BOAT,
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AI, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
@@ -454,7 +455,7 @@ export class Game {
       id: n.id, name: n.name, color: n.color, emp: n.emperor, cap: n.capital, open: n.open,
       created: n.created, wars: n.wars, peace: n.peace || {},
       mem: n.members.map((id) => { const p = this.players.get(id); return { id, name: p ? p.name : '?', fame: p ? p.fame : 0 }; }),
-      power: armySize(n.garrison), fbok: n.fbok || [],
+      power: armySize(n.garrison), mp: this.militaryPower(n), fbok: n.fbok || [],
     };
   }
   privNation(n, now) {
@@ -1731,6 +1732,8 @@ export class Game {
     if (!n || !o || n.id === o.id) return;
     if (n.emperor !== p.id) return '황제만 선전포고할 수 있어요.';
     if (n.wars[o.id] !== undefined) return '이미 전쟁 중이에요.';
+    const uneven = this.unevenReason(n, o, now);
+    if (uneven) return uneven;
     n.wars[o.id] = now; o.wars[n.id] = now;
     delete n.peace[o.id]; delete o.peace[n.id];
     this.mark('n:' + n.id); this.mark('n:' + o.id);
@@ -1980,4 +1983,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair);
+Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend);

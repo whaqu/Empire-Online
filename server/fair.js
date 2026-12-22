@@ -1,7 +1,7 @@
 // 공정한 전쟁·따라잡기. Game 에 붙는다.
 //  - 보호: 세워진 지 1시간이 안 된 나라, 접속한 백성이 3명 이하인 나라는 공격할 수 없다.
 //  - 따라잡기: 쉬었다 온 사람은 한동안 더 빨리 캐고, 약한 나라는 훈련이 빠르고, 군대가 커질수록 훈련이 느려진다.
-import { NATION, CATCHUP, UNITS, UNIT_KEYS, LEVEL_EFFECT_MULT, shieldReason } from '../public/shared/data.js';
+import { NATION, CATCHUP, UNITS, UNIT_KEYS, LEVEL_EFFECT_MULT, shieldReason, powerReason } from '../public/shared/data.js';
 
 const lvMult = (lv) => 1 + LEVEL_EFFECT_MULT * ((lv || 1) - 1);
 
@@ -20,6 +20,19 @@ export const fair = {
   // 접속이 깜빡이거나 점령 직전에 일부러 나가는 것으로 전투가 바로 취소되지 않는다
   shieldOf(o, now, ongoing = false) {
     return shieldReason(o.created, this.nationOnline(o, now, ongoing ? NATION.onlineGraceSec * 1000 : 0), now);
+  },
+
+  // 군사력 = 수비군 + 나가 있는 군대의 공격력 합 (훈련 중인 것은 아직 아님)
+  militaryPower(n) {
+    let s = UNIT_KEYS.reduce((a, k) => a + (n.garrison[k] || 0) * UNITS[k].atk, 0);
+    for (const a of this.armies.values()) if (a.n === n.id) for (const k of UNIT_KEYS) s += Math.ceil((a.hp[k] || 0) / UNITS[k].hp - 1e-6) * UNITS[k].atk;
+    for (const m of this.marches.values()) if (m.from === n.id) for (const k of UNIT_KEYS) s += ((m.army && m.army[k]) || 0) * UNITS[k].atk;
+    return s;
+  },
+  unevenReason(n, o, now) {
+    if (this.anyPower) return null;   // 시험용
+    this.settleNation(n, now); this.settleNation(o, now);
+    return powerReason(this.militaryPower(n), this.militaryPower(o));
   },
 
   // ---------- 쉬고 온 보너스 ----------

@@ -32,6 +32,7 @@ export function setup() {
   const store = memStore();
   const game = new Game(store);
   game.strict = true;   // 명령 오류를 삼키지 않는다
+  game.anyPower = true;   // 군사력 비슷해야 전쟁 (tests/defend.test.js 에서 따로 시험)
   game.aiOff = true;   // AI 주민은 따로 시험 (tests/ai.test.js)
   let now = 1_800_000_000_000;
   const clock = {

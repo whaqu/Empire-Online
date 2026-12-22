@@ -1,5 +1,5 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
-import { CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT,
+import { powerReason, CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT,
   WAR, levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
@@ -531,6 +531,7 @@ export class UI {
       const c0 = parcelCenter(n.cap), c1 = parcelCenter(sel.i);
       if (islandAt(c0.x, c0.y) !== islandAt(c1.x, c1.y) && !(S.nx && S.nx.gar.navy > 0)) head += '<div class="desc">🏝 바다 건너 땅이라 ⚓ 해군만 갈 수 있어요 (병영에서 훈련).</div>';
       else if (shieldReason(owner.created, onlineOf(owner.id), now())) head += `<div class="desc">🛡 ${shieldReason(owner.created, onlineOf(owner.id), now())}</div>`;
+      else if (powerReason(n.mp || 0, owner.mp || 0)) head += `<div class="desc">⚖ ${powerReason(n.mp || 0, owner.mp || 0)}</div>`;
       else head += `<div class="row"><button class="btn danger" data-a="sortie" ${ready ? '' : 'disabled'}>⚔ 여기로 출격${ready ? '' : ' (전쟁 준비 중)'}</button></div>`;
     }
     let body = natLandHtml(v);
@@ -1076,9 +1077,10 @@ export class UI {
       const w = n.wars[o.id];
       const ready = w !== undefined && now() >= w + NATION.warDelaySec * 1000;
       const shield = shieldReason(o.created, onlineOf(o.id), now());
+      const uneven = powerReason(n.mp || 0, o.mp || 0);
       let st = w === undefined ? '평화' : ready ? '전쟁' : `전쟁 준비 ${fmtSec((w + NATION.warDelaySec * 1000 - now()) / 1000)}`;
-      h += `<div class="item"><span class="dot" style="background:${o.color}"></span><div class="grow"><div class="name">${esc(o.name)}</div><small>${st} · 접속 ${onlineOf(o.id)}명 · 병력 ${o.power}${o.peace && o.peace[n.id] ? ' · 평화 제안 받음' : ''}${shield ? `<br>🛡 ${shield}` : ''}</small></div>
-        ${emp ? (w === undefined ? `<button class="btn small danger" data-s="war" data-n="${o.id}">선전포고</button>` :
+      h += `<div class="item"><span class="dot" style="background:${o.color}"></span><div class="grow"><div class="name">${esc(o.name)}</div><small>${st} · 접속 ${onlineOf(o.id)}명 · 병력 ${o.power} · 군사력 ${o.mp || 0}${uneven && w === undefined ? `<br>⚖ ${uneven}` : ''}${o.peace && o.peace[n.id] ? ' · 평화 제안 받음' : ''}${shield ? `<br>🛡 ${shield}` : ''}</small></div>
+        ${emp ? (w === undefined ? `<button class="btn small danger" data-s="war" data-n="${o.id}" ${uneven ? 'disabled' : ''}>선전포고</button>` :
           `${ready && !shield ? `<button class="btn small danger" data-s="atkform" data-n="${o.id}">공격</button>` : ''}<button class="btn small" data-s="peace" data-n="${o.id}">${o.peace && o.peace[n.id] ? '평화 수락' : '평화 제안'}</button>`) : ''}</div>`;
     }
     h += '</div><h4>도적 요새 (연습 상대)</h4><div class="list">';

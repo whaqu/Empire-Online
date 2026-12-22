@@ -3,7 +3,7 @@
 //  - 모드 바: ☰ 메뉴 · 🔨 건설 · 🏭 공장 · ⚔ 지휘 · 💬 대화
 //  - 지휘 모드: 내 군대 목록, 땅을 눌러 목표 → 출격·이리로·돌아오기
 //  - 메뉴 허브: 탭 하나짜리 창 (나·가방·나라·군사·시장·지도·접속자·대화·소식)
-import { shieldReason, PLAYER, PLANT, NODES, RES, RES_KEYS, CROPS, FACTORY, BUILDINGS, NATION, UNITS, UNIT_KEYS, WAR } from '../shared/data.js';
+import { powerReason, HAND, shieldReason, PLAYER, PLANT, NODES, RES, RES_KEYS, CROPS, FACTORY, BUILDINGS, NATION, UNITS, UNIT_KEYS, WAR } from '../shared/data.js';
 import { parcelIndex, parcelInfo, parcelCenter, posAt, CENTER, TOWN_R, islandAt } from '../shared/world.js';
 import { fieldGrowth } from '../shared/factory.js';
 import { S, now, myNation, nodeAmount, onlineOf } from './state.js';
@@ -19,12 +19,26 @@ export const HUB_TABS = [['me', '👤', '나'], ['bag', '🎒', '가방'], ['nat
 // 일반 병력은 바다를 못 건넘 (서버 war.js와 같은 규칙)
 function seaBlock(n, ti) { const f = parcelCenter(n.cap), t = parcelCenter(ti); return islandAt(f.x, f.y) !== islandAt(t.x, t.y) && !(S.nx && S.nx.gar.navy > 0); }   // 해군이 있으면 출격 화면에서 해군만 고르면 됨
 
-const shieldNow = (o) => (o ? shieldReason(o.created, onlineOf(o.id), now()) : null);
+const shieldNow = (o) => (o ? shieldReason(o.created, onlineOf(o.id), now()) || powerReason((myNation() || {}).mp || 0, o.mp || 0) : null);
+// 손으로 물리칠 수 있는 가까운 적 군대 (우리 땅에 있거나 우리 땅을 노리는 것)
+function raider(n, p) {
+  const ours = (i) => { const v = S.parcels.get(i); return !!v && v.o === 'n:' + n.id; };
+  let best = null, bd = HAND.range;
+  for (const a of S.armies.values()) {
+    if (a.sx === undefined || a.n === n.id || !n.wars || n.wars[a.n] === undefined) continue;
+    const d = Math.hypot(a.sx - p.x, a.sy - p.y);
+    if (d <= bd && (ours(a.ti) || ours(parcelIndex(a.sx, a.sy)))) { bd = d; best = a; }
+  }
+  return best;
+}
 export function computeActions(ui) {
   const me = S.me, out = [];
   if (!me || S.inside) return out;
   const p = ui.myPos(), n = myNation();
   const add = (id, icon, label, run, sub = '') => out.push({ id, icon, label, sub, run });
+  // 손 방어: 맨 앞 (E)
+  const foe = n && raider(n, p);
+  if (foe) add('strike', '⚔', '적 물리치기', () => ui.send({ t: 'strike', id: foe.id }), `${foe.nm || ''} ${Object.values(foe.u).reduce((s, v) => s + (v || 0), 0)}명 · 연타`);
   // 문
   if (ui.doorAt && ui.goIn) add('door', '🚪', `${ui.doorAt.name} 들어가기`, () => ui.goIn());
   // 캐기 / 멈추기

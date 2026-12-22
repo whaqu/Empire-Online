@@ -52,7 +52,7 @@ export const war = {
   warReady(n, o, now) {
     if (!this.atWar(n, o)) return '먼저 선전포고해야 해요.';
     if (now < n.wars[o.id] + NATION.warDelaySec * 1000) return '아직 전쟁 준비 시간이에요.';
-    return this.shieldOf(o, now);   // 1시간 안 된 나라 · 접속 3명 이하 나라 보호
+    return this.shieldOf(o, now) || this.unevenReason(n, o, now);   // 1시간 안 된 나라 · 접속 3명 이하 · 군사력 차이
   },
   walkTo(a, now, x, y) {
     const p = this.armyPos(a, now);
@@ -91,7 +91,7 @@ export const war = {
     this.mark('a:' + id); this.mark('n:' + n.id);
     this.sendNation(n, now);
     this.sendArmy(a);
-    for (const pid of o.members) this.toast(pid, `⚔ 「${n.name}」 군대 ${any}명이 우리 땅으로 와요! 포탑·대포·근위대로 막으세요.`);
+    for (const pid of o.members) this.toast(pid, `⚔ 「${n.name}」 군대 ${any}명이 우리 땅으로 와요! 가까이 가서 「적 물리치기」로 직접 싸우거나 포탑·대포·근위대로 막으세요.`);
     this.news(`⚔ 「${n.name}」 군대 ${any}명이 「${o.name}」 땅으로 출격!`);
     this.warLast = this.warLast || now;
     return null;
@@ -289,7 +289,7 @@ export const war = {
           }
         }
         // 근위병이 근처에서 싸우는 동안은 점령이 멈춘다
-        if (canCap && shots.some((x) => x[0] === 'guard')) canCap = false;
+        if (canCap && (shots.some((x) => x[0] === 'guard') || now - (a.struck || 0) < 3000)) canCap = false;   // 시민이 직접 싸워도 멈춤
       }
       if (dmgIn > 0) { hurt(a, dmgIn); touched.add(a); }
       for (const [k, x, y] of shots.slice(0, 3)) this.broadcast({ t: 'shot', k, x0: x, y0: y, x1: pos.x, y1: pos.y });

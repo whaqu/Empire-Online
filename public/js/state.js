@@ -3,7 +3,7 @@ import { NODES, VERSION } from '../shared/data.js';
 import { nodeById, setNodeGone, setFortDown, parcelIndex, setMachineAt, parcelOrigin, addPlanted } from '../shared/world.js';
 
 export const S = {
-  you: null, offset: 0, steerUntil: 0, me: null, nx: null, slow: false,
+  you: null, self: null, offset: 0, steerUntil: 0, me: null, nx: null, slow: false,
   players: new Map(), nations: new Map(), parcels: new Map(), nodes: new Map(),
   forts: [], marches: new Map(), trades: new Map(), armies: new Map(), shots: [], feed: [],
   ver: 0, nodeVer: 0, plantVer: 0, parcelVer: 0, inside: null,

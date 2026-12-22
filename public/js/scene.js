@@ -327,7 +327,7 @@ export class Scene {
     for (const k in this.dm) r.begin(this.dm[k]);
     for (const p of S.players.values()) {
       if (!p.mv) continue;
-      const pos = posAt(p.mv, tn);
+      const pos = (p.id === S.you && S.self) || posAt(p.mv, tn);
       if (p.sx === undefined) { p.sx = pos.x; p.sy = pos.y; p.walk = 0; p.amp = 0; }
       // 내 캐릭터는 늦게 따라가지 않고 그 자리에 (서버가 되돌린 작은 차이만 부드럽게)
       const k = p.id === S.you && Math.hypot(pos.x - p.sx, pos.y - p.sy) < 0.35 ? 1 : Math.min(1, dt * 12);

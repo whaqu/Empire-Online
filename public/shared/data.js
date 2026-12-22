@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-22c';
+export const VERSION = '2026-12-22d';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -164,6 +164,14 @@ export const NATION = {
 };
 
 // 공격할 수 없는 까닭 (서버·화면 공통). 공격할 수 있으면 null
+// 전쟁은 군사력(병사 공격력의 합)이 비슷한 나라끼리만: 약한 쪽이 강한 쪽의 ratio 이상이거나, 차이가 slack 이하
+export const WARPOWER = { ratio: 0.7, slack: 60 };
+export function powerReason(a, b) {
+  if (Math.abs(a - b) <= WARPOWER.slack || Math.min(a, b) >= Math.max(a, b) * WARPOWER.ratio) return null;
+  return `군사력이 비슷한 나라끼리만 전쟁할 수 있어요 (우리 ${a} · 상대 ${b}).`;
+}
+// 시민이 직접 적 군대를 때리기: 거리(타일)·한 번의 피해·간격
+export const HAND = { range: 3, dmg: 18, cdMs: 1500, xp: 2 };
 export function shieldReason(created, online, now) {
   const left = created + NATION.shieldMin * 60000 - now;
   if (left > 0) return `세워진 지 1시간이 안 된 나라라 공격할 수 없어요 (${Math.ceil(left / 60000)}분 남음).`;
@@ -226,11 +234,11 @@ export const LEVEL_EFFECT_MULT = 0.6; // 레벨당 효과 +60%
 
 // 유닛: 보병 > 기병 > 포병 > 보병
 export const UNITS = {
-  inf: { name: '보병', atk: 6,  hp: 30, cost: { gold: 10, iron: 1 },           time: 4,  beats: 'cav' },
-  cav: { name: '기병', atk: 9,  hp: 40, cost: { gold: 13, iron: 1, plank: 1 },   time: 6,  beats: 'art' },
-  art: { name: '포병', atk: 22, hp: 34, cost: { gold: 15, parts: 1 },            time: 8, beats: 'inf' },
+  inf: { name: '보병', atk: 6,  hp: 30, cost: { gold: 30, iron: 3 },           time: 20,  beats: 'cav' },
+  cav: { name: '기병', atk: 9,  hp: 40, cost: { gold: 40, iron: 3, plank: 3 },   time: 30,  beats: 'art' },
+  art: { name: '포병', atk: 22, hp: 34, cost: { gold: 45, parts: 3 },            time: 40, beats: 'inf' },
   // ⚓ 해군: 비싸지만 바다를 건넌다. 해군만으로 꾸린 군대만 섬으로(섬에서) 출격할 수 있다.
-  navy: { name: '해군', atk: 14, hp: 45, cost: { gold: 60, iron: 3, plank: 5, parts: 1 }, time: 12, sea: true },
+  navy: { name: '해군', atk: 14, hp: 45, cost: { gold: 180, iron: 9, plank: 15, parts: 3 }, time: 60, sea: true },
 };
 export const UNIT_KEYS = Object.keys(UNITS);
 
@@ -315,7 +323,7 @@ export const QUESTS = [
   { type: 'nation', n: 1, text: '내 땅에 나라 세우기 (또는 나라에 합류)', reward: { gold: 200, bag: { wood: 40 }, xp: 120 } },
   { type: 'donate', n: 1, text: '궁전 근처에서 국고에 기부하기', reward: { bag: { stone: 30 }, xp: 50 } },
   { type: 'build', n: 1, text: '건물 하나 짓기', reward: { gold: 100, xp: 80 } },
-  { type: 'train', n: 5, text: '병영에서 병사 5명 훈련하기', reward: { gar: { inf: 10 }, xp: 100 } },
+  { type: 'train', n: 2, text: '병영에서 병사 2명 훈련하기', reward: { gar: { inf: 10 }, xp: 100 } },
   { type: 'fort', n: 1, text: '도적 요새 무너뜨리기', reward: { gold: 300, xp: 250 } },
 ];
 
