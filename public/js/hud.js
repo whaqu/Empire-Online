@@ -85,6 +85,8 @@ export function computeActions(ui) {
     if ((b.sl || []).length) add('stall', '🛒', `${BUILDINGS[b.k].name} 가게 (${b.sl.length})`, () => ui.open('stall', `${nb.i}:${nb.s}`));
   }
 
+  // 노예 상납
+  if (me.sl && now() <= me.sl.until && me.bag[me.sl.res] && ui.nearDepot()) add('tribute', '⛓', '상납하기', () => ui.send({ t: 'tribute' }), `${RES[me.sl.res].name} ${me.sl.paid}/${me.sl.amt}`);
   // 기부
   if (n && ui.nearDepot()) add('donate', '🎁', '국고에 기부', () => ui.open('bag'));
   // 땅

@@ -528,3 +528,7 @@ body.lite #sheet, body.lite #fxbar, body.lite #buildbar, body.lite #cmdbar, body
 .goalrow { margin-top: 6px; flex-basis: 100%; }
 body.buildmode #goal, body.fxmode #goal, body.cmdmode #goal, body.fbedit #goal, body.inside #goal, body.iedit #goal, body.touch.sheet-open #goal { display: none !important; }
 body.lite #goal { background-color: rgba(24, 20, 17, .92); }
+/* 백성 줄: 이름은 윗줄, 버튼은 넘치면 아랫줄 */
+.item.mem { flex-wrap: wrap; }
+.item.mem .grow { flex: 1 1 60%; }
+.item.mem .btn, .item.mem .tag { flex: 0 0 auto; white-space: nowrap; }

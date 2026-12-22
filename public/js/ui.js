@@ -8,6 +8,7 @@ import {
 } from '../shared/world.js';
 import { armySize } from '../shared/combat.js';
 import { Goal, goalBtn } from './goal.js';
+import { slaveBox, slaveTag, royalButtons, enslaveForm } from './slave-ui.js';
 import { onlineOf, S, now, myNation, nodeAmount } from './state.js';
 import { groundH } from './terrain.js';
 import { natMarketHtml, natLandHtml, natAction } from './natmarket-ui.js';
@@ -986,6 +987,7 @@ export class UI {
         h += '</div>';
       }
     }
+    if (me.sl) h = slaveBox(me, this.nearDepot()) + h;
     h += '<h4>건물</h4><div class="cost">';
     const counts = {};
     for (const v of S.parcels.values()) if (v.o === 'n:' + n.id) for (const b of v.b) if (b) counts[b.k] = (counts[b.k] || 0) + 1;
@@ -995,12 +997,13 @@ export class UI {
       const online = S.players.has(m.id);
       const fbOk = (n.fbok || []).includes(m.id);
       const permBtn = n.emp === S.you && m.id !== S.you ? `<button class="btn small ${fbOk ? 'primary' : ''}" data-s="fbperm" data-p="${m.id}" data-on="${fbOk ? 0 : 1}">🧱 ${fbOk ? '건축 허락됨' : '건축 허락'}</button>` : (fbOk ? '<span class="tag">🧱 건축</span>' : '');
-      h += `<div class="item"><div class="grow"><span class="name">${esc(m.name)}</span> <small>${m.id === n.emp ? '황제' : NATION.ranks[rankOf(m.fame)].name} · 명성 ${m.fame}</small></div>${online ? '<span class="tag good">접속</span>' : ''}${permBtn}${n.emp === S.you && m.id !== S.you ? `<button class="btn small danger" data-s="kick" data-p="${m.id}" data-n="${esc(m.name)}">추방</button>` : ''}</div>`;
+      h += `<div class="item mem"><div class="grow"><span class="name">${esc(m.name)}</span> <small>${m.id === n.emp ? '황제' : NATION.ranks[rankOf(m.fame)].name} · 명성 ${m.fame}</small></div>${online ? '<span class="tag good">접속</span>' : ''}${permBtn}${m.sl ? slaveTag(m.sl) : ''}${n.emp === S.you && m.id !== S.you ? royalButtons(m) + `<button class="btn small danger" data-s="kick" data-p="${m.id}" data-n="${esc(m.name)}">추방</button>` : ''}</div>`;
+      if (n.emp === S.you && this.enslaveFor === m.id && !m.sl) h += enslaveForm(m);
     }
     h += `</div><p class="desc">궁전·창고 근처에서 국고에 기부하면 명성이 올라 계급이 바뀌어요 (시민 ${NATION.ranks[1].min} · 기사 ${NATION.ranks[2].min} · 귀족 ${NATION.ranks[3].min}). 기사 이상은 나라 건물을 지을 수 있어요.</p>
       <h4>다른 나라</h4><div class="list">`;
     for (const o of S.nations.values()) if (o.id !== n.id) h += this.nationRow(o, false);
-    h += `</div><div class="row" style="margin-top:14px"><button class="btn danger small" data-s="leave">나라 떠나기</button></div>`;
+    h += `</div><div class="row" style="margin-top:14px"><button class="btn danger small" data-s="leave" ${me.sl ? 'disabled' : ''}>${me.sl ? '노예는 떠날 수 없어요' : '나라 떠나기'}</button></div>${n.emp === S.you && n.mem.length > 1 ? '<p class="desc">떠나기 전에 백성 목록의 「👑 물려주기」로 다음 황제를 정할 수 있어요.</p>' : ''}`;
     return [n.name, h];
   }
 
@@ -1194,6 +1197,11 @@ export class UI {
       case 'open': this.send({ t: 'open', v: d.v === '1' }); break;
       case 'approve': this.send({ t: 'approve', p: d.p, ok: d.ok === '1' }); break;
       case 'fbperm': this.send({ t: 'fbperm', p: d.p, on: d.on === '1' }); break;
+      case 'abdicate': if (confirm(`${d.n}님에게 황제 자리를 물려줄까요? 되돌릴 수 없어요.`)) this.send({ t: 'abdicate', p: d.p }); break;
+      case 'enslaveform': this.enslaveFor = this.enslaveFor === d.p ? null : d.p; this.renderPanel(true); break;
+      case 'enslave': if (confirm(`${d.n}님을 노예로 만들까요?`)) { this.send({ t: 'enslave', p: d.p, res: $('slres').value, n: Math.floor(+$('sln').value), h: Math.floor(+$('slh').value) }); this.enslaveFor = null; } break;
+      case 'free': this.send({ t: 'free', p: d.p }); break;
+      case 'tribute': this.send({ t: 'tribute' }); break;
       case 'kick': if (confirm(`${d.n}님을 나라에서 추방할까요?`)) this.send({ t: 'kick', p: d.p }); break;
       case 'treasres': { const r = $('treasres').value, c = Math.floor(+$('treasn').value || 0); if (c > 0) this.send({ t: 'treaswd', res: r, n: c }); break; }
       case 'leave': if (confirm('정말 나라를 떠날까요? 내 땅은 나라에 남아요.')) this.send({ t: 'leave' }); break;
@@ -1329,7 +1337,8 @@ export class UI {
       if (p.sx === undefined || p.in) continue;
       const me = p.id === S.you;
       if (me && this.scene.hideMe) continue;   // 1인칭일 때 내 이름표는 숨김
-      let h = esc(p.name);
+      const chained = p.n && S.nations.get(p.n)?.mem.some((m) => m.id === p.id && m.sl);
+      let h = (chained ? '⛓ ' : '') + esc(p.name);
       if (p.say && performance.now() - p.sayT < 5000) h = `${esc(p.name)}: ${esc(p.say)}`;
       put('p' + p.id, p.sx, (p.wy || 0) + 1.55, p.sy, h, me ? 'lbl me' : 'lbl');
     }

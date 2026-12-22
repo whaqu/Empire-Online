@@ -21,6 +21,7 @@ import { island } from './island.js';
 import { plant } from './plant.js';
 import { fair } from './fair.js';
 import { defend } from './defend.js';
+import { slave } from './slave.js';
 import { CATCHUP, gatherAmount, gatherSecs, VERSION, BOAT,
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AI, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
@@ -412,7 +413,7 @@ export class Game {
     return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in), ...(p.ai ? { ai: 1 } : {}) };
   }
   me(p) {
-    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null, rest: Math.round(p.rest || 0) };
+    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null, sl: this.slaveOf(p), rest: Math.round(p.rest || 0) };
   }
 
   // ---------- 성장: 경험치·레벨·퀘스트 ----------
@@ -454,7 +455,7 @@ export class Game {
     return {
       id: n.id, name: n.name, color: n.color, emp: n.emperor, cap: n.capital, open: n.open,
       created: n.created, wars: n.wars, peace: n.peace || {},
-      mem: n.members.map((id) => { const p = this.players.get(id); return { id, name: p ? p.name : '?', fame: p ? p.fame : 0 }; }),
+      mem: n.members.map((id) => { const p = this.players.get(id); const sl = this.slaveOf(p); return { id, name: p ? p.name : '?', fame: p ? p.fame : 0, ...(sl ? { sl } : {}) }; }),
       power: armySize(n.garrison), mp: this.militaryPower(n), fbok: n.fbok || [],
     };
   }
@@ -1451,6 +1452,8 @@ export class Game {
   c_leave(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
     if (!n) return;
+    if (m.t === 'leave' && this.slaveOf(p)) return '노예는 나라를 떠날 수 없어요.';
+    delete p.sl;
     this.endLease(p.id);
     this.dropHeldOf(p.id);
     for (const o of (n.ord || []).filter((x) => x.p === p.id)) this.returnOrder(n, o);
@@ -1462,7 +1465,10 @@ export class Game {
     if (!n.members.length) this.dissolve(n, p, now);
     else {
       if (n.emperor === p.id) {
-        n.emperor = n.members.slice().sort((a, b) => (this.players.get(b).fame - this.players.get(a).fame))[0];
+        const free = n.members.filter((id) => !this.slaveOf(this.players.get(id)));
+        n.emperor = (free.length ? free : n.members).slice().sort((a, b) => (this.players.get(b).fame - this.players.get(a).fame))[0];
+        const heir = this.players.get(n.emperor);
+        if (heir.sl) { delete heir.sl; this.mark('p:' + heir.id); this.sendTo(heir.id, this.me(heir)); }
         this.toast(n.emperor, '당신이 새 황제가 되었어요.');
       }
       this.sendNation(n, now);
@@ -1983,4 +1989,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend);
+Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave);

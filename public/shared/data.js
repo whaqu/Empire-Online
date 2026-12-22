@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-22d';
+export const VERSION = '2026-12-22e';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -172,6 +172,8 @@ export function powerReason(a, b) {
 }
 // 시민이 직접 적 군대를 때리기: 거리(타일)·한 번의 피해·간격
 export const HAND = { range: 3, dmg: 18, cdMs: 1500, xp: 2 };
+// ⛓ 노예 상납 한도
+export const SLAVE = { maxAmount: 500, maxHours: 168 };
 export function shieldReason(created, online, now) {
   const left = created + NATION.shieldMin * 60000 - now;
   if (left > 0) return `세워진 지 1시간이 안 된 나라라 공격할 수 없어요 (${Math.ceil(left / 60000)}분 남음).`;
