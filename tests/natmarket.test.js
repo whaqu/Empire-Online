@@ -182,3 +182,21 @@ test('나라 땅의 내 건물: 국고에서 먼저 사고 나머지는 시장 �
   assert.equal(a.p.gold, 5000 - nat - pay);
   assert.equal(n.gold, nat, '국고에서 산 값만 국고로');
 });
+
+test('나라 땅 공장 기계: 상점 30칸 안이면 모자란 재료를 국고에서 사서 놓는다', () => {
+  const t = world(); const { e, n, pi, game, teleport } = t;
+  const plain = (i) => { const o = W.parcelOrigin(i); const k = W.tileAt(o.x + 5.5, o.y + 5.5); return k !== W.T.WATER && k !== W.T.MOUNT && !W.nodeAtTile(o.x + 5, o.y + 5) && !W.nodeAtTile(o.x + 5, o.y + 6); };
+  assert.ok(plain(pi));
+  const c = W.parcelCenter(pi); teleport(e, c.x, c.y);
+  e.p.bag = {}; e.p.gold = 1000; n.stock = { plank: 10 }; n.gold = 0;
+  tick(t); e.send({ t: 'fxput', i: pi, x: 5, y: 5, k: 'belt', d: 0 });
+  assert.ok(game.parcels.get(pi).fx, e.conn.errs().join('/') + ' dist ' + Math.hypot(W.slotCenter(pi, 0).x - c.x, W.slotCenter(pi, 0).y - c.y));
+  assert.equal(game.parcels.get(pi).fx.m.length, 1, e.conn.errs().join('/'));
+  const nat = Math.round(RES.plank.buy * NATMARKET.defaultRate);
+  assert.equal(e.p.gold, 1000 - nat - RES.iron.buy);
+  assert.equal(n.stock.plank, 9);
+  assert.equal(n.gold, nat);
+  game.parcels.get(pi).b = [null, null, null, null];
+  tick(t); e.send({ t: 'fxput', i: pi, x: 5, y: 6, k: 'belt', d: 0 });
+  assert.equal(game.parcels.get(pi).fx.m.length, 1, '상점이 없으면 안 됨');
+});

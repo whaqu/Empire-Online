@@ -4,7 +4,9 @@ import { FACTORY, RES, NODES, CROPS } from '../shared/data.js';
 import { solve, storeCap, fieldGrowth } from '../shared/factory.js';
 import { growOf } from './fxscene.js';
 import { parcelIndex, parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
-import { S, now } from './state.js';
+import { S, now, myNation } from './state.js';
+import { autoPlan, shopNear } from '../shared/autobuy.js';
+import { goalBtn } from './goal.js';
 
 const ico = (k) => `<i class="ri ri-${k}"></i>`;
 const fmtRate = (r) => (r >= 1 ? r.toFixed(1) : (r * 60).toFixed(0) + '/분').replace(/\.0$/, '') + (r >= 1 ? '/초' : '');
@@ -87,6 +89,13 @@ export class FxEdit {
     const n = nodeAtTile(o.x + c.x, o.y + c.y), st = n && S.nodes.get(n.id), live = n && !(st && st.g) ? n : null;
     return def.on ? !!(live && def.on.includes(live.kind)) : !live;
   }
+  // 재료가 모자랄 때: 나라 땅 + 가까운 나라 상점이면 사서 놓을 수 있다
+  plan(def) {
+    const n = myNation(), nx = S.nx, v = S.parcels.get(this.i);
+    const plan = autoPlan(def.cost, 'bag', { bag: S.me.bag, stock: nx ? nx.stock : {}, price: (r) => (nx && nx.mk ? nx.mk[r] || 0 : 0), gold: S.me.gold });
+    plan.auto = !!(n && nx && v && v.o === 'n:' + n.id && shopNear(S.parcels, n.id, this.ui.myPos(), now()));
+    return plan;
+  }
   hover(x, z) {
     if (!this.active) return;
     const c = this.cellOf(x, z);
@@ -120,7 +129,11 @@ export class FxEdit {
       return;
     }
     const def = FACTORY.kinds[this.k];
-    if (!((S.me.bp || {})[this.k] > 0)) for (const [k, v] of Object.entries(def.cost)) if ((S.me.bag[k] || 0) < v) { this.ui.toast(`${RES[k].name}이(가) 부족해요 (${v}개).`, 'err'); return; }
+    const p = this.plan(def);
+    if (!((S.me.bp || {})[this.k] > 0) && p.short) {
+      if (!p.auto) { const [k, v] = Object.entries(def.cost).find(([r, x]) => (S.me.bag[r] || 0) < x); this.ui.toast(`${RES[k].name}이(가) 부족해요 (${v}개).`, 'err'); return; }
+      if (!p.ok) { this.ui.toast(`골드가 부족해요 (모자란 재료 사는 데 ${p.total}골드).`, 'err'); return; }
+    }
     this.ui.send({ t: 'fxput', i: this.i, x: c.x, y: c.y, k: this.k, d: this.d });
   }
   click(e) {
@@ -149,10 +162,17 @@ export class FxEdit {
     const arrows = ['→', '↓', '←', '↑'];
     const tools = Object.entries(FACTORY.kinds).map(([k, d], n) => {
       const bp = (S.me.bp || {})[k] || 0;
-      const can = bp > 0 || Object.entries(d.cost).every(([r, x]) => (bag[r] || 0) >= x);
+      const pl = this.plan(d);
+      const can = bp > 0 || !pl.short || (pl.auto && pl.ok);
       const cost = bp ? `📜 설계도 ${bp}장` : Object.entries(d.cost).map(([r, x]) => `${ico(r)}${x}`).join(' ');
       return `<button class="fxk ${this.tool === 'put' && this.k === k ? 'on' : ''} ${can ? '' : 'poor'}" data-f="k" data-k="${k}" title="${d.desc} (${n + 1})"><span class="fi">${d.icon}</span><b>${d.name}</b><small>${cost}</small></button>`;
     }).join('');
+    const cur = FACTORY.kinds[this.k], cp = this.plan(cur);
+    let supply = '';
+    if (this.tool === 'put' && cp.short && !((S.me.bp || {})[this.k] > 0)) {
+      const note = cp.auto ? `<small class="desc">${cp.ok ? `🛒 칸을 누르면 모자란 재료를 ${cp.total}골드에 사서 놓아요 (국고 → 시장, 내 골드)` : `🛒 사서 놓으려면 ${cp.total}골드가 필요해요`}</small>` : '';
+      supply = `<div class="fxrow">${note}${goalBtn(cur.name + ' 놓기', cur.cost, 'bag')}</div>`;
+    }
     const sum = fxSummary(this.i, v, this.scene) || '아직 기계가 없어요. 나무·바위 위에 채굴기를 놓고 컨베이어로 상자까지 이어 보세요!';
     const sm = this.sel && this.machineAt(this.sel);
     if (this.sel && !sm) this.sel = null;
@@ -162,6 +182,7 @@ export class FxEdit {
     const html = `<div class="fxhead"><b>🏭 공장 만들기</b><span class="fxsum">${sum}</span>
       <button class="btn small" data-f="take">📦 가져가기</button><button class="btn small primary" data-f="done">완료</button></div>
       ${picked}<div class="fxtools">${tools}</div>
+      ${supply}
       <div class="fxrow"><button class="btn small" data-f="rot">↻ 방향 ${arrows[this.d]}</button>
       <button class="btn small ${this.tool === 'del' ? 'danger' : ''}" data-f="del">🗑 치우기${this.tool === 'del' ? ' (켜짐)' : ''}</button>
       <button class="btn small" data-f="harvest">🌾 다 자란 것 거두기</button>

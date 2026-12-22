@@ -51,7 +51,7 @@ export class Goal {
     this.done = false;
     try { localStorage.setItem('eo_goal', JSON.stringify(this.goal)); } catch { /* 저장 안 됨 */ }
     const ui = this.ui;
-    ui.close(); if (ui.bm.active) ui.bm.close(); ui.drawerOpen = false; ui.ctxMore = false; ui.lastCtx = '';
+    ui.close(); if (ui.bm.active) ui.bm.close(); if (ui.fxe.active) ui.fxe.close(); ui.drawerOpen = false; ui.ctxMore = false; ui.lastCtx = '';
     ui.toast(`「${goal.title}」 재료를 모아요. 자원 이름을 누르면 있는 곳을 보여줘요.`);
     this.render();
   }

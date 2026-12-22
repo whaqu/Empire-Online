@@ -63,11 +63,15 @@ export const factory = {
     if (def.on) { if (!live || !def.on.includes(live.kind)) return `${def.name}은(는) ${def.on.map((k) => NODES[k].name).join('·')} 위에 놓아야 해요.`; }
     else if (live) return `${NODES[live.kind].name}을(를) 먼저 철거하세요.`;
     const bp = (p.bp && p.bp[m.k]) || 0;   // 설계도가 있으면 재료 대신 설계도 한 장
-    if (!bp) for (const [k, v] of Object.entries(def.cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
     if (def.rail || (pc.fx && pc.fx.m.some((q) => q[2] === 'station'))) this.railSettle(now);
     this.settleFx(i, pc, now);
     if (bp) { p.bp[m.k] = bp - 1; if (!p.bp[m.k]) delete p.bp[m.k]; }
-    else for (const [k, v] of Object.entries(def.cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
+    else {
+      // 가방 재료로. 나라 땅 + 가까운 나라 상점이면 모자란 만큼 국고(→시장)에서 내 골드로 사서 놓는다
+      const n = p.nation && this.nations.get(p.nation);
+      const err = this.payBuild(p, n, pc, def.cost, 'bag', def.name, now);
+      if (err) return err;
+    }
     if (def.onBelt) under[2] = m.k;   // 방향은 깔린 컨베이어 그대로
     else fx.m.push(def.field ? [x, y, m.k, d, null, 0] : m.k === 'station' ? [x, y, m.k, d, 'load', now] : [x, y, m.k, d]);
     pc.fx = fx;
