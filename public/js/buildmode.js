@@ -5,6 +5,7 @@ import { parcelIndex, parcelOrigin, slotCenter } from '../shared/world.js';
 import { walkinGeo } from '../shared/interior.js';
 import { regionSlots } from '../shared/freebuild.js';
 import { S, myNation } from './state.js';
+import { goalBtn } from './goal.js';
 
 const CATS = [
   ['home', '🏠 주거', ['house', 'farm']],
@@ -155,8 +156,10 @@ export class BuildMode {
     const sizes = def.walkin && this.cat !== 'etc' ? `<div class="bsz">${Object.keys(FREEBUILD.sizes).map((z) => `<button class="btn small ${this.sz === z ? 'primary' : ''}" data-b="sz" data-z="${z}">${FREEBUILD.sizes[z].name.replace(/ \(.*\)/, '')} ×${WALKIN.costMult[z]}</button>`).join('')}</div>` : '';
     const info = this.cat === 'etc' ? '' : `<div class="binfo"><b>${ICON[this.k] || ''} ${def.name}</b> · ${this.ui.kindDesc(this.k) || ''} · ${def.time}초 · ${c.src === 'nation' || (!c.ok && this.allowed(this.k) === 'nation') ? '국고' : '내 가방'}</div>`;
     const go = this.cat === 'etc' ? '' : `<button class="btn ${c.ok ? 'primary' : ''} bgo" data-b="go" ${c.ok ? '' : 'disabled'}>${c.ok ? '🔨 여기에 짓기' : this.slot === null ? '👆 땅의 칸을 누르세요' : esc(c.why)}</button>`;
+    const src = this.allowed(this.k), mult = def.walkin ? WALKIN.costMult[this.sz] : 1;
+    const gather = this.cat === 'etc' || !src ? '' : goalBtn(def.name + ' 짓기', Object.fromEntries(Object.entries(def.cost).map(([r, x]) => [r, x * mult])), src);
     const html = `<div class="bhead"><b>🔨 건설</b><div class="bcats">${cats}</div><button class="btn small" data-b="done">닫기</button></div>
-      <div class="bcards">${cards}</div>${info}${sizes}<div class="brow">${go}</div>`;
+      <div class="bcards">${cards}</div>${info}${sizes}<div class="brow">${go}</div>${gather}`;
     if (force || html !== this.html) { this.html = html; this.el.innerHTML = html; }
   }
 }

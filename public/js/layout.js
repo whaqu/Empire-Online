@@ -17,6 +17,14 @@ export function layoutUI() {
   for (const el of hud.children) if (el !== mini && vis(el)) hb = Math.max(hb, el.getBoundingClientRect().bottom);
   const qTop = Math.round(hb + 6);
   if (quest && quest.style.top !== qTop + 'px') quest.style.top = qTop + 'px';
+  // 자원 모으기 현황판: 퀘스트 카드 바로 아래, 같은 너비
+  const goal = $('goal');
+  if (vis(goal)) {
+    const q = vis(quest) ? quest.getBoundingClientRect() : null;
+    const t = Math.round(q ? q.bottom + 6 : qTop) + 'px', w = q ? Math.round(q.width) + 'px' : '';
+    if (goal.style.top !== t) goal.style.top = t;
+    if (goal.style.width !== w) goal.style.width = w;
+  }
   // 실내 위쪽 바: 표시줄과 겹치면 그 아래로
   const itop = $('itop');
   if (vis(itop)) {
@@ -78,7 +86,7 @@ export function layoutUI() {
 
 // 개발용: 보이는 UI 요소끼리 겹치는 곳 (검사 스크립트에서 부른다)
 export function overlaps() {
-  const ids = ['quest', 'ctxtab', 'ctx', 'dock', 'joy', 'actbar', 'eyebtn', 'itop', 'iact', 'mini', 'tip', 'treaspill', 'bagpill', 'slowpill'];
+  const ids = ['quest', 'goal', 'ctxtab', 'ctx', 'dock', 'joy', 'actbar', 'eyebtn', 'itop', 'iact', 'mini', 'tip', 'treaspill', 'bagpill', 'slowpill'];
   const els = ids.map((id) => [id, $(id)]).filter(([, el]) => vis(el) && el.style.visibility !== 'hidden');
   for (const p of document.querySelectorAll('#hud > .pill')) if (vis(p) && !p.id) els.push(['pill:' + p.textContent.trim().slice(0, 6), p]);
   const out = [];

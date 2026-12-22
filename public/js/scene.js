@@ -329,7 +329,8 @@ export class Scene {
       if (!p.mv) continue;
       const pos = posAt(p.mv, tn);
       if (p.sx === undefined) { p.sx = pos.x; p.sy = pos.y; p.walk = 0; p.amp = 0; }
-      const k = Math.min(1, dt * 12);
+      // 내 캐릭터는 늦게 따라가지 않고 그 자리에 (서버가 되돌린 작은 차이만 부드럽게)
+      const k = p.id === S.you && Math.hypot(pos.x - p.sx, pos.y - p.sy) < 0.35 ? 1 : Math.min(1, dt * 12);
       const ox = p.sx, oy = p.sy;
       p.sx += (pos.x - p.sx) * k; p.sy += (pos.y - p.sy) * k;
       p.walk += Math.hypot(p.sx - ox, p.sy - oy) * 3.4;

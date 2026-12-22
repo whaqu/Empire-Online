@@ -50,6 +50,8 @@ const net = new Net((m) => { apply(m); ui.onMsg(m); if (inter) inter.onMsg(m); i
   el.classList.toggle('hidden', st === 'open' || st === 'connecting' && !S.you);
 });
 const ui = new UI(net, scene, cam);
+// 다른 탭에 가 있어도 끊으면 안 되는 일: 채집, 저장 전인 자유 건축·꾸미기, 건설·공장 만들기
+net.busy = () => { const me = S.players.get(S.you); return !!((me && me.g != null) || (fb && fb.active) || (inter && inter.ed) || ui.bm.active || ui.fxe.active); };
 ui.facing = () => { const Y = moveYaw(); return { dx: +(-Math.cos(Y)).toFixed(3), dy: +(-Math.sin(Y)).toFixed(3) }; };   // 묘목 심기: 바라보는 쪽
 applyQuality(r);   // 화질 설정 (기본: 부드럽게)
 
@@ -188,6 +190,7 @@ window.addEventListener('blur', () => { keys.clear(); ui.showTab(false); });
 // 방향이 바뀔 때만 멀리 있는 목표를 보낸다 → 메시지가 아주 적다 (서버 한도 절약)
 const joy = { x: 0, y: 0, on: false };
 let sentDir = null, sentYaw = 0, lastSteer = 0, lastSlide = 0;
+let appDir = null, appYaw = 0, unsent = false;   // 화면에 적용한 방향 (서버에 보낸 것과 따로)
 function dirVec(d) {
   const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);
   const Y = moveYaw();
@@ -232,25 +235,26 @@ function steer(t) {
   const p = posAt(me.mv, tn);
   const holdMs = 1500;   // 이 시간 동안은 서버가 되돌려 보내는 내 이동을 무시
   if (d === null) {
-    if (sentDir === null) return;
+    if (sentDir === null && appDir === null) return;
     // 입력이 끝남 → 그 자리에서 바로 멈추고 위치를 저장
     me.mv = { fx: p.x, fy: p.y, tx: p.x, ty: p.y, t0: tn, sp: PLAYER.speed };
     net.send({ t: 'move', x: +p.x.toFixed(2), y: +p.y.toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2), stop: 1 });
-    sentDir = null; lastSteer = t;
+    sentDir = null; appDir = null; unsent = false; lastSteer = t;
     S.steerUntil = performance.now() + holdMs;
     return;
   }
-  const changed = d !== sentDir || Math.abs(moveYaw() - sentYaw) > 0.12;
+  // 화면 속 내 이동은 방향을 바꾼 바로 그 프레임에 바뀌고, 서버에 알리는 것만 간격을 둔다 (예전엔 전송 간격만큼 늦게 반응)
+  const turned = d !== appDir || Math.abs(moveYaw() - appYaw) > 0.12;
+  const changed = turned || unsent;
   // 건물에 막혀 멈춰 있으면 벽을 따라 미끄러진다 (한 축으로만 이동해 본다)
   if (!changed && !p.moving && t - lastSteer >= 150 && t - lastSlide >= 150) {
     lastSlide = t;
     if (slide(me, p, d, t, tn)) return;
   }
+  const gap = S.slow ? USAGE.moveMinMsSlow : USAGE.moveMinMs + 50;
   const syncMs = S.slow ? USAGE.moveMinMsSlow : PLAYER.syncMs;
-  if (!changed && t - lastSteer < syncMs) return;                       // 1초마다 저장
-  if (changed && t - lastSteer < (S.slow ? USAGE.moveMinMsSlow : USAGE.moveMinMs + 50)) return;
-  lastSteer = t;
-  sentDir = d; sentYaw = moveYaw();
+  const due = t - lastSteer >= (changed ? gap : syncMs);   // 방향이 바뀌면 곧, 그대로면 1초마다
+  if (!turned && !due) return;
   ui.pending = null;
   const sa = d * (Math.PI / 8), sx = Math.cos(sa), sy = Math.sin(sa);
   // 화면 위쪽 = 카메라 앞쪽
@@ -259,12 +263,17 @@ function steer(t) {
   const dx = fwd[0] * -sy + right[0] * sx, dz = fwd[1] * -sy + right[1] * sx;
   const ahead = 40;
   const gx = p.x + dx * ahead, gy = p.y + dz * ahead;
-  const to = clipMove(p.x, p.y, gx, gy, !!(S.me && S.me.boat));
-  me.mv = { fx: +p.x.toFixed(2), fy: +p.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: tn, sp: PLAYER.speed };
+  if (turned || !p.moving) {
+    const to = clipMove(p.x, p.y, gx, gy, !!(S.me && S.me.boat));
+    me.mv = { fx: p.x, fy: p.y, tx: to.x, ty: to.y, t0: tn, sp: PLAYER.speed };
+    appDir = d; appYaw = Y; unsent = true;
+    cam.pan.x *= 0.3; cam.pan.y *= 0.3;
+  }
   me.g = null;
   S.steerUntil = performance.now() + holdMs;
+  if (!due) return;
+  lastSteer = t; sentDir = d; unsent = false;
   net.send({ t: 'move', x: +gx.toFixed(2), y: +gy.toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2) });
-  cam.pan.x *= 0.3; cam.pan.y *= 0.3;
 }
 // 조이스틱 (터치 기기)
 if (TOUCH) {
@@ -456,8 +465,8 @@ function perfCheck(dt) {
 
 // ---------- 루프 ----------
 let last = performance.now();
-let uiTimer = 0, miniTimer = 0;
-const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.bm.render(false), () => ui.hud.tick(), () => ui.cmd.render(false)];
+let uiTimer = 0, miniTimer = 0, uiStep = 0;
+const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.bm.render(false), () => ui.hud.tick(), () => ui.cmd.render(false), () => ui.goal.render()];
 function loop(ts) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (ts - last) / 1000);
@@ -504,12 +513,11 @@ function loop(ts) {
   if (!fpFrame(dt, ts)) scene.render(cam, ts / 1000, dt);
   if (S.you) {
     try { ui.tick(); ui.updateLabels(); } catch (e) { if (!loop.warned) { loop.warned = 1; console.error(e); } }
-    uiTimer += dt; miniTimer += dt;
-    if (uiTimer > 0.1) {
-      uiTimer = 0;
-      // 한 부분이 오류가 나도 나머지 화면·그림은 계속 (예전엔 한 곳 오류로 화면이 멈추고 깜빡였음)
-      for (const f of UI_STEPS) { try { f(); } catch (e) { if (!f.warned) { f.warned = 1; console.error(e); } } }
-    }
+    miniTimer += dt;
+    // UI 일은 프레임마다 하나씩 (0.1초마다 한꺼번에 하면 그 프레임만 늦어 걸음이 튄다)
+    // 한 부분이 오류가 나도 나머지 화면·그림은 계속
+    const f = UI_STEPS[uiStep = (uiStep + 1) % UI_STEPS.length];
+    try { f(); } catch (e) { if (!f.warned) { f.warned = 1; console.error(e); } }
     if (miniTimer > 0.2) { miniTimer = 0; ui.drawMini(); }
   }
 }

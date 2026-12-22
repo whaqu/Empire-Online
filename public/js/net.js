@@ -11,7 +11,12 @@ export class Net {
     this.paused = false;
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
-        this.hiddenTimer = setTimeout(() => { this.paused = true; if (this.ws) this.ws.close(1000, 'hidden'); }, 60000);
+        // 캐거나 짓는 중이면 끊지 않는다 (조용한 연결은 서버가 잠들어 사용량이 들지 않음)
+        const nap = () => {
+          if (this.busy && this.busy()) { this.hiddenTimer = setTimeout(nap, 60000); return; }
+          this.paused = true; if (this.ws) this.ws.close(1000, 'hidden');
+        };
+        this.hiddenTimer = setTimeout(nap, 60000);
       } else {
         clearTimeout(this.hiddenTimer);
         if (this.paused) { this.paused = false; this.connect(); }

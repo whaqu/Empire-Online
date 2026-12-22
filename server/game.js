@@ -340,7 +340,7 @@ export class Game {
     this.usageTick(now, 'conn');
     this.restOnEnter(p, now);
     const old = this.online.get(pid);
-    if (old && old !== conn) { old.att = {}; old.close(4002, 'replaced'); }
+    if (old && old !== conn) { this.holdGather(p, old, now); old.att = {}; old.close(4002, 'replaced'); }
     let sp = null;
     if (fresh) { sp = this.spawnFor(p, now); p.x = sp.x; p.y = sp.y; this.mark('p:' + pid); }
     conn.att = { pid, mv: { fx: p.x, fy: p.y, tx: p.x, ty: p.y, t0: now, sp: PLAYER.speed }, g: null };
@@ -355,6 +355,29 @@ export class Game {
     }
     if (inside) this.goInside(p, conn, inside.i, inside.s, now, inside.spawn);
     else this.broadcast({ t: 'pl', p: this.pubPlayer(pid) }, pid);
+    this.resumeGather(p, conn, now, fresh);
+  }
+
+  // 연결이 끊길 때: 지금까지 캔 것은 바로 주고, 캐던 곳을 적어 둔다
+  holdGather(p, conn, now) {
+    const g = conn.att && conn.att.g;
+    if (!g) return;
+    this.settleGather(p, conn, now);
+    p.job = { node: g.node, at: now };
+    this.mark('p:' + p.id);
+  }
+  // 다시 들어왔을 때: 끊긴 동안 캔 것까지 이어서. 페이지를 새로 열었으면(자리가 바뀜) 캔 것만 준다
+  resumeGather(p, conn, now, fresh) {
+    const job = p.job;
+    if (!job) return;
+    delete p.job;
+    this.mark('p:' + p.id);
+    if (conn.att.in || !nodeById(job.node) || this.nodeGone(job.node) || !this.canGatherNode(p, nodeById(job.node))) return;
+    conn.att.g = { node: job.node, t0: job.at, ev: [] };
+    conn.saveAtt();
+    if (fresh) { this.settleGather(p, conn, now); return; }
+    this.broadcast({ t: 'g', id: p.id, node: job.node, mv: conn.att.mv }, p.id);
+    conn.send({ t: 'g', id: p.id, node: job.node, mv: conn.att.mv, ev: [], t0: job.at });
   }
 
   close(conn, now) {
@@ -365,7 +388,7 @@ export class Game {
     for (const [id, t] of this.trades) if (t.from === pid || t.to === pid) this.trades.delete(id);
     p.lastIn = conn.att.in ? { i: conn.att.in.i, s: conn.att.in.s } : null;
     this.leaveBuilding(p, conn);
-    this.settleGather(p, conn, now);
+    this.holdGather(p, conn, now);
     const pos = posAt(conn.att.mv, now);
     p.x = pos.x; p.y = pos.y;
     p.off = now;   // 쉬는 시간 재기 (쉬고 온 보너스)·접속자 수 유예
@@ -502,7 +525,10 @@ export class Game {
       conn.bud = Math.min(cap, (conn.bud === undefined ? cap : conn.bud) + PLAYER.speed * PLAYER.syncRate * dt);
       conn.budT = now;
       const dev = Math.hypot(m.px - pos.x, m.py - pos.y);
-      if (dev <= conn.bud + 0.5 && walkable(m.px, m.py, !!p.boat)) { conn.bud -= dev; pos = { x: m.px, y: m.py }; }
+      const ok = dev <= conn.bud + 0.5;
+      const near = ok && !walkable(m.px, m.py, !!p.boat) ? clipMove(pos.x, pos.y, m.px, m.py, !!p.boat) : null;   // 모서리를 살짝 스친 경우
+      if (ok && !near) { conn.bud -= dev; pos = { x: m.px, y: m.py }; }
+      else if (near && Math.hypot(near.x - m.px, near.y - m.py) <= 0.4) { conn.bud -= dev; pos = near; }
       else conn.send({ t: 'fix', mv: { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +pos.x.toFixed(2), ty: +pos.y.toFixed(2), t0: now, sp: PLAYER.speed } });
     }
     // 멈춤 명령은 서버가 아는 현재 위치에서 그대로 멈춘다(지연 때문에 뒤로 되돌아가지 않게)

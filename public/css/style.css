@@ -511,3 +511,20 @@ body.lite #sheet, body.lite #fxbar, body.lite #buildbar, body.lite #cmdbar, body
 /* 메뉴 탭: 세로로 쌓여 잘리던 것 → 가로로, 좁으면 두 줄 */
 #hubtabs { flex: 0 0 auto; }
 #hubtabs .hubtabs { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* 자원 모으기 현황판 (js/goal.js): 퀘스트 카드 아래 */
+#goal { position: fixed; z-index: 19; left: 8px; top: 140px; width: 230px; padding: 7px 9px; background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r); box-shadow: var(--ui-sh); color: var(--ui-txt); font-size: 12.5px; max-height: 40vh; overflow-y: auto; }
+#goal .gh { display: flex; align-items: center; gap: 6px; }
+#goal .gh b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ui-acc); }
+#goal .gh button { background: none; border: 0; color: var(--ui-mut); cursor: pointer; padding: 2px 4px; }
+#goal small { color: var(--ui-mut); }
+#goal .gr { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 6px; width: 100%; background: none; border: 0; color: inherit; font: inherit; padding: 3px 0 0; cursor: pointer; text-align: left; }
+#goal .gr span { display: flex; align-items: center; gap: 4px; }
+#goal .gr em { font-style: normal; color: var(--bad); }
+#goal .gr.ok b { color: #9fe08a; }
+#goal .gr u { flex-basis: 100%; height: 4px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; text-decoration: none; }
+#goal .gr u i { display: block; height: 100%; background: linear-gradient(90deg, #e0a526, #ffd76a); }
+#goal .gdone { margin-top: 5px; color: #9fe08a; font-weight: 800; }
+.goalrow { margin-top: 6px; flex-basis: 100%; }
+body.buildmode #goal, body.fxmode #goal, body.cmdmode #goal, body.fbedit #goal, body.inside #goal, body.iedit #goal, body.touch.sheet-open #goal { display: none !important; }
+body.lite #goal { background-color: rgba(24, 20, 17, .92); }

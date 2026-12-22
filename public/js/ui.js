@@ -7,6 +7,7 @@ import {
   nodeById, islandAt, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs, chunk, CHUNKS_PER_ROW, PARCELS_PER_ROW,
 } from '../shared/world.js';
 import { armySize } from '../shared/combat.js';
+import { Goal, goalBtn } from './goal.js';
 import { onlineOf, S, now, myNation, nodeAmount } from './state.js';
 import { groundH } from './terrain.js';
 import { natMarketHtml, natLandHtml, natAction } from './natmarket-ui.js';
@@ -71,6 +72,7 @@ export class UI {
     setInterval(() => this.tickCd(), 500);
     this.shownGot = 0;
     this.gEv = [];
+    this.goal = new Goal(this);
     this.goldShown = null;
     this.qTargetAt = 0;
     scene.onHit = (p, nd) => this.onHit(p, nd);
@@ -396,7 +398,9 @@ export class UI {
     if (html) { const t = title.length > 9 ? title.slice(0, 9) + '…' : title; if (tab.dataset.t !== t) { tab.dataset.t = t; tab.textContent = '▸ ' + t; } }
     // 퀘스트 카드 오른쪽 빈 곳(미니맵 왼쪽까지)에 탭과 카드를 둔다
     const q = $('quest'), mini = $('mini');
-    const qr = q && !q.classList.contains('hidden') ? q.getBoundingClientRect() : null;
+    let qr = q && !q.classList.contains('hidden') ? q.getBoundingClientRect() : null;
+    const gr = $('goal') && $('goal').getBoundingClientRect();
+    if (qr && gr && gr.height) qr = { top: qr.top, left: qr.left, width: qr.width, right: qr.right, bottom: gr.bottom };
     const top = qr ? qr.top : ($('hud').getBoundingClientRect().bottom + 6);
     const left = qr ? qr.right + 8 : 8;
     const mr = mini ? mini.getBoundingClientRect() : null;
@@ -556,7 +560,7 @@ export class UI {
         const cost = levelCost(b.k, b.lv);
         const src = b.own ? me.bag : (S.nx ? S.nx.stock : {});
         body += `<div class="cost">업그레이드(${b.own ? '내 가방' : '국고'}): ${this.costHtml(cost, src)}</div>
-          <div class="row"><button class="btn primary" data-a="upgrade">⬆ 업그레이드</button></div>`;
+          <div class="row"><button class="btn primary" data-a="upgrade">⬆ 업그레이드</button></div>${goalBtn(def.name + ' 업그레이드', cost, b.own ? 'bag' : 'nation')}`;
       }
       if ((isOurs || isMine) && b.k !== 'capital' && b.k !== 'custom' && !v.au && (b.own ? b.own === S.you : n && n.emp === S.you)) body += '<div class="row"><button class="btn small danger" data-a="demolish">🗑 철거</button></div>';
       if (b.k === 'house' && !building) {
@@ -610,6 +614,7 @@ export class UI {
       <div class="cost">${this.costHtml(c, me.bag, me.gold)}</div>
       <div class="row"><input id="nname" maxlength="${NATION.nameMax}" placeholder="나라 이름" style="flex:1;min-width:140px">
       <button class="btn primary" data-a="found" ${okAll ? '' : 'disabled'}>건국</button></div>
+      ${goalBtn('건국하기', c, 'bag', { found: 1 })}
       ${okAll ? '' : '<small>돌·석탄은 바위지대(회색) 광맥에서 캐요.</small>'}`;
   }
 
@@ -771,12 +776,12 @@ export class UI {
         // 걸어 들어가는 건물: 땅 크기를 고른다 (밖 모양 = 안 모양, 크게 지을수록 방이 넓음)
         const opts = fbSizesFor(v, sel.slot);
         h += `<div class="item" style="flex-wrap:wrap"><div class="grow"><div class="name">${def.name} <small>${mineB ? '내 가방' : '국고'} · 걸어 들어가는 건물</small></div>
-          <div class="cost">${this.costHtml(def.cost, src)} <small>× 크기</small></div><small>${this.kindDesc(k)}</small></div>
+          <div class="cost">${this.costHtml(def.cost, src)} <small>× 크기</small></div><small>${this.kindDesc(k)}</small>${goalBtn(def.name + ' 짓기', def.cost, mineB ? 'bag' : 'nation')}</div>
           <div class="row" style="width:100%;display:flex;gap:5px;flex-wrap:wrap">${opts.map((o) => `<button class="btn small ${o.sz === '1' ? 'primary' : ''}" data-s="build" data-k="${k}" data-z="${o.sz}" data-s0="${o.s0}" ${o.ok ? '' : 'disabled'}>${FREEBUILD.sizes[o.sz].name.replace(/ \(.*\)/, '')} ×${WALKIN.costMult[o.sz]}</button>`).join('')}</div></div>`;
         continue;
       }
       h += `<div class="item"><div class="grow"><div class="name">${def.name} <small>${mineB ? '내 가방' : '국고'} · ${def.time}초</small></div>
-        <div class="cost">${this.costHtml(def.cost, src)}</div><small>${this.kindDesc(k)}</small></div>
+        <div class="cost">${this.costHtml(def.cost, src)}</div><small>${this.kindDesc(k)}</small>${goalBtn(def.name + ' 짓기', def.cost, mineB ? 'bag' : 'nation')}</div>
         <button class="btn small primary" data-s="build" data-k="${k}">짓기</button></div>`;
     }
     if (!isOurs) h += '<div class="item desc">나라를 세우면 공장·병영 같은 나라 건물도 지을 수 있어요.</div>';
@@ -794,6 +799,7 @@ export class UI {
       <div class="cost" style="font-size:14px">${this.costHtml(c, me.bag, me.gold)}</div>
       <div style="display:flex;gap:6px;margin-top:10px"><input id="nname" maxlength="${NATION.nameMax}" placeholder="나라 이름">
       <button class="btn primary" data-s="found" ${okAll ? '' : 'disabled'}>건국</button></div>
+      ${goalBtn('건국하기', c, 'bag', { found: 1 })}
       ${okAll ? '' : '<p class="desc">돌·석탄은 회색 바위지대 광맥에서 캐요.</p>'}`];
   }
 
@@ -956,7 +962,7 @@ export class UI {
       let h = `<p class="desc">아직 나라가 없어요. 기존 나라에 합류하거나 직접 건국하세요.</p>
         <h4>건국 조건</h4><div class="list"><div class="item"><div class="grow">
         <div class="cost">${S.parcels && [...S.parcels.values()].some((v) => v.o === 'p:' + S.you) ? '<span class="res">✔ 내 땅</span>' : '<span class="res lack">✘ 내 땅 (빈 땅을 눌러 사세요)</span>'}
-        ${this.costHtml(NATION.foundCost, me.bag, me.gold)}</div><small>내 땅을 누르고 "건국"을 누르세요.</small></div></div></div><h4>나라 목록</h4><div class="list">`;
+        ${this.costHtml(NATION.foundCost, me.bag, me.gold)}</div>${goalBtn('건국하기', NATION.foundCost, 'bag', { found: 1 })}<small>내 땅을 누르고 "건국"을 누르세요.</small></div></div></div><h4>나라 목록</h4><div class="list">`;
       if (!S.nations.size) h += '<div class="item desc">아직 나라가 없어요. 첫 제국을 세워보세요!</div>';
       for (const o of S.nations.values()) h += this.nationRow(o, true);
       return ['나라', h + '</div>'];
@@ -1248,7 +1254,7 @@ export class UI {
 
   // ---------- 서버 메시지 반응 ----------
   onMsg(m) {
-    if (m.t === 'g' && m.id === S.you) { this.gStart = now(); this.stopSent = false; this.shownGot = 0; this.gEv = (m.ev || []).map((e) => ({ ...e })); }
+    if (m.t === 'g' && m.id === S.you) { this.gStart = m.t0 || now(); this.stopSent = false; this.shownGot = 0; this.gEv = (m.ev || []).map((e) => ({ ...e })); }
     if (m.t === 'welcome') this.intro = performance.now();
     if (m.t === 'trade') { sfx.coin(); this.toast(`${m.o.fn}님이 거래를 제안했어요.`, 'news'); if (!this.panel) this.open('trade'); }
     if (m.t === 'fix' && m.tp) { this.cam.pan.x = 0; this.cam.pan.y = 0; this.cam.tx = m.mv.tx; this.cam.tz = m.mv.ty; this.scene.marker = null; }
