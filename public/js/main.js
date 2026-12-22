@@ -15,6 +15,7 @@ import { banner } from './fx.js';
 import { groundH } from './terrain.js';
 import { Interior } from './interior.js';
 import { stepMove } from './walk.js';
+import { speedAt } from '../shared/travel.js';
 import { FreeBuild } from './fbedit.js';
 
 const $ = (id) => document.getElementById(id);
@@ -216,28 +217,30 @@ function steer(t) {
   const dt = Math.min(0.1, Math.max(0, (t - lastT) / 1000));   // 화면이 그려지는 시각 기준 → 걸음이 고르다
   lastT = t;
   if (!me || !me.mv) return;
-  const d = wantedDir();
+  let d = wantedDir();
   const tn = now();
+  if (me.mv.sh && posAt(me.mv, tn).moving) { self = null; sentDir = null; S.self = null; return; }   // 배 타고 가는 중
   if (self && me.mv !== self.mv) self = null;   // 서버가 자리를 바로잡았거나 순간이동 → 거기서부터
   const p = self || posAt(me.mv, tn);
   S.self = null;
+  const sp = S.me && S.me.rd && S.me.rd.on ? speedAt(S.me.rd.k, p.x, p.y, S.you, S.me.n, S.parcels, S.nations) : PLAYER.speed;   // 말 타면 빠르게
   const holdMs = 1500;   // 이 시간 동안은 서버가 되돌려 보내는 내 이동을 무시
   if (d === null) {
     if (sentDir === null && !self) return;
     // 입력이 끝남 → 그 자리에서 바로 멈추고 위치를 저장
-    me.mv = { fx: p.x, fy: p.y, tx: p.x, ty: p.y, t0: tn, sp: PLAYER.speed };
+    me.mv = { fx: p.x, fy: p.y, tx: p.x, ty: p.y, t0: tn, sp };
     net.send({ t: 'move', x: +p.x.toFixed(2), y: +p.y.toFixed(2), px: +p.x.toFixed(2), py: +p.y.toFixed(2), stop: 1 });
     sentDir = null; self = null; lastSteer = t;
     S.steerUntil = performance.now() + holdMs;
     return;
   }
   const [dx, dz] = dirVec(d);
-  const to = stepMove(p.x, p.y, dx, dz, PLAYER.speed * (self ? dt : Math.min(dt, 0.02)), !!(S.me && S.me.boat));
+  const to = stepMove(p.x, p.y, dx, dz, sp * (self ? dt : Math.min(dt, 0.02)), !!(S.me && S.me.boat));
   const moved = Math.hypot(to.x - p.x, to.y - p.y);
   // 실제로 가는 방향 (벽을 따라 갈 때는 누른 방향과 다르다)
   const hx = moved > 1e-4 ? (to.x - p.x) / moved : dx, hz = moved > 1e-4 ? (to.y - p.y) / moved : dz;
   const head = Math.atan2(hz, hx);
-  me.mv = { fx: to.x, fy: to.y, tx: to.x + hx * 0.5, ty: to.y + hz * 0.5, t0: tn, sp: PLAYER.speed };
+  me.mv = { fx: to.x, fy: to.y, tx: to.x + hx * 0.5, ty: to.y + hz * 0.5, t0: tn, sp };
   self = { x: to.x, y: to.y, mv: me.mv };
   S.self = { x: to.x, y: to.y, moving: moved > 1e-4 };
   if (sentDir === null) { cam.pan.x *= 0.3; cam.pan.y *= 0.3; }
@@ -442,7 +445,7 @@ function perfCheck(dt) {
 // ---------- 루프 ----------
 let last = performance.now();
 let uiTimer = 0, miniTimer = 0, uiStep = 0;
-const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.pm.render(), () => ui.bm.render(false), () => ui.hud.tick(), () => ui.cmd.render(false), () => ui.goal.render()];
+const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.pm.render(), () => ui.ride.render(), () => ui.bm.render(false), () => ui.hud.tick(), () => ui.cmd.render(false), () => ui.goal.render()];
 function loop(ts) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (ts - last) / 1000);

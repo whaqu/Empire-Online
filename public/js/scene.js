@@ -12,6 +12,7 @@ import { WATER_Y, ChunkJob, chunksAround, groundH } from './terrain.js';
 import { S, now, nodeAmount } from './state.js';
 import { FxView } from './fxscene.js';
 import { boatModels } from './boats.js';
+import { TravelView } from './travelview.js';
 import { defenseModels } from './defmodels.js';
 
 const GRAY = hex('#9a927f');
@@ -114,6 +115,7 @@ export class Scene {
     this.dm = {};
     for (const k of [...TREES, ...ROCKS]) this.dm[k] = r.mesh(M[k], 4);
     this.fx = new FxView(r);   // 공장 기계
+    this.travel = new TravelView(r);   // 말·항구·배
     this.chunks = new Map(); this.jobs = new Map();
     this.visKey = '';
     this.nodeVer = -1;
@@ -325,6 +327,7 @@ export class Scene {
     for (const k of ['person', 'personTool', 'soldier', 'flag', 'shadow', 'smoke', 'slot', 'marker', 'chip', 'leaf', 'arrow', 'boat']) r.begin(m[k]);
     const nowActive = new Set();
     for (const k in this.dm) r.begin(this.dm[k]);
+    this.travel.begin(t, (x, z) => !this.view || inPoly(this.view, x, z), (id) => this.colorOf(id));
     for (const p of S.players.values()) {
       if (!p.mv) continue;
       const pos = (p.id === S.you && S.self) || posAt(p.mv, tn);
@@ -353,13 +356,16 @@ export class Scene {
       // 물 위 = 배를 탄 사람: 배가 물결에 흔들리고, 사람은 앉아 있다 (1인칭이어도 내 배는 보인다)
       if (tileAt(p.sx, p.sy) === T.WATER) {
         const bob = Math.sin(t * 2.1 + (p.sx + p.sy) * 0.3) * 0.04;
-        r.add(m.boat, p.sx, WATER_Y - 0.08 + bob, p.sy, p.rot, col[0], col[1], col[2], 1);
-        if (!(this.hideMe && p.id === S.you)) r.add(m.person, p.sx, WATER_Y + 0.02 + bob, p.sy, p.rot, col[0], col[1], col[2], 0.82, 0, 0, 0);
-        p.wy = WATER_Y + 0.02 + bob;
+        const big = this.travel.ship(p, col, bob);   // 페리·크루즈면 갑판에, 아니면 돛배에
+        const py = WATER_Y + (big ? 0.26 : 0.02) + bob;
+        if (!big) r.add(m.boat, p.sx, WATER_Y - 0.08 + bob, p.sy, p.rot, col[0], col[1], col[2], 1);
+        if (!(this.hideMe && p.id === S.you)) r.add(m.person, p.sx, py, p.sy, p.rot, col[0], col[1], col[2], 0.82, 0, 0, 0);
+        p.wy = py;
         continue;
       }
       if (this.hideMe && p.id === S.you) continue;   // 1인칭일 때 내 몸은 안 그림
-      const y = p.wy;
+      let y = p.wy;
+      if (p.rk) { y = this.travel.rider(p, y, col, t); p.wy = y; if (p.g == null) { r.add(m.person, p.sx, y - 0.14, p.sy, p.rot, col[0], col[1], col[2], 0.9, 0, 0, 0); continue; } }
       if (p.g != null) {
         nowActive.add(p.g);
         r.add(m.personTool, p.sx, y, p.sy, p.rot, col[0], col[1], col[2], 0.95, t * 7, 1, 1);
@@ -500,6 +506,7 @@ export class Scene {
     this.buildNodes(t * 1000);
     this.buildParcels(t * 1000);
     this.dynamic(t, dt);
+    this.travel.end();
     this.fx.update(t, (x, z) => !this.view || inPoly(this.view, x, z));
     this.frame++;
     // 그림자: 1인칭이면 3프레임에 한 번 (그림자 지도는 그대로 씀)
@@ -542,6 +549,7 @@ export class Scene {
     for (const k of BLOCK_KEYS) r.draw(m[k]);
     for (const sm of this.shells.values()) r.draw(sm);
     this.fx.draw();
+    this.travel.draw();
     // 건설 미리보기 (반투명, 지을 수 있으면 초록·안 되면 빨강)
     const gh = this.ghost;
     const drawGhost = () => {

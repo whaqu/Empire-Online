@@ -353,7 +353,7 @@ test('나라 땅 순간이동: 내 나라 땅만, 대기 시간 있음', () => {
   assert.ok(a.conn.last('fix').tp);
   a.send({ t: 'tp', x: fc.x, y: fc.y });
   assert.ok(a.conn.errs().some((m) => m.includes('초 뒤')), '대기 시간');
-  clock.advance(21000);
+  clock.advance(121000);   // 대기 120초
   a.send({ t: 'tp', x: fc.x, y: fc.y });
   assert.equal(a.conn.errs().filter((m) => m.includes('초 뒤')).length, 1);
 });

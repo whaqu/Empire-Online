@@ -6,6 +6,7 @@ export const S = {
   you: null, self: null, offset: 0, steerUntil: 0, me: null, nx: null, slow: false,
   players: new Map(), nations: new Map(), parcels: new Map(), nodes: new Map(),
   forts: [], marches: new Map(), trades: new Map(), armies: new Map(), shots: [], feed: [],
+  ports: {},   // 섬 번호 → 항구 단계
   placed: new Map(),   // 놓은 나무·광맥 id → { k, by }
   ver: 0, nodeVer: 0, plantVer: 0, parcelVer: 0, inside: null,
   listeners: [],
@@ -61,6 +62,7 @@ export function apply(m) {
       S.placed.clear();
       for (const [id, a, t, g, pl, by] of m.nodes) { if (pl && !g) { S.placed.set(id, { k: pl, by }); if (addPlanted(id, pl)) S.plantVer++; } S.nodes.set(id, g ? { a, t, g } : { a, t }); }
       S.forts = m.forts;
+      S.ports = m.ports || {};
       S.marches.clear();
       for (const mr of m.marches) S.marches.set(mr.id, mr);
       S.armies.clear();
@@ -70,6 +72,8 @@ export function apply(m) {
     }
     case 'pl': S.players.set(m.p.id, { ...(S.players.get(m.p.id) || {}), ...m.p }); break;
     case 'bye': S.players.delete(m.id); break;
+    case 'ports': S.ports = m.ports; break;
+    case 'ride': { const p = S.players.get(m.id); if (p) p.rk = m.k; break; }
     case 'mv': {
       const p = S.players.get(m.id);
       // 내 이동은 브라우저가 이미 처리 중이다 → 서버가 되돌려 보낸 내 이동은 잠시 무시 (되감김 방지)

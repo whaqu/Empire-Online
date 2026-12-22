@@ -1,13 +1,15 @@
 // 건설 모드: 종류별 건물 목록 → 고르면 땅 칸 위에 실제 모양이 반투명하게 → 칸을 누르고 「여기에 짓기」.
 // 판정은 서버(c_build). 여기서는 고르기·미리보기·명령만.
-import { BUILDINGS, FREEBUILD, WALKIN, NATION, RES } from '../shared/data.js';
+import { BUILDINGS, FREEBUILD, WALKIN, NATION, RES, PLANT, PORT } from '../shared/data.js';
 import { parcelIndex, parcelOrigin, slotCenter } from '../shared/world.js';
+import { harborList } from '../shared/travel.js';
 import { walkinGeo } from '../shared/interior.js';
 import { regionSlots } from '../shared/freebuild.js';
 import { S, myNation } from './state.js';
 import { goalBtn } from './goal.js';
 
 const CATS = [
+  ['grow', '🌱 묘목·광맥', []],
   ['home', '🏠 주거', ['house', 'farm']],
   ['make', '⚒ 생산', ['warehouse', 'sawmill', 'smelter', 'workshop', 'mill']],
   ['shop', '🛒 상업', ['shop', 'tavern']],
@@ -28,6 +30,7 @@ export class BuildMode {
     this.el.addEventListener('click', (e) => this.click(e));
     window.addEventListener('keydown', (e) => { if (this.active && e.key === 'Escape') this.close(); });
   }
+  harbor() { return harborList().findIndex((h) => h.parcel === this.i); }
   // 이 땅에서 내가 지을 수 있는 종류와 재료 출처
   rules() {
     const v = S.parcels.get(this.i), n = myNation();
@@ -64,7 +67,7 @@ export class BuildMode {
     const o = parcelOrigin(this.i), half = 4;
     return Math.min(1, Math.floor((x - o.x) / half)) + 2 * Math.min(1, Math.floor((z - o.y) / half));
   }
-  hover(x, z) { if (!this.active) return; const s = this.slotOf(x, z); if (s !== null && s !== this.slot) { this.hoverSlot = s; this.updateGhost(s); } }
+  hover(x, z) { if (!this.active) return; const s = this.slotOf(x, z); if (this.cat !== 'grow' && s !== null && s !== this.slot) { this.hoverSlot = s; this.updateGhost(s); } }
   tap(x, z) {
     const s = this.slotOf(x, z);
     if (s === null) { this.ui.toast('이 땅 안의 칸을 눌러 주세요.', 'err'); return; }
@@ -126,6 +129,12 @@ export class BuildMode {
     else if (a === 'sz') this.sz = b.dataset.z;
     else if (a === 'go') { this.build(); return; }
     else if (a === 'done') { this.close(); return; }
+    else if (a === 'place') {
+      const key = b.dataset.k === 'vein' ? 'prospector' : 'sapling';
+      if (!(S.me.bag[key] > 0)) { this.ui.toast('중앙 마을 시장에서 먼저 사세요.', 'err'); return; }
+      this.close(); this.ui.pm.open(b.dataset.k); return;
+    }
+    else if (a === 'port') { this.ui.send({ t: 'port', k: this.harbor() }); return; }
     else if (a === 'fx') { this.close(); this.ui.fxe.open(this.i); return; }
     else if (a === 'fb') { this.close(); this.ui.sel = { type: 'parcel', i: this.i, slot: this.slot ?? 0 }; this.ui.open('build'); return; }
     this.updateGhost(); this.render(true);
@@ -137,9 +146,13 @@ export class BuildMode {
     const { n } = this.rules();
     const cats = CATS.map(([c, name]) => `<button class="bcat ${this.cat === c ? 'on' : ''}" data-b="cat" data-c="${c}">${name}</button>`).join('');
     let cards = '';
-    if (this.cat === 'etc') {
+    if (this.cat === 'grow') {
+      const card = (kind, key, icon, name, sub) => { const c = S.me.bag[key] || 0; return `<button class="bcard ${c ? '' : 'locked'}" data-b="place" data-k="${kind}"><span class="bi">${icon}</span><b>${name}</b><small>${c ? `<i class="ri ri-${key}"></i>${c}개 · ${sub}` : '중앙 시장에서 사요'}</small></button>`; };
+      cards = card('tree', 'sapling', '🌱', '묘목 심기', `${Math.round(PLANT.chance * 100)}% 확률`) + card('vein', 'prospector', '⛏', '광맥 탐사', '랜덤 광맥');
+    } else if (this.cat === 'etc') {
       const fbOk = !n || n.emp === S.you || (n.fbok || []).includes(S.you);
       cards = `<button class="bcard" data-b="fx"><span class="bi">🏭</span><b>공장·농장·철도</b><small>채굴기·컨베이어·밭·선로·역</small></button>
+        ${this.harbor() >= 0 ? `<button class="bcard" data-b="port"><span class="bi">⚓</span><b>항구</b><small>${PORT.levels[S.ports[this.harbor()] || 0] ? `${PORT.levels[S.ports[this.harbor()] || 0].name} · 항구 표지판 근처에서` : '가장 큰 항구예요'}</small></button>` : ''}
         ${fbOk ? '<button class="bcard" data-b="fb"><span class="bi">🧱</span><b>자유 건축</b><small>블록으로 원하는 모양</small></button>' : ''}`;
     } else {
       for (const k of CATS.find((c) => c[0] === this.cat)[2]) {
@@ -153,11 +166,12 @@ export class BuildMode {
       }
     }
     const def = BUILDINGS[this.k], c = this.can();
-    const sizes = def.walkin && this.cat !== 'etc' ? `<div class="bsz">${Object.keys(FREEBUILD.sizes).map((z) => `<button class="btn small ${this.sz === z ? 'primary' : ''}" data-b="sz" data-z="${z}">${FREEBUILD.sizes[z].name.replace(/ \(.*\)/, '')} ×${WALKIN.costMult[z]}</button>`).join('')}</div>` : '';
-    const info = this.cat === 'etc' ? '' : `<div class="binfo"><b>${ICON[this.k] || ''} ${def.name}</b> · ${this.ui.kindDesc(this.k) || ''} · ${def.time}초 · ${c.src === 'nation' || (!c.ok && this.allowed(this.k) === 'nation') ? '국고' : '내 가방'}</div>`;
-    const go = this.cat === 'etc' ? '' : `<button class="btn ${c.ok ? 'primary' : ''} bgo" data-b="go" ${c.ok ? '' : 'disabled'}>${c.ok ? '🔨 여기에 짓기' : this.slot === null ? '👆 땅의 칸을 누르세요' : esc(c.why)}</button>`;
+    const plain = this.cat === 'etc' || this.cat === 'grow';   // 건물이 아닌 칸
+    const sizes = def.walkin && !plain ? `<div class="bsz">${Object.keys(FREEBUILD.sizes).map((z) => `<button class="btn small ${this.sz === z ? 'primary' : ''}" data-b="sz" data-z="${z}">${FREEBUILD.sizes[z].name.replace(/ \(.*\)/, '')} ×${WALKIN.costMult[z]}</button>`).join('')}</div>` : '';
+    const info = plain ? '' : `<div class="binfo"><b>${ICON[this.k] || ''} ${def.name}</b> · ${this.ui.kindDesc(this.k) || ''} · ${def.time}초 · ${c.src === 'nation' || (!c.ok && this.allowed(this.k) === 'nation') ? '국고' : '내 가방'}</div>`;
+    const go = plain ? '' : `<button class="btn ${c.ok ? 'primary' : ''} bgo" data-b="go" ${c.ok ? '' : 'disabled'}>${c.ok ? '🔨 여기에 짓기' : this.slot === null ? '👆 땅의 칸을 누르세요' : esc(c.why)}</button>`;
     const src = this.allowed(this.k), mult = def.walkin ? WALKIN.costMult[this.sz] : 1;
-    const gather = this.cat === 'etc' || !src ? '' : goalBtn(def.name + ' 짓기', Object.fromEntries(Object.entries(def.cost).map(([r, x]) => [r, x * mult])), src);
+    const gather = plain || !src ? '' : goalBtn(def.name + ' 짓기', Object.fromEntries(Object.entries(def.cost).map(([r, x]) => [r, x * mult])), src);
     const html = `<div class="bhead"><b>🔨 건설</b><div class="bcats">${cats}</div><button class="btn small" data-b="done">닫기</button></div>
       <div class="bcards">${cards}</div>${info}${sizes}<div class="brow">${go}</div>${gather}`;
     if (force || html !== this.html) { this.html = html; this.el.innerHTML = html; }

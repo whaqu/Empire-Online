@@ -19,11 +19,13 @@ import { farm } from './farm.js';
 import { rail } from './rail.js';
 import { island } from './island.js';
 import { plant } from './plant.js';
+import { ride } from './ride.js';
+import { port } from './port.js';
 import { fair } from './fair.js';
 import { defend } from './defend.js';
 import { slave } from './slave.js';
 import { CATCHUP, gatherAmount, gatherSecs, VERSION, BOAT,
-  WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
+  WORLD, PLAYER, RIDE, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AI, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
 } from '../public/shared/data.js';
 import { hashPassword, randomHex, safeEqual, nameKey } from './auth.js';
@@ -388,6 +390,8 @@ export class Game {
     if (!pid || this.online.get(pid) !== conn) return;
     const p = this.players.get(pid);
     for (const [id, t] of this.trades) if (t.from === pid || t.to === pid) this.trades.delete(id);
+    this.settleSail(p, conn, now, true);
+    this.dismount(p, now);
     p.lastIn = conn.att.in ? { i: conn.att.in.i, s: conn.att.in.s } : null;
     this.leaveBuilding(p, conn);
     this.holdGather(p, conn, now);
@@ -410,10 +414,10 @@ export class Game {
   pubPlayer(pid) {
     const p = this.players.get(pid);
     const c = this.online.get(pid);
-    return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in), ...(p.ai ? { ai: 1 } : {}) };
+    return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in), ...(p.mount ? { rk: p.ride } : {}), ...(p.ai ? { ai: 1 } : {}) };
   }
   me(p) {
-    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null, sl: this.slaveOf(p), rest: Math.round(p.rest || 0) };
+    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null, sl: this.slaveOf(p), rest: Math.round(p.rest || 0), rd: this.rideInfo(p, this.now || Date.now()), nor: p.noRide ? 1 : 0 };
   }
 
   // ---------- 성장: 경험치·레벨·퀘스트 ----------
@@ -456,7 +460,7 @@ export class Game {
       id: n.id, name: n.name, color: n.color, emp: n.emperor, cap: n.capital, open: n.open,
       created: n.created, wars: n.wars, peace: n.peace || {},
       mem: n.members.map((id) => { const p = this.players.get(id); const sl = this.slaveOf(p); return { id, name: p ? p.name : '?', fame: p ? p.fame : 0, ...(sl ? { sl } : {}) }; }),
-      power: armySize(n.garrison), mp: this.militaryPower(n), fbok: n.fbok || [],
+      power: armySize(n.garrison), mp: this.militaryPower(n), fbok: n.fbok || [], ...(n.nr ? { nr: 1 } : {}),
     };
   }
   privNation(n, now) {
@@ -495,7 +499,7 @@ export class Game {
       t: 'welcome', ver: VERSION, now, you: p.id, players, nations, parcels, nodes, forts,
       marches: [...this.marches.values()].map((m) => this.pubMarch(m)),
       armies: [...this.armies.values()].map((a) => this.pubArmy(a)),
-      me: this.me(p), slow: this.usageLevel() >= 1,
+      ports: this.meta.ports || {}, me: this.me(p), slow: this.usageLevel() >= 1,
     };
     if (p.nation) snap.nx = this.privNation(this.nations.get(p.nation), now);
     return snap;
@@ -518,24 +522,27 @@ export class Game {
     if (!m.stop && now - last < minMs) return;
     conn.lastMove = now;
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
+    if (!this.settleSail(p, conn, now)) return;   // 배를 타는 중엔 못 움직인다
     this.settleGather(p, conn, now);
     let pos = posAt(conn.att.mv, now);
     // 브라우저가 알려 준 현재 위치(px,py)를 검증해서 받아들인다. 한도를 넘으면 서버 위치로 되돌린다.
     if (Number.isFinite(m.px) && Number.isFinite(m.py)) {
-      const cap = PLAYER.speed * PLAYER.syncCapSec;
+      const vmax = p.mount ? PLAYER.speed * RIDE[p.ride].speed : PLAYER.speed;
+      const cap = vmax * PLAYER.syncCapSec;
       const dt = Math.min(3000, now - (conn.budT || now)) / 1000;
-      conn.bud = Math.min(cap, (conn.bud === undefined ? cap : conn.bud) + PLAYER.speed * PLAYER.syncRate * dt);
+      conn.bud = Math.min(cap, (conn.bud === undefined ? cap : conn.bud) + vmax * PLAYER.syncRate * dt);
       conn.budT = now;
       const dev = Math.hypot(m.px - pos.x, m.py - pos.y);
       const ok = dev <= conn.bud + 0.5;
       const near = ok && !walkable(m.px, m.py, !!p.boat) ? clipMove(pos.x, pos.y, m.px, m.py, !!p.boat) : null;   // 모서리를 살짝 스친 경우
       if (ok && !near) { conn.bud -= dev; pos = { x: m.px, y: m.py }; }
       else if (near && Math.hypot(near.x - m.px, near.y - m.py) <= 0.4) { conn.bud -= dev; pos = near; }
-      else conn.send({ t: 'fix', mv: { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +pos.x.toFixed(2), ty: +pos.y.toFixed(2), t0: now, sp: PLAYER.speed } });
+      else conn.send({ t: 'fix', mv: { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +pos.x.toFixed(2), ty: +pos.y.toFixed(2), t0: now, sp: this.moveSpeed(p, pos.x, pos.y) } });
     }
     // 멈춤 명령은 서버가 아는 현재 위치에서 그대로 멈춘다(지연 때문에 뒤로 되돌아가지 않게)
     const to = m.stop ? { x: pos.x, y: pos.y } : clipMove(pos.x, pos.y, m.x, m.y, !!p.boat);
-    conn.att.mv = { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: now, sp: PLAYER.speed };
+    conn.att.mv = { fx: +pos.x.toFixed(2), fy: +pos.y.toFixed(2), tx: +to.x.toFixed(2), ty: +to.y.toFixed(2), t0: now, sp: this.moveSpeed(p, pos.x, pos.y) };
+    this.rideDrain(p, conn, pos, now);
     conn.saveAtt();
     this.broadcast({ t: 'mv', id: p.id, mv: conn.att.mv });
   }
@@ -571,6 +578,7 @@ export class Game {
     }
     this.settleGather(p, conn, now);
     conn.tpAt = now;
+    conn.att.sail = null; conn.att.rp = [best.x, best.y];
     conn.att.mv = { fx: best.x, fy: best.y, tx: best.x, ty: best.y, t0: now, sp: PLAYER.speed };
     conn.saveAtt();
     conn.send({ t: 'fix', tp: 1, mv: conn.att.mv });
@@ -728,6 +736,7 @@ export class Game {
     const nearAt = isWalkin(b) ? walkinGeo(m.i, m.s, b).door : slotCenter(m.i, m.s);
     if (!this.near(p, nearAt, isWalkin(b) ? 3 : WORLD.buildHalf + 3, now)) return '건물 앞으로 가까이 가야 해요.';
     this.settleGather(p, conn, now);
+    this.dismount(p, now);
     this.goInside(p, conn, m.i, m.s, now, null);
   }
 
@@ -1177,7 +1186,7 @@ export class Game {
     } else if (countOwned.length >= LAND.maxPerPlayer) return `개인은 최대 ${LAND.maxPerPlayer}필지까지예요.`;
     if (p.gold < info.price) return `돈이 부족해요 (${info.price}골드).`;
     p.gold -= info.price;
-    this.parcels.set(i, { o: owner, b: [null, null, null, null] });
+    this.parcels.set(i, { o: owner, b: [null, null, null, null], ...(!p.nation && p.noRide ? { nr: 1 } : {}) });
     this.mark('pc:' + i); this.mark('p:' + p.id);
     this.sendParcel(i);
     this.checkIslandAnnex(owner, i);   // 섬의 2/3를 사면 나머지 땅도 이 나라 것
@@ -1989,4 +1998,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave);
+Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port);

@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-22f';
+export const VERSION = '2026-12-22g';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -26,7 +26,7 @@ export const PLAYER = {
   syncCapSec: 2,        // 한꺼번에 인정하는 최대 이동 (초 단위)
   tradeRange: 8,        // 개인 거래는 서로 이 거리 안에 있어야 함 (타일)
   tradeExpireSec: 300,
-  tpCooldownSec: 20,    // 나라 땅 순간이동 대기 시간
+  tpCooldownSec: 120,   // 나라 땅 순간이동 대기 시간 (길게: 말·배 같은 교통을 쓰도록)
   rangeSlack: 0.8,      // 거리 판정 여유 (타일) — 위치 저장이 조금 늦어도 되게
 };
 
@@ -528,6 +528,20 @@ export const ISLANDS = [
 // 섬 편입: 한 나라가 섬의 살 수 있는 땅(필지)의 annexRate 이상을 가지면, 그 섬의 나머지 필지(물가·바다 포함)가 그 나라 땅이 된다.
 export const ISLAND_RULE = {
   annexRate: 2 / 3,
+};
+// 🐎 마차 상인(마을 동쪽)에서 사는 탈것. speed = 걷기 대비 배율, stamina = 달릴 수 있는 거리(타일), restSec = 빈 체력이 다 차는 시간
+export const RIDE = {
+  horse: { name: '말', cost: 800, speed: 1.8, stamina: 500, restSec: 180 },
+  cart: { name: '마차', cost: 1500, speed: 1.6, stamina: 1500, restSec: 360 },   // 말이 있어야 산다
+};
+export const HORSE = { minStart: 0.3, foods: ['bread', 'fish', 'wheat', 'potato', 'pumpkin'], feedSec: 45, feedMult: 4, feedMaxSec: 180 };   // 먹이 1개 = feedSec 동안 회복 feedMult 배
+// ⛴ 항구: 섬마다 정해진 자리의 땅을 가진 나라가 짓는다 (비용은 국고). 지으면 육지 맞은편에도 항구가 생긴다.
+export const PORT = {
+  levels: [
+    { name: '나룻배', speed: 5, gold: 1000, res: { wood: 100, stone: 50 } },
+    { name: '페리', speed: 9, gold: 3000, res: { plank: 80, iron: 30 } },
+    { name: '크루즈', speed: 15, gold: 8000, res: { plank: 200, iron: 80, parts: 20 } },
+  ],
 };
 export const BOAT = {
   cost: 400,          // 배 값 (중앙 시장에서 한 번 사면 계속 씀)

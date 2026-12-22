@@ -1,4 +1,5 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
+import { RideBar } from './travel-ui.js';
 import { PlantMode } from './plantmode.js';
 import { powerReason, CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT,
   WAR, levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, PLANT, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
@@ -45,6 +46,7 @@ export class UI {
     this.fxe = new FxEdit(this, scene);   // 공장 만들기
     this.bm = new BuildMode(this, scene);   // 건설 모드
     this.pm = new PlantMode(this, scene);   // 묘목·광맥 격자
+    this.ride = new RideBar(this);   // 말 타기·먹이
     // UI 시스템 v2: 행동 바·지휘 모드·모드 바·메뉴 허브 탭
     setupModeBar(this);
     this.hud = new Hud(this);
@@ -544,6 +546,11 @@ export class UI {
     const fsum = fxSummary(sel.i, v, this.scene);
     if (fsum) body += `<div class="desc">${fsum}</div>`;
     if (canWork && !v.au) body += `<div class="row"><button class="btn ${fsum ? 'primary' : ''}" data-a="fxedit">🏭 공장 만들기</button>${fsum ? '<button class="btn small" data-a="fxtake">📦 가져가기</button>' : ''}</div>`;
+    const nat = v.o.startsWith('n:') ? S.nations.get(v.o.slice(2)) : null;
+    if (v.o === 'p:' + S.you || (nat && nat.emp === S.you)) {
+      const off = nat ? nat.nr : v.nr;
+      body += `<div class="row"><button class="btn small" data-a="noride" data-on="${off ? 0 : 1}">${off ? '🚫 말 출입 금지 중 (눌러서 허용)' : '🐎 말 출입 허용 중 (눌러서 금지)'} · ${nat ? '나라 전체' : '내 땅 전부'}</button></div>`;
+    }
     if (b) {
       const def = BUILDINGS[b.k];
       const building = b.done > now();
@@ -696,6 +703,7 @@ export class UI {
     if (a === 'stall') { this.open('stall', `${sel.i}:${sel.slot}`); return; }
     if (a === 'fxedit') { this.fxe.open(sel.i); this.closeCtx && this.closeCtx(); return; }
     if (a === 'fxtake') { this.send({ t: 'fxtake', i: sel.i }); return; }
+    if (a === 'noride') { this.send({ t: 'noride', i: sel.i, on: +b.dataset.on }); return; }
     if (a === 'buildmode') { this.bm.open(sel.i, sel.slot); return; }
     if (a === 'sortie') { this.open('army', null, { ti: sel.i }); return; }
     if (a === 'fire') { this.send({ t: 'fire', i: sel.i, s: v0slot(sel) }); return; }
@@ -1274,7 +1282,7 @@ export class UI {
     if (m.t === 'g' && m.id === S.you) { this.gStart = m.t0 || now(); this.stopSent = false; this.shownGot = 0; this.gEv = (m.ev || []).map((e) => ({ ...e })); }
     if (m.t === 'welcome') this.intro = performance.now();
     if (m.t === 'trade') { sfx.coin(); this.toast(`${m.o.fn}님이 거래를 제안했어요.`, 'news'); if (!this.panel) this.open('trade'); }
-    if (m.t === 'fix' && m.tp) { this.cam.pan.x = 0; this.cam.pan.y = 0; this.cam.tx = m.mv.tx; this.cam.tz = m.mv.ty; this.scene.marker = null; }
+    if (m.t === 'fix' && m.tp) { this.cam.pan.x = 0; this.cam.pan.y = 0; this.cam.tx = m.mv.sh ? m.mv.fx : m.mv.tx; this.cam.tz = m.mv.sh ? m.mv.fy : m.mv.ty; this.scene.marker = null; }
     if (m.t === 'qdone') {
       const r = m.reward, q = QUESTS[m.i];
       sfx.quest(); confetti(60);

@@ -93,9 +93,8 @@ export function addPlanted(id, pl = 1) {
   const ch = chunk(cx, cy);
   const nd = {
     id, kind: NODE_KINDS[pl - 1] || 'tree', placed: true,   // pl: 1 나무, 2 바위, 3 석탄, 4 철광
-    x: x + 0.5 + (hash(x, y, seed + 3) - 0.5) * 0.5,
-    y: y + 0.5 + (hash(x, y, seed + 4) - 0.5) * 0.5,
-    s: 0.8 + hash(x, y, seed + 5) * 0.5,
+    x: x + 0.5, y: y + 0.5,   // 놓은 것은 격자 칸 정중앙에 딱
+    s: 0.9 + hash(x, y, seed + 5) * 0.15,
   };
   if (!plantedByChunk.has(key)) plantedByChunk.set(key, []);
   plantedByChunk.get(key).push(nd);
@@ -251,6 +250,7 @@ let fortDown = () => false;
 export function setFortDown(fn) { fortDown = fn; }
 export function propAt(x, y) {
   if (townHit(x - CENTER.x, y - CENTER.y)) return true;
+  if (Math.hypot(x - CENTER.x - 9.8, y - CENTER.y - 1.7) < 0.98) return true;   // 마차 상인 (shared/travel.js MERCHANT)
   if (!fortList || x < 0 || y < 0 || x >= S || y >= S) return false;
   const i = parcelIndex(x, y);
   for (const f of fortList) if (f.parcel === i) { const c = parcelCenter(i); return fortHit(x - c.x, y - c.y) && !fortDown(f.id); }
