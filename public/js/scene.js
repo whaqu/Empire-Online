@@ -3,6 +3,7 @@ import { NODES, FREEBUILD } from '../shared/data.js';
 import { unpackBlock, regionOrigin, regionDims } from '../shared/freebuild.js';
 import { BLOCK_KEYS } from './blocks.js';
 import { isWalkin, walkinGeo } from '../shared/interior.js';
+import { coverOf } from '../shared/palace.js';
 import { shellGeo, shellChimney, millHub } from './furniture.js';
 import { tileAt, T, buildingAt, builtAt, chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
 import { buildModels, hex } from './models.js';
@@ -271,19 +272,24 @@ export class Scene {
     const borders = [];
     this.emitters = [];
     const tn = now();
+    // 큰 궁전 안에서는 그 밑을 지나는 땅 경계선·말뚝을 그리지 않는다
+    const hv = S.inside && S.parcels.get(S.inside.i), hb = hv && hv.b[S.inside.s];
+    const inPalace = hb && hb.k === 'capital' && hb.x ? new Set(coverOf(S.inside.i, hb.x.sz)) : null;
     for (const [i, v] of S.parcels) {
       const o = parcelOrigin(i);
-      if (vp && !inPoly(vp, o.x + 4, o.y + 4)) continue;
+      if (vp && !inPoly(vp, o.x + 4, o.y + 4) && !v.b.some((b) => b && b.k === 'capital')) continue;   // 큰 궁전은 머리 필지가 화면 밖이어도 그린다
       const col = v.o.startsWith('n:') ? this.colorOf(v.o.slice(2)) : hex('#f4f1ea');
+      if (!inPalace || !inPalace.has(i)) {
       borders.push(...square(o.x, o.y, 8, col, 0.12));
       for (const [px, pz] of [[o.x + 0.15, o.y + 0.15], [o.x + 7.85, o.y + 0.15], [o.x + 7.85, o.y + 7.85], [o.x + 0.15, o.y + 7.85]]) r.add(m.post, px, groundH(px, pz) - 0.05, pz, 0, col[0], col[1], col[2], 1);
+      }
       v.b.forEach((b, s) => {
         if (!b) return;
         const c = slotCenter(i, s);
         const y = groundH(c.x, c.y) - 0.02;
         if (b.done > tn) { r.add(m.site, c.x, y, c.y, 0, col[0], col[1], col[2], 1); return; }
         if (b.k === 'custom') { if (b.cb) addBlocks(r, m, i, s, b.cb, v.o.startsWith('n:') ? col : ROOF); return; }
-        if (b.k === 'part') return;
+        if (b.k === 'part' || b.k === 'wing') return;
         if (isWalkin(b)) {
           const g = walkinGeo(i, s, b), gy = walkinFloorY(g);
           if (b.done > tn) { r.add(m.site, g.cx, gy - 0.05, g.cy, 0, col[0], col[1], col[2], 1.4); return; }

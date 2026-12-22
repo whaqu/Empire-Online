@@ -4,6 +4,7 @@
 // store: { put(key, obj), del(key) }   — 변경분만 쓴다
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
+import { palace } from './palace.js';
 import { gifts } from './gifts.js';
 import { checkLayout, furnitureOf, roomDims, isWalkin, walkinGeo, growOptions, starterFor } from '../public/shared/interior.js';
 import { regionSlots } from '../public/shared/freebuild.js';
@@ -86,6 +87,7 @@ export class Game {
     setMachineAt(machineCellFn(this.parcels));   // 공장 기계도 못 지나감
     this.purgeLegacy();
     this.giveAllGifts();
+    this.fitPalaces(Date.now());
   }
 
   loadRow(key, v) {
@@ -181,6 +183,7 @@ export class Game {
       if (Number.isInteger(m.i) && Number.isInteger(m.s) && m.t !== 'fbnew' && m.t !== 'build') {
         const pc = this.parcels.get(m.i), b = pc && pc.b[m.s];
         if (b && b.k === 'part') m.s = b.ref;
+        else if (b && b.k === 'wing') { m.i = b.pi; m.s = 0; }
       }
       const fn = this['c_' + m.t];
       if (typeof fn === 'function') {
@@ -457,7 +460,7 @@ export class Game {
   }
   pubNation(n) {
     return {
-      id: n.id, name: n.name, color: n.color, emp: n.emperor, cap: n.capital, open: n.open,
+      id: n.id, name: n.name, color: n.color, emp: n.emperor, cap: n.capital, move: n.move || null, open: n.open,
       created: n.created, wars: n.wars, peace: n.peace || {},
       mem: n.members.map((id) => { const p = this.players.get(id); const sl = this.slaveOf(p); return { id, name: p ? p.name : '?', fame: p ? p.fame : 0, ...(sl ? { sl } : {}) }; }),
       power: armySize(n.garrison), mp: this.militaryPower(n), fbok: n.fbok || [], ...(n.nr ? { nr: 1 } : {}),
@@ -827,6 +830,7 @@ export class Game {
     if (!at) return;
     const b = at.b;
     if (!roomDims(b.k, b.x)) return;
+    if (b.k === 'capital') return '궁전은 업그레이드하면 층과 크기가 커져요.';
     if (!this.canFurnish(p, at.pc, b, now)) return '이 건물은 증축할 권한이 없어요.';
     const x = { ...(b.x || {}) };
     const used = ((x.fl || 1) - 1) + (x.ext || 0) + (x.grow || 0);
@@ -1207,7 +1211,7 @@ export class Game {
     if (pc.o === 'p:' + p.id) kind = 'p';
     else if (n && pc.o === 'n:' + n.id && n.emperor === p.id) kind = 'n';
     if (!kind) return { err: '내 땅(또는 황제의 나라 땅)만 팔 수 있어요.' };
-    if (pc.b.some((b) => b && b.k === 'capital')) return { err: '궁전이 있는 땅은 팔 수 없어요.' };
+    if (pc.b.some((b) => b && (b.k === 'capital' || b.k === 'wing'))) return { err: '궁전이 있는 땅은 팔 수 없어요.' };
     return { pc, kind, n };
   }
 
@@ -1368,8 +1372,8 @@ export class Game {
       wars: {}, peace: {}, req: {},
     };
     let csz = '1', s0 = slot;
-    // 궁전은 가로 2칸(남는 칸에 공장 등을 지을 수 있게), 안 되면 세로 2칸, 1칸. 증축으로 더 넓힐 수 있다
-    for (const [z, q] of [['h', slot - (slot % 2)], ['v', slot % 2]]) { const sl = regionSlots(z, q); if (sl && sl.includes(slot) && sl.every((x) => x === slot || !pc.b[x])) { csz = z; s0 = q; break; } }
+    // 궁전은 한 필지를 통째로. 땅에 다른 건물·기계가 있으면 남는 칸만 (나중에 업그레이드·이사로 넓어진다)
+    for (const [z, q] of [['all', 0], ['h', slot - (slot % 2)], ['v', slot % 2]]) { const sl = regionSlots(z, q); if (sl && sl.includes(slot) && sl.every((x) => (x === slot || !pc.b[x]) && !(pc.fx && pc.fx.m.some((mm) => (mm[0] >> 2) + 2 * (mm[1] >> 2) === x)))) { csz = z; s0 = q; break; } }
     for (const x of regionSlots(csz, s0)) pc.b[x] = x === s0 ? { k: 'capital', lv: 1, done: now, x: { sz: csz }, by: p.id, bn: p.name } : { k: 'part', ref: s0, lv: 1, done: 0 };
     this.nations.set(id, n);
     this.joinParcels(p, n);
@@ -1601,6 +1605,7 @@ export class Game {
     if (!b) return;
     if (pc.au) return '경매 중인 땅의 건물은 업그레이드할 수 없어요.';
     const def = BUILDINGS[b.k];
+    if (b.k === 'capital') return this.upgradePalace(p, m, now);
     if (b.done > now) return '아직 짓는 중이에요.';
     if (b.lv >= def.maxLevel) return '최고 단계예요.';
     const cost = levelCost(b.k, b.lv);
@@ -1803,7 +1808,7 @@ export class Game {
 
   // 도착한 행군 처리 (명령·알람 때마다 호출)
   processDue(now) {
-    let any = false;
+    let any = this.finishMoves(now);
     for (const mr of [...this.marches.values()].sort((a, b) => a.arr - b.arr)) {
       if (mr.arr > now) continue;
       any = true;
@@ -1932,7 +1937,7 @@ export class Game {
       if (v.o !== 'n:' + def.id) continue;
       v.o = 'n:' + att.id;
       const old = v.b.slice();
-      v.b = v.b.map((b, q, all) => (b && (b.k === 'capital' || (b.k === 'part' && all[b.ref] && all[b.ref].k === 'capital')) ? null : b));
+      v.b = v.b.map((b, q, all) => (b && (b.k === 'capital' || b.k === 'wing' || (b.k === 'part' && all[b.ref] && all[b.ref].k === 'capital')) ? null : b));
       this.returnStalls(old.filter((b) => b && !v.b.includes(b)));
       this.mark('pc:' + i);
       this.sendParcel(i);
@@ -1981,7 +1986,7 @@ export class Game {
     let t = Infinity;
     for (const mr of this.marches.values()) t = Math.min(t, mr.arr);
     for (const i of this.auctions) { const pc = this.parcels.get(i); if (pc && pc.au) t = Math.min(t, pc.au.end); }
-    t = Math.min(t, this.nextRent());
+    t = Math.min(t, this.nextRent(), this.nextMove());
     if (this.warAwake()) t = Math.min(t, (this.warLast || this.now || Date.now()) + WAR.tickMs);
     if (!this.aiOff && this.aiAwake()) t = Math.min(t, (this.aiLast || 0) + AI.thinkMs);
     return t;
@@ -1998,4 +2003,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port);
+Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port, palace);

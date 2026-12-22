@@ -11,7 +11,7 @@ export const stall = {
   // 그 건물 안에 있거나 벽 가까이 있어야 한다
   stallAt(p, m, now, conn) {
     const pc = this.parcels.get(m.i), b = pc && pc.b[m.s];
-    if (!b || !BUILDINGS[b.k] || b.k === 'part' || b.k === 'wall') return null;
+    if (!b || !BUILDINGS[b.k] || b.k === 'part' || b.k === 'wing' || b.k === 'wall') return null;
     if (b.done > now) return null;
     const inside = conn && conn.att.in && conn.att.in.i === m.i && conn.att.in.s === m.s;
     if (!inside) {

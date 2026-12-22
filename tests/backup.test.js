@@ -5,7 +5,7 @@ import { openTables, runWorldOp, loadBackup, shiftTimes, WORLD_OP } from '../ser
 import { Game } from '../server/game.js';
 import { PLAYER, NATION } from '../public/shared/data.js';
 import * as W from '../public/shared/world.js';
-import { setup, fakeConn } from './helpers.js';
+import { setup, fakeConn, halfPalace } from './helpers.js';
 
 function openDb() {
   const d = new DatabaseSync(':memory:');
@@ -26,6 +26,7 @@ function world(db) {
   const c = W.parcelCenter(pi); teleport(a, c.x, c.y);
   a.p.gold = 5000; a.send({ t: 'land', i: pi }); Object.assign(a.p.bag, NATION.foundCost); a.send({ t: 'found', name: '옛나라', i: pi });
   const n = game.nations.get(a.p.nation); n.stock.wood = 123;
+  halfPalace(game, pi);
   const s = game.parcels.get(pi).b.findIndex((x) => !x);
   game.parcels.get(pi).b[s] = { k: 'house', lv: 1, done: 0, x: { sz: '1' }, own: a.p.id, rs: [{ p: b.p.id, pn: '세입자', k: 'tenant', rent: 10, per: 1, next: clock.now + 3600e3 }] };
   b.p.gold = 1000; game.mark('pc:' + pi); game.mark('p:' + b.p.id); game.mark('p:' + a.p.id); game.mark('n:' + n.id); game.flush();

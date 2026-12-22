@@ -1,7 +1,7 @@
 // 건물 내부 규칙: 서버 검증과 클라이언트 화면이 같은 코드를 쓴다.
 // 방은 원점 중심, x ∈ [-W/2, W/2], z ∈ [-D/2, D/2]. 문은 1층 +z 벽 가운데.
 // 가구 한 개 = [종류, x, z, 회전(0~3), 층, 색]
-import { INTERIOR, FURNITURE, FURN_COLORS, WALKIN, BUILDINGS, WORLD, FREEBUILD } from './data.js';
+import { INTERIOR, FURNITURE, FURN_COLORS, WALKIN, BUILDINGS, WORLD, FREEBUILD, sizeInfo } from './data.js';
 import { regionSlots } from './freebuild.js';
 
 // 걸어 들어가는 건물인가 (크기가 정해진 집·상점·주점)
@@ -18,7 +18,7 @@ export function walkinGeo(i, s0, b) {
   const R = roomDims(b.k, b.x), K = WALKIN.scale, P = WORLD.parcel, half = P / 2;
   const row = WORLD.size / P;
   const ox = (i % row) * P + (s0 % 2) * half, oy = Math.floor(i / row) * P + Math.floor(s0 / 2) * half;
-  const z = FREEBUILD.sizes[b.x.sz];
+  const z = sizeInfo(b.x.sz);
   const cx = ox + z.cols * half / 2, cy = oy + z.rows * half / 2;
   const hw = (R.W / 2 + WALKIN.wall) * K, hd = (R.D / 2 + WALKIN.wall) * K;
   return { K, cx, cy, hw, hd, R, door: { x: cx, y: cy + hd }, doorHalf: INTERIOR.doorW / 2 * K };
@@ -35,8 +35,8 @@ export function roomDims(kind, x) {
   const fl = (x && x.fl) || 1;
   if (x && x.sz && BUILDINGS[kind] && BUILDINGS[kind].walkin) {
     // 땅 크기에서 바로 계산: 칸 4타일 → 안 단위, 벽·여유를 뺀다
-    const z = FREEBUILD.sizes[x.sz], per = (WORLD.parcel / 2) / WALKIN.scale, cut = 2 * (WALKIN.wall + WALKIN.margin);
-    return { W: +(z.cols * per - cut).toFixed(3), D: +(z.rows * per - cut).toFixed(3), floors: fl, H: INTERIOR.height };
+    const z = sizeInfo(x.sz), per = (WORLD.parcel / 2) / WALKIN.scale, cut = 2 * (WALKIN.wall + WALKIN.margin);
+    return { W: +(z.cols * per - cut).toFixed(3), D: +(z.rows * per - cut).toFixed(3), floors: fl, H: INTERIOR.height, royal: kind === 'capital' };
   }
   const base = INTERIOR.size[kind];
   if (!base) return null;
@@ -52,7 +52,7 @@ export function fixedOf(kind, x) {
     { k: 'counter', x: 0, z: -R.D / 2 + 1.75, w: Math.min(6.4, R.W - 1.4), d: 0.9 },
     { k: 'shopshelf', x: 0, z: -R.D / 2 + 0.25, w: Math.min(6, R.W - 0.6), d: 0.45 },
   ];
-  if (kind === 'capital') return [{ k: 'throne', x: 0, z: -R.D / 2 + 1.0, w: 2.4, d: 1.4 }];
+  if (kind === 'capital') return royalFixed(R);
   // 작업 건물: 안쪽 벽에 붙여 놓는다 (작은 방이면 줄여서)
   const back = (w, d) => -R.D / 2 + 0.15 + d / 2;
   if (kind === 'sawmill') return [{ k: 'sawbench', x: 0, z: back(3.6, 1.5), w: Math.min(3.6, R.W - 0.3), d: 1.5 }];
@@ -83,6 +83,7 @@ export function clerkSpotOf(kind, x) {
 }
 // 창문 자리 (안·밖이 같은 곳에): { side: 'f'|'l'|'r'|'b', p: 벽 위치, f: 층 }
 export function windowsOf(R, f) {
+  if (R.royal) return royalWindows(R, f);
   const out = [], dw = INTERIOR.doorW;
   if (f === 0) {
     const off = dw / 2 + Math.min(1.3, (R.W - dw) / 4);
@@ -96,6 +97,56 @@ export function windowsOf(R, f) {
     for (const sd of ['l', 'r']) if (sd !== st || R.floors <= 1 || f === R.floors - 1) out.push({ side: sd, p: R.D >= 7 ? -R.D / 4 : -0.3 });
   }
   if (R.W >= 7) out.push({ side: 'b', p: R.W / 4 });
+  return out;
+}
+
+// 궁전 창문: 벽마다 일정한 간격. 정문, 옥좌 뒤, 계단 벽은 비운다
+function royalWindows(R, f) {
+  const out = [], dw = INTERIOR.doorW;
+  const row = (side, L, skip) => {
+    const n = Math.max(2, Math.round(L / 2.8));
+    for (let i = 0; i < n; i++) { const p = +(-L / 2 + (i + 0.5) * L / n).toFixed(3); if (!skip(p)) out.push({ side, p }); }
+  };
+  row('f', R.W, (p) => f === 0 && Math.abs(p) < dw / 2 + 0.7);
+  row('b', R.W, (p) => f === 0 && Math.abs(p) < 2.6);
+  // 계단은 문 쪽 절반의 옆벽에 있다
+  for (const sd of ['l', 'r']) row(sd, R.D, (p) => R.floors > 1 && p > R.D / 2 - 6.4);
+  return out;
+}
+// 궁전 설치물: 1층 옥좌의 방(융단·기둥·갑옷·화로), 2층 연회장, 3층 왕의 침전
+export function royalFixed(R) {
+  const { W, D } = R, back = -D / 2, big = W > 12;
+  const out = [
+    { k: 'throne', x: 0, z: back + 1.0, w: 2.4, d: 1.4 },
+    { k: 'carpet', x: 0, z: (back + 2.0 + D / 2 - 0.3) / 2, w: big ? 2.6 : 1.8, d: D - 2.3, flat: true },
+  ];
+  const sx = big ? 3.2 : 2.35;
+  // 기둥: 계단 자리(양 옆벽)를 피해 융단 양쪽에 두 줄
+  for (let z = back + 2.4; z <= D / 2 - 2.2; z += 3.1) for (const s of [-1, 1]) {
+    out.push({ k: 'pillar', x: s * sx, z, w: 0.6, d: 0.6 });
+    if (W > 16) out.push({ k: 'pillar', x: s * 6.4, z, w: 0.6, d: 0.6 });
+  }
+  for (const s of [-1, 1]) {
+    out.push({ k: 'brazier', x: s * 1.85, z: back + 0.85, w: 0.6, d: 0.6 });
+    out.push({ k: 'armor', x: s * (W / 2 - 0.55), z: back + 0.6, w: 0.7, d: 0.6 });
+    out.push({ k: 'banner', x: s * (big ? 3.2 : 3.0), z: back + 0.1, w: 1.1, d: 0.15 });
+  }
+  if (big) for (const s of [-1, 1]) out.push({ k: 'treasure', x: s * (W / 2 - 1.4), z: back + 1.7, w: 1.4, d: 1.0 });
+  if (R.floors >= 2) {
+    const L = Math.min(8, D - 4);
+    for (const s of big ? [-1, 1] : [0]) out.push({ k: 'banquet', x: s * 4.2, z: back + 1.0 + L / 2, w: 2.8, d: L, fl: 1 });
+    out.push({ k: 'carpet', x: 0, z: 0, w: 1.6, d: D - 3, fl: 1, flat: true });
+    for (const s of [-1, 1]) out.push({ k: 'armor', x: s * (W / 2 - 0.55), z: back + 0.6, w: 0.7, d: 0.6, fl: 1 });
+  }
+  if (R.floors >= 3) {
+    out.push({ k: 'royalbed', x: 0, z: back + 1.7, w: 3.0, d: 3.2, fl: 2 });
+    out.push({ k: 'carpet', x: 0, z: back + 4.6, w: 4.2, d: 2.4, fl: 2, flat: true });
+    for (const s of [-1, 1]) {
+      out.push({ k: 'treasure', x: s * 3.4, z: back + 0.8, w: 1.4, d: 1.0, fl: 2 });
+      out.push({ k: 'brazier', x: s * 2.2, z: back + 0.7, w: 0.6, d: 0.6, fl: 2 });
+      out.push({ k: 'armor', x: s * (W / 2 - 0.55), z: back + 0.6, w: 0.7, d: 0.6, fl: 2 });
+    }
+  }
   return out;
 }
 
@@ -116,7 +167,7 @@ export function stairsOf(kind, x, f) {
 // 가구를 놓을 수 없는 곳 (층별): 고정 설치물, 올라가는 계단과 그 앞, 내려가는 계단 구멍과 착지 자리
 export function blockedOf(kind, x, f) {
   const out = [];
-  if (f === 0) for (const q of fixedOf(kind, x)) out.push({ x: q.x, z: q.z, w: q.w, d: q.d, fixed: q.k });
+  for (const q of fixedOf(kind, x)) if ((q.fl || 0) === f && !q.flat) out.push({ x: q.x, z: q.z, w: q.w, d: q.d, fixed: q.k });
   const up = stairsOf(kind, x, f);
   if (up) out.push({ x: up.x, z: up.z + 0.5, w: up.w, d: up.d + 1.0, stair: true });
   const down = stairsOf(kind, x, f - 1);
@@ -169,7 +220,7 @@ export function checkLayout(kind, items, xs) {
 export function walkBlocks(kind, xs, items) {
   const R = roomDims(kind, xs);
   const out = [];
-  for (let f = 0; f < R.floors; f++) out[f] = f === 0 ? fixedOf(kind, xs).map((q) => ({ x: q.x, z: q.z, w: q.w, d: q.d })) : [];
+  for (let f = 0; f < R.floors; f++) out[f] = fixedOf(kind, xs).filter((q) => (q.fl || 0) === f && !q.flat).map((q) => ({ x: q.x, z: q.z, w: q.w, d: q.d }));
   for (const raw of items || []) {
     const it = norm(raw), def = FURNITURE[it.k];
     if (!def || def.flat || def.small || def.wall || !out[it.fl]) continue;
@@ -195,7 +246,7 @@ export function surfaceY(kind, items, idx, xs) {
     const { w, d } = footprint(q.k, q.r);
     if (inside(q, w, d)) y = Math.max(y, def.top);
   }
-  if (it.fl === 0) for (const q of fixedOf(kind, xs)) if (INTERIOR.fixedTop[q.k] && inside(q, q.w, q.d)) y = Math.max(y, INTERIOR.fixedTop[q.k]);
+  for (const q of fixedOf(kind, xs)) if ((q.fl || 0) === it.fl && INTERIOR.fixedTop[q.k] && inside(q, q.w, q.d)) y = Math.max(y, INTERIOR.fixedTop[q.k]);
   return y;
 }
 

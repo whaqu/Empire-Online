@@ -59,6 +59,9 @@ export function addCitizens(t, n, k) {
 }
 // 신생 나라 보호 + 전쟁 준비 시간이 지나게
 export function passShield(t) { t.clock.advance(NATION.shieldMin * 60000 + NATION.warDelaySec * 1000 + 1000); }
+// 건국 궁전은 한 필지를 다 쓴다. 옆 칸에 다른 건물을 놓는 시험용으로 가로 2칸으로 줄인다
+export function halfPalace(game, pi) { const b = game.parcels.get(pi).b; b[0].x = { sz: 'h' }; b[2] = b[3] = null; }
+
 export function twoNations({ game, join, teleport }) {
   const mk = (name, nation, start) => {
     const pl = join(name);

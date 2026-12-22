@@ -198,7 +198,7 @@ export const natMarket = {
     if (r.n.emperor !== p.id) return '황제만 분양할 수 있어요.';
     if (r.pc.h) return '이미 주인이 있는 땅이에요.';
     if (r.pc.au) return '경매 중인 땅이에요.';
-    if (r.pc.b.some((b) => b && b.k === 'capital')) return '궁전이 있는 땅은 분양할 수 없어요.';
+    if (r.pc.b.some((b) => b && (b.k === 'capital' || b.k === 'wing'))) return '궁전이 있는 땅은 분양할 수 없어요.';
     if (m.off) delete r.pc.ns;
     else r.pc.ns = clampInt(m.price, LAND.held.minPrice, NATMARKET.priceMax);
     this.mark('pc:' + m.i);
@@ -252,7 +252,7 @@ export const natMarket = {
     if (r.n.emperor !== p.id) return '황제만 경매에 올릴 수 있어요.';
     if (r.pc.h) return '이미 주인이 있는 땅이에요.';
     if (r.pc.au) return '이미 경매 중이에요.';
-    if (r.pc.b.some((b) => b && b.k === 'capital')) return '궁전이 있는 땅은 경매에 올릴 수 없어요.';
+    if (r.pc.b.some((b) => b && (b.k === 'capital' || b.k === 'wing'))) return '궁전이 있는 땅은 경매에 올릴 수 없어요.';
     const start = clampInt(m.start, A.minStart, 1000000);
     const mins = A.durationsMin.includes(m.min) ? m.min : A.durationsMin[1];
     delete r.pc.ns;

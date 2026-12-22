@@ -40,13 +40,14 @@ export function clashes(v, spinOk = true) {
 const check = (name, geo) => { const c = clashes(geo); assert.equal(c.length, 0, `${name}: 겹친 면 ${c.length}곳 ${JSON.stringify(c.slice(0, 3))}`); };
 
 test('가구·설치물에 깜빡이는 겹친 면이 없다', () => {
-  for (const k of [...FURN_MODEL_KEYS, 'throne', 'millstone', 'sawbench', 'furnace', 'anvil', 'counter', 'shopshelf', 'bar', 'backbar', 'crates', 'rack']) check(k, furnGeo(k));
+  for (const k of [...FURN_MODEL_KEYS, 'throne', 'millstone', 'sawbench', 'furnace', 'anvil', 'counter', 'shopshelf', 'bar', 'backbar', 'crates', 'rack', 'carpet', 'pillar', 'brazier', 'armor', 'banner', 'treasure', 'banquet', 'royalbed']) check(k, furnGeo(k));
 });
 test('모든 방(종류·크기·층)에 깜빡이는 겹친 면이 없다', () => {
   for (const k of ['house', 'warehouse', 'sawmill', 'smelter', 'workshop', 'barracks', 'shop', 'tavern', 'capital', 'tower', 'farm', 'mill']) for (const x of [{ sz: '1' }, { sz: 'h', fl: 2 }, { sz: 'all', fl: 3 }]) {
     const g = buildRoom(k, x), all = [...g.levels, ...g.tops, ...g.glass].flatMap((v) => Array.from(v));
     check(`방 ${k} ${x.sz}`, all);
   }
+  for (const [sz, fl] of [['p2', 2], ['p4', 3]]) { const g = buildRoom('capital', { sz, fl }); check(`궁전 ${sz}`, [...g.levels, ...g.tops, ...g.glass].flatMap((v) => Array.from(v))); check(`바깥 궁전 ${sz}`, shellGeo('capital', { sz, fl }, fl)); }
 });
 test('건물 바깥·방어 시설·자연물에 깜빡이는 겹친 면이 없다', () => {
   for (const k of ['house', 'warehouse', 'sawmill', 'smelter', 'workshop', 'barracks', 'shop', 'tavern', 'capital', 'tower', 'farm', 'mill']) for (const x of [{ sz: '1' }, { sz: 'h', fl: 2 }]) for (const lv of [1, 2, 3]) check(`바깥 ${k} ${x.sz} Lv${lv}`, shellGeo(k, x, lv));

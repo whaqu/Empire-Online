@@ -5,6 +5,7 @@ import { unclash } from './unclash.js';
 import { Craft, arc, wood, metal, cloth, stone, gloss } from './craft.js';
 import { INTERIOR, FURNITURE } from '../shared/data.js';
 import { roomDims, stairsOf, fixedOf, windowsOf } from '../shared/interior.js';
+import { PALACE_FIX, palaceShell } from './palacemodels.js';
 
 // 색 = 재질: wood·metal·stone·cloth·gloss 로 만든 색은 셰이더에서 그 재질 무늬와 윤기를 받는다 (craft.js)
 const WOOD = wood('#8a5a34'), WOODL = wood('#b8834f'), WOODD = wood('#563620'), WOODX = wood('#3e2716'), TABLE = wood('#a8753f'), BARK = wood('#6b4a30');
@@ -576,10 +577,11 @@ function goods(b, x, y, z, k, r) {
   else { b.lathe(x, y, z, [[r * 0.75, 0], [r, 0.1], [r * 1.03, 0.115], [r * 0.93, 0.115], [r * 0.7, 0.05], [0, 0.05]], WICKER, 14).tube(arc(8, (t) => [x + Math.cos(t * Math.PI) * r, y + 0.1 + Math.sin(t * Math.PI) * 0.14, z]), 0.009, WICKER, 6); for (let i = 0; i < 5; i++) { const a = i * 1.26; b.as(18, () => b.ball(x + Math.cos(a) * r * 0.5, y + 0.12, z + Math.sin(a) * r * 0.5, 0.045, hex(i % 2 ? '#b8372c' : '#d98a2e'))); } }
 }
 
+const PALACE_SAMPLE = { carpet: { w: 2.6, d: 7 }, banquet: { w: 2.8, d: 6 } };
 export function furnGeo(k) {
   SEED = 7 + k.length * 31;
   const b = new Craft(0.012);
-  (F[k] || FIX[k])(b);
+  (F[k] || FIX[k] || PALACE_FIX[k])(b, PALACE_SAMPLE[k]);
   return unclash(b.done());
 }
 export const FURN_MODEL_KEYS = [...Object.keys(F)];
@@ -801,11 +803,12 @@ function makeRoom(kind, xs) {
       b.lathe(hx, y0, up.zb + 0.1, [[0.075, 0], [0.075, 0.12], [0.05, 0.15], [0.04, 0.3], [0.058, 0.55], [0.04, 0.72], [0.06, 0.78], [0.06, 0.96], [0.075, 0.98], [0.075, 1.01], [0.03, 1.03]], WOODD, 12); b.ball(hx, y0 + 1.09, up.zb + 0.1, 0.065, BRASS);   // 엄지기둥
     }
     // 고정 설치물
-    if (f === 0) for (const q of fixedOf(kind, xs)) {
+    for (const q of fixedOf(kind, xs)) {
+      if ((q.fl || 0) !== f) continue;
       const fb = new Craft(0.012);
-      FIX[q.k](fb, q);
+      (FIX[q.k] || PALACE_FIX[q.k])(fb, q);
       const v = fb.done();
-      for (let i = 0; i < v.length; i += 10) { b.v.push(v[i] + q.x, v[i + 1], v[i + 2] + q.z, v[i + 3], v[i + 4], v[i + 5], v[i + 6], v[i + 7], v[i + 8], v[i + 9]); }
+      for (let i = 0; i < v.length; i += 10) { b.v.push(v[i] + q.x, v[i + 1] + y0, v[i + 2] + q.z, v[i + 3], v[i + 4], v[i + 5], v[i + 6], v[i + 7], v[i + 8], v[i + 9]); }
     }
     levels.push(unclash(b.done()));
     glass.push(g.done());
@@ -837,9 +840,10 @@ export function shellGeo(kind, xs, lv) {
   const R = roomDims(kind, xs), { W, D, H, floors } = R;
   const T = 0.36, ow = W / 2 + T, od = D / 2 + T, top = floors * H;
   const b = new B();
-  const palace = kind === 'capital', tower = kind === 'tower';
-  // 종류마다 벽 재료: 돌(궁전·제련소·병영·포탑), 판자(제재소·창고), 회벽(나머지)
-  const stoneAll = palace || ['smelter', 'barracks', 'tower'].includes(kind);
+  const tower = kind === 'tower';
+  if (kind === 'capital') { const c = new Craft(); palaceShell(c, R, Math.max(1, Math.min(3, lv || 1)), wb, wallOf); return unclash(c.done(), 0.003); }
+  // 종류마다 벽 재료: 돌(제련소·병영·포탑), 판자(제재소·창고), 회벽(나머지)
+  const stoneAll = ['smelter', 'barracks', 'tower'].includes(kind);
   const stoneBase = stoneAll ? top : kind === 'tavern' || kind === 'workshop' ? H : 0.7;
   const LOW = kind === 'smelter' ? BRICK_X : STONE_X, UP = ['sawmill', 'warehouse'].includes(kind) ? PLANK_X : PLASTER_X;
   // 기단
@@ -877,22 +881,7 @@ export function shellGeo(kind, xs, lv) {
   }
   // 모서리 기둥
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * (ow + 0.02), -0.05, sz * (od + 0.02), stoneAll ? 0.4 : 0.26, top + 0.05, stoneAll ? 0.4 : 0.26, stoneAll ? STONE_Y : TIMBER);
-  if (stoneAll) for (let f = 1; f <= floors; f++) if (!palace) for (const side of ['f', 'b', 'l', 'r']) { const w = wallOf(R, side); wb(b, w, 0, 0, -(T + 0.05), f * H - 0.16, (side === 'f' || side === 'b' ? 2 * ow : 2 * od) + 0.1, 0.16, 0.08, STONE_Y); }
-  if (palace) {
-    // 궁전: 층마다 돌 띠, 정면 기둥 현관(문 양옆 기둥은 문을 막지 않게 바깥으로), 삼각 지붕머리, 깃발
-    for (let f = 1; f <= floors; f++) for (const side of ['f', 'b', 'l', 'r']) { const w = wallOf(R, side); wb(b, w, 0, 0, -(T + 0.06), f * H - 0.18, (side === 'f' || side === 'b' ? 2 * ow : 2 * od) + 0.1, 0.18, 0.1, STONE_Y); }
-    const ph = Math.min(top, 3.0), pd = 0.1, colX = [dw / 2 + 0.35, dw / 2 + 1.25].filter((x) => x < ow - 0.3);
-    for (const x of colX) for (const sd of [-1, 1]) {
-      b.box(sd * x, 0, od + pd, 0.38, 0.18, 0.38, STONE_Y);
-      b.cyl(sd * x, 0.18, od + pd, 0.16, ph - 0.4, hex('#ece4d2'), 12);
-      b.box(sd * x, ph - 0.22, od + pd, 0.38, 0.22, 0.38, STONE_Y);
-    }
-    const pw = 2 * (colX.length ? colX[colX.length - 1] + 0.4 : dw / 2 + 0.4);
-    b.box(0, ph, od + 0.08, pw, 0.25, 0.4, STONE_Y);
-    b.gable(0, ph + 0.25, od + 0.12, 0.24, 0.7, pw, hex('#ece4d2'), Math.PI / 2);
-    b.box(0, ph + 0.25, od + 0.22, pw, 0.06, 0.06, GOLD_X);
-    b.box(0, -0.3, od + 0.12, pw + 0.4, 0.3, 0.3, STONE_X);
-  }
+  if (stoneAll) for (let f = 1; f <= floors; f++) for (const side of ['f', 'b', 'l', 'r']) { const w = wallOf(R, side); wb(b, w, 0, 0, -(T + 0.05), f * H - 0.16, (side === 'f' || side === 'b' ? 2 * ow : 2 * od) + 0.1, 0.16, 0.08, STONE_Y); }
   // 창문 (안과 같은 자리)
   for (let f = 0; f < floors; f++) for (const wn of windowsOf(R, f)) {
     const w = wallOf(R, wn.side), wy = f * H + 1.0, wh = 1.3, ww = 0.95, o = -(T + 0.02);
@@ -928,11 +917,6 @@ export function shellGeo(kind, xs, lv) {
   b.gable(0, top, 0, rx, rh, rz, PLASTER_Y, rot);
   b.shingles(0, top, 0, rx, rh, rz, TEAM, Math.max(5, Math.round(rh * 3)), rot, 0.24);
   b.box(0, top - 0.05, 0, along ? rx + 0.1 : 2 * ow + 0.1, 0.18, along ? 2 * od + 0.1 : rx + 0.1, TIMBER);   // 처마 들보
-  if (palace) {
-    const fy = top + rh;
-    b.cyl(0, fy - 0.2, 0, 0.05, 2.2, IRON, 6).sphere(0, fy + 2.0, 0, 0.1, GOLD_X);
-    b.P(7).box(0.65, fy + 1.3, 0, 1.2, 0.75, 0.03, TEAM).P(0);
-  }
   // 굴뚝 (제련소는 따로 큰 굴뚝)
   const cxp = along ? ow - 1.0 : 0.6, czp = along ? -0.5 : -(od - 1.0);
   if (kind !== 'smelter') b.box(cxp, top, czp, 0.7, rh + 0.9, 0.7, [STONE_X, STONE_Y]).box(cxp, top + rh + 0.9, czp, 0.86, 0.14, 0.86, STONE_Y);
@@ -963,7 +947,7 @@ export function millHub(xs) {
 }
 // 바깥 모양의 굴뚝 꼭대기 (연기용, 안 단위). 연기가 없으면 null
 export function shellChimney(kind, xs) {
-  if (kind === 'tower' || kind === 'barracks' || kind === 'warehouse') return null;
+  if (kind === 'tower' || kind === 'barracks' || kind === 'warehouse' || kind === 'capital') return null;
   const R = roomDims(kind, xs), T = 0.36, ow = R.W / 2 + T, od = R.D / 2 + T, top = R.floors * R.H;
   if (kind === 'smelter') return { x: -ow + 0.75, y: top + 4.4, z: -od + 0.75, big: true };
   const along = R.W >= R.D, rz = along ? 2 * od : 2 * ow, rh = Math.max(1.4, rz * 0.42);

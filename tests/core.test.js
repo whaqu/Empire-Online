@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
 import { resolveBattle } from '../public/shared/combat.js';
 import { NATION, PLAYER, USAGE, BAG_TIERS, bagCapFor } from '../public/shared/data.js';
-import { setup, addCitizens } from './helpers.js';
+import { setup, addCitizens, halfPalace } from './helpers.js';
 
 function findParcel(pred, start = 0) {
   for (let i = start; i < W.PARCELS_PER_ROW ** 2; i++) if (pred(i)) return i;
@@ -87,6 +87,8 @@ test('채집 → 판매 → 땅 구입 → 건국 → 건설 → 생산', () => 
   assert.equal(n.emperor, a.p.id);
   assert.equal(game.parcels.get(pi).o, 'n:' + n.id);
   assert.equal(game.parcels.get(pi).b.find((b) => b).k, 'capital');
+
+  halfPalace(game, pi);
 
   // 국고 기부 (궁전 근처) → 명성
   a.p.bag = { wood: 100, stone: 20 };

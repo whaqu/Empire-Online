@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-22g';
+export const VERSION = '2026-12-22h';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -231,6 +231,7 @@ export const BUILDINGS = {
   cannon:    { name: '대포',   cost: { stone: 40, iron: 30 }, time: 40, maxLevel: 3 },
   guard:     { name: '근위대 초소', cost: { plank: 40, stone: 40, iron: 15 }, time: 45, maxLevel: 3 },
   custom:    { name: '자유 건축', cost: {}, time: 0, maxLevel: 1, buildable: false },
+  wing:      { name: '궁전', cost: {}, time: 0, maxLevel: 1, buildable: false },   // 여러 필지 궁전의 나머지 땅 (pi = 궁전 머리 필지)
   part:      { name: '건물', cost: {}, time: 0, maxLevel: 1, buildable: false },   // 여러 칸 건물의 나머지 칸 (ref = 머리 칸)
 };
 export const BUILD_KEYS = Object.keys(BUILDINGS).filter((k) => BUILDINGS[k].buildable !== false);
@@ -426,6 +427,15 @@ export const HOUSING = {
 
 // ---------- 건물 내부 ----------
 // 실내 좌표: 방 중앙이 (0,0), x는 오른쪽, z는 문(앞쪽 벽, +z) 방향. 단위는 타일(≈1m).
+// 🏰 궁전: 단계 = 층수. 1층 1필지 → 2층 2필지 → 3층 4필지
+export const PALACE = {
+  moveSec: 30,          // 이사 시간
+  upgradeSec: 30,       // 증축 공사 = 30초 × 새 단계
+  tiers: [null, { name: '성채', sz: 'all' }, { name: '왕궁', sz: 'p2' }, { name: '대궁전', sz: 'p4' }],
+  sizes: { p2: { name: '2필지', cols: 4, rows: 2 }, p4: { name: '4필지', cols: 4, rows: 4 } },   // cols/rows = 4×4칸 단위
+};
+export const sizeInfo = (sz) => FREEBUILD.sizes[sz] || PALACE.sizes[sz];
+
 export const INTERIOR = {
   height: 3.2,         // 한 층 높이
   doorW: 2.2,          // 문 폭 (문 앞 1.6칸은 가구를 놓을 수 없음)

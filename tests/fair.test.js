@@ -4,7 +4,7 @@ import * as W from '../public/shared/world.js';
 import { NATION, WAR, UNITS, CATCHUP, gatherAmount, gatherSecs } from '../public/shared/data.js';
 import { walkinGeo } from '../public/shared/interior.js';
 import { counterMult } from '../server/war.js';
-import { setup, addCitizens, twoNations, passShield } from './helpers.js';
+import { setup, addCitizens, twoNations, passShield, halfPalace } from './helpers.js';
 
 const run = (t, sec) => { for (let k = 0; k < sec; k++) { t.clock.advance(1000); t.game.alarm(t.clock.now); } };
 
@@ -67,6 +67,7 @@ test('훈련: 병영 단계가 높으면 빠르고, 군대가 크면 느리고, 
   B.n.garrison.inf = 250;
   assert.equal(game.trainMult(B.n, clock.now), 2, '250명이면 2배 느림');
   assert.equal(game.trainMult(A.n, clock.now), CATCHUP.weakTrain, '약한 나라는 빠름');
+  halfPalace(game, A.pi);
   const s = game.parcels.get(A.pi).b.findIndex((b) => !b);
   game.parcels.get(A.pi).b[s] = { k: 'barracks', lv: 3, done: 0, x: { sz: '1' } };
   assert.ok(game.trainMult(A.n, clock.now) < 0.3);

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
 import { NATION, WAR, UNITS } from '../public/shared/data.js';
-import { setup, addCitizens, twoNations } from './helpers.js';
+import { setup, addCitizens, twoNations, halfPalace } from './helpers.js';
 
 // 수비국은 황제까지 4명 접속 (3명 이하면 공격할 수 없음)
 function two(t) { const r = twoNations(t); addCitizens(t, r[1].n, 3); return r; }
@@ -46,6 +46,7 @@ test('자동 포탑·근위대·대포가 군대를 막는다', () => {
   const [A, B] = two(t);
   A.pl.send({ t: 'war', n: B.n.id });
   clock.advance(NATION.shieldMin * 60000 + NATION.warDelaySec * 1000 + 1000);
+  halfPalace(game, B.pi);
   const cap = game.parcels.get(B.pi);
   const free = cap.b.map((b, s) => (b ? -1 : s)).filter((s) => s >= 0);
   cap.b[free[0]] = { k: 'tower', lv: 3, done: 0, x: { sz: '1' } };

@@ -191,6 +191,12 @@ export function buildingAt(x, y) {
   const slot = Math.min(1, Math.floor((x - o.x) / (P / 2))) + 2 * Math.min(1, Math.floor((y - o.y) / (P / 2)));
   let b = v.b[slot];
   if (!b) return false;
+  if (b.k === 'wing') {
+    const h = blockerMap.get(b.pi), head = h && h.b[0];
+    if (!isWalkin(head)) return false;
+    const g = walkinGeo(b.pi, 0, head);
+    return Math.abs(x - g.cx) <= g.hw && Math.abs(y - g.cy) <= g.hd;
+  }
   if (b.k === 'part') {
     // 여러 칸 건물: 머리 칸의 바깥벽 사각형으로 막는다
     const h = v.b[b.ref];

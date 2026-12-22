@@ -1,7 +1,7 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
 import { RideBar } from './travel-ui.js';
 import { PlantMode } from './plantmode.js';
-import { powerReason, CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT,
+import { PALACE, powerReason, CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT,
   WAR, levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, PLANT, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
@@ -10,6 +10,7 @@ import {
 } from '../shared/world.js';
 import { armySize } from '../shared/combat.js';
 import { Goal, goalBtn } from './goal.js';
+import { palaceBox, moveButton } from './palace-ui.js';
 import { slaveBox, slaveTag, royalButtons, enslaveForm } from './slave-ui.js';
 import { onlineOf, S, now, myNation, nodeAmount } from './state.js';
 import { groundH } from './terrain.js';
@@ -301,7 +302,15 @@ export class UI {
     this.select(same ? null : best);
   }
 
+  // 궁전 날개 땅을 누르면 궁전 머리 필지를 고른 것으로 (내 화면에서만)
+  unwing(sel) {
+    if (!sel || sel.type !== 'parcel' || sel.slot == null) return sel;
+    const v = S.parcels.get(sel.i), b = v && v.b[sel.slot];
+    return b && b.k === 'wing' ? { ...sel, i: b.pi, slot: 0 } : sel;
+  }
+
   select(sel) {
+    sel = this.unwing(sel);
     this.sel = sel;
     if (sel) this.drawerOpen = true;
     this.scene.selected = sel && sel.type === 'parcel' ? { parcel: sel.i, slot: S.parcels.has(sel.i) ? sel.slot : null } : null;
@@ -361,7 +370,7 @@ export class UI {
     this.hereCand = null;
     this.hereDismiss = null;
     this.ctxMore = false; this.rentForm = false;
-    this.sel = { ...want, auto: true, key };
+    this.sel = this.unwing({ ...want, auto: true, key });
     this.drawerOpen = true; this.ctxBig = false;
     this.scene.selected = want.type === 'parcel' ? { parcel: want.i, slot: want.slot } : null;
     if (want.type === 'parcel') this.scene.selKey = '';
@@ -551,6 +560,7 @@ export class UI {
       const off = nat ? nat.nr : v.nr;
       body += `<div class="row"><button class="btn small" data-a="noride" data-on="${off ? 0 : 1}">${off ? '🚫 말 출입 금지 중 (눌러서 허용)' : '🐎 말 출입 허용 중 (눌러서 금지)'} · ${nat ? '나라 전체' : '내 땅 전부'}</button></div>`;
     }
+    if (isOurs && n.emp === S.you && !(b && b.k === 'capital')) body += moveButton(n, sel.i);
     if (b) {
       const def = BUILDINGS[b.k];
       const building = b.done > now();
@@ -563,12 +573,13 @@ export class UI {
       }
       if (b.k === 'wall' && b.wh !== undefined) body += `<div class="desc">🧱 성벽 체력 ${Math.ceil(b.wh)}</div>`;
       if (b.k === 'guard' && b.gh !== undefined) body += `<div class="desc">🛡 근위병 체력 ${Math.ceil(b.gh)}</div>`;
+      if (b.k === 'capital' && isOurs && n.emp === S.you) body += palaceBox(b, n, this);
       if (!building && b.k !== 'wall') {
         const sl = b.sl || [];
         if (sl.length) body += `<div class="desc">🛒 ${sl.slice(0, 3).map((x) => `${RES[x.r].name} ${x.n}개 ${x.pr}골드`).join(' · ')}${sl.length > 3 ? ` 외 ${sl.length - 3}` : ''}</div>`;
         if (sl.length || canStallHere(v, b)) body += `<div class="row"><button class="btn ${sl.length ? 'primary' : ''}" data-a="stall">🛒 가게${sl.length ? ` (${sl.length})` : ' 열기'}</button></div>`;
       }
-      if ((isOurs || (isMine && def.personal)) && !building && b.lv < def.maxLevel) {
+      if (b.k !== 'capital' && (isOurs || (isMine && def.personal)) && !building && b.lv < def.maxLevel) {
         const cost = levelCost(b.k, b.lv);
         const src = b.own ? me.bag : (S.nx ? S.nx.stock : {});
         body += `<div class="cost">업그레이드(${b.own ? '내 가방' : '국고'}): ${this.costHtml(cost, src)}</div>
@@ -614,7 +625,7 @@ export class UI {
     }
     if (isMine && !me.n && b) body += `<div class="row"><button class="btn primary" data-a="open" data-p="found">건국하기</button></div>`;
     const isEmpLand = n && v.o === 'n:' + n.id && n.emp === S.you;
-    if ((isMine || isEmpLand) && !v.au && !v.b.some((x) => x && x.k === 'capital')) body += `<div class="row"><button class="btn small" data-a="open" data-p="sell" data-n="${sel.i}">땅 팔기</button></div>`;
+    if ((isMine || isEmpLand) && !v.au && !v.b.some((x) => x && (x.k === 'capital' || x.k === 'wing'))) body += `<div class="row"><button class="btn small" data-a="open" data-p="sell" data-n="${sel.i}">땅 팔기</button></div>`;
     return head + body;
   }
 
@@ -725,7 +736,8 @@ export class UI {
       const c = slotCenter(sel.i, sel.slot);
       const k = b.dataset.k;
       this.walkThen(c.x, c.y, PLAYER.interactRange + 1, () => this.send({ t: 'build', i: sel.i, s: sel.slot, k }));
-    } else if (a === 'upgrade') this.send({ t: 'upgrade', i: sel.i, s: sel.slot });
+    } else if (a === 'pmove') { if (confirm(`궁전을 이 땅으로 옮길까요? (${PALACE.moveSec}초 걸려요)`)) this.send({ t: 'pmove', i: sel.i }); }
+    else if (a === 'upgrade') this.send({ t: 'upgrade', i: sel.i, s: sel.slot });
     else if (a === 'demolish') { if (confirm('정말 철거할까요? 되돌릴 수 없어요.')) this.send({ t: 'demolish', i: sel.i, s: sel.slot }); }
     else if (a === 'found') {
       const name = $('nname').value.trim();

@@ -71,7 +71,7 @@ export const fair = {
       const at = c.att && c.att.in;
       if (!at || at.i !== i) continue;
       const p = this.players.get(pid), pc = this.parcels.get(i), b = pc && pc.b[at.s];
-      if (b && b.k !== 'part' && this.canEnter(p, pc, b, now)) continue;
+      if (b && b.k !== 'part' && b.k !== 'wing' && this.canEnter(p, pc, b, now)) continue;
       this.c_exit(p, {}, now, c);
       this.toast(pid, b ? '이제 들어갈 수 없는 건물이라 밖으로 나왔어요.' : '건물이 없어져서 밖으로 나왔어요.');
     }

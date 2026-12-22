@@ -913,6 +913,8 @@ export class Interior {
       const wc = st.x.wc || 0, fc = st.x.fc != null ? st.x.fc : this.defaultFloor();
       body = `<div class="desc">벽 색</div><div class="ipal">${INTERIOR.wallColors.map((c, i) => `<button class="sw ${wc === i ? 'on' : ''}" style="background:${c}" data-i="wc" data-v="${i}"></button>`).join('')}</div>
         <div class="desc">바닥</div><div class="ipal">${INTERIOR.floorKinds.map((n, i) => `<button class="pal ${fc === i ? 'on' : ''}" data-i="fc" data-v="${i}">${n}</button>`).join('')}</div><small class="desc">마감은 무료이고 바로 바뀌어요.</small>`;
+    } else if (st.k === 'capital') {
+      body = '<div class="desc">궁전은 밖에서 <b>업그레이드</b>하면 커져요.<br>성채(1층·1필지) → 왕궁(2층·2필지) → 대궁전(3층·4필지)</div>';
     } else {
       const used = (R.floors - 1) + (st.x.ext || 0) + (st.x.grow || 0), slots = INTERIOR.slotsFor(st.lv);
       const left = slots - used;
