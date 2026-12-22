@@ -19,7 +19,8 @@ import { farm } from './farm.js';
 import { rail } from './rail.js';
 import { island } from './island.js';
 import { plant } from './plant.js';
-import { VERSION, BOAT,
+import { fair } from './fair.js';
+import { CATCHUP, gatherAmount, gatherSecs, VERSION, BOAT,
   WORLD, PLAYER, RES, RES_KEYS, NODES, LAND, NATION, BUILDINGS, LEVEL_COST_MULT,
   LEVEL_EFFECT_MULT, UNITS, UNIT_KEYS, COMBAT, USAGE, NPC, WAR, AI, AUTH, QUESTS, LEVEL, BONUS, BAG_TIERS, bagCapFor, RENT, levelCost, WALKIN, FREEBUILD, INTERIOR, FURNITURE, WORK, SERVICE,
 } from '../public/shared/data.js';
@@ -178,7 +179,10 @@ export class Game {
       }
       const fn = this['c_' + m.t];
       if (typeof fn === 'function') {
-        const err = fn.call(this, p, m, now, conn);
+        // 명령 하나가 오류를 내도 서버와 다른 사람은 계속 (바뀐 것까지는 아래 flush 에서 저장)
+        let err;
+        try { err = fn.call(this, p, m, now, conn); }
+        catch (e) { if (this.strict) throw e; console.error('명령 오류', m.t, e); err = '처리하지 못했어요. 다시 해 주세요.'; }
         if (typeof err === 'string') conn.send({ t: 'err', m: err });
       }
     }
@@ -227,7 +231,7 @@ export class Game {
       pid = this.newId('u');
       const sp = spawnPoint(this.players.size);
       const salt = randomHex(16);
-      p = { id: pid, name, salt, pw: hashPassword(pw, salt), tokens: [], gold: PLAYER.startGold, bag: {}, fame: 0, nation: null, x: sp.x, y: sp.y, created: now };
+      p = { id: pid, name, salt, pw: hashPassword(pw, salt), tokens: [], gold: PLAYER.startGold, bag: {}, fame: 0, nation: null, x: sp.x, y: sp.y, created: now, rest: CATCHUP.restNewSec };
       this.players.set(pid, p);
       this.names.set(nameKey(name), pid);
       conn.send({ t: 'msg', m: `새 계정 「${name}」을(를) 만들었어요. 다음에도 같은 이름·비밀번호로 들어오세요.` });
@@ -333,6 +337,7 @@ export class Game {
   enter(conn, p, now, fresh) {
     const pid = p.id;
     this.usageTick(now, 'conn');
+    this.restOnEnter(p, now);
     const old = this.online.get(pid);
     if (old && old !== conn) { old.att = {}; old.close(4002, 'replaced'); }
     let sp = null;
@@ -362,6 +367,7 @@ export class Game {
     this.settleGather(p, conn, now);
     const pos = posAt(conn.att.mv, now);
     p.x = pos.x; p.y = pos.y;
+    p.off = now;   // 쉬는 시간 재기 (쉬고 온 보너스)·접속자 수 유예
     this.mark('p:' + pid);
     this.online.delete(pid);
     this.broadcast({ t: 'bye', id: pid });
@@ -381,7 +387,7 @@ export class Game {
     return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in), ...(p.ai ? { ai: 1 } : {}) };
   }
   me(p) {
-    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null };
+    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null, rest: Math.round(p.rest || 0) };
   }
 
   // ---------- 성장: 경험치·레벨·퀘스트 ----------
@@ -432,7 +438,7 @@ export class Game {
     return {
       t: 'nx', id: n.id, stock: n.stock, gold: n.gold, gar: n.garrison, train: n.train,
       cap: this.storageCap(n), maxMem: this.memberCap(n), req: Object.keys(n.req || {}),
-      mk: Object.fromEntries(RES_KEYS.map((k) => [k, this.natPrice(n, k)])), ord: n.ord || [],
+      mk: Object.fromEntries(RES_KEYS.map((k) => [k, this.natPrice(n, k)])), ord: n.ord || [], tm: this.trainMult(n, now),
     };
   }
   sendNation(n, now) {
@@ -443,6 +449,7 @@ export class Game {
   sendParcel(i) {
     const v = this.parcels.get(i);
     this.broadcast({ t: 'pc', i, v: v ? pubParcel(v) : null });
+    this.evictGone(i, this.now || Date.now());
   }
   pubMarch(m) {
     return { id: m.id, from: m.from, to: m.to, tp: m.tp, x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1, dep: m.dep, arr: m.arr, ph: m.ph, size: armySize(m.army) };
@@ -593,9 +600,12 @@ export class Game {
     const { a, nd, def } = this.nodeState(g.node, now);
     const secs = (now - g.t0) / 1000;
     const space = this.capOf(p, now) - bagCount(p.bag);
-    const got = Math.max(0, Math.min(Math.floor(secs * def.rate), Math.floor(a), space));
+    const rest = p.rest || 0;
+    const got = Math.max(0, Math.min(Math.floor(gatherAmount(def.rate, secs, rest)), Math.floor(a), space));
     // 깜짝 보상: 실제로 캐고 있던 시간 안에 터진 것만
-    const activeMs = Math.min(now - g.t0, (Math.min(Math.floor(a), space) / def.rate) * 1000 + 500);
+    const workSec = Math.min(secs, gatherSecs(def.rate, Math.max(0, Math.min(Math.floor(a), space)), rest));
+    if (rest > 0 && workSec > 0) { p.rest = Math.max(0, +(rest - workSec).toFixed(1)); if (!p.rest) delete p.rest; this.mark('p:' + p.id); }
+    const activeMs = Math.min(now - g.t0, workSec * 1000 + 500);
     const bonus = (g.ev || []).filter((e) => e.at <= activeMs);
     for (const e of bonus) {
       p.gold += e.gold;
@@ -1634,7 +1644,7 @@ export class Game {
     // 훈련
     while (n.train.length) {
       const q = n.train[0];
-      const per = UNITS[q.u].time * 1000;
+      const per = q.per || UNITS[q.u].time * 1000;
       const done = Math.min(q.n, Math.floor((now - q.st) / per));
       const add = done - (q.got || 0);
       if (add > 0) { n.garrison[q.u] += add; q.got = done; }
@@ -1679,9 +1689,9 @@ export class Game {
       if (k === 'gold') n.gold -= v * cnt; else n.stock[k] -= v * cnt;
     }
     const last = n.train[n.train.length - 1];
-    const st = last ? Math.max(now, last.st + last.n * UNITS[last.u].time * 1000) : now;
-    // 병영 레벨이 높을수록 빨리 훈련: 시작 시각을 당기는 대신 시간당 처리량 증가는 v2
-    n.train.push({ u: m.u, n: cnt, st, got: 0 });
+    const st = last ? Math.max(now, last.st + last.n * (last.per || UNITS[last.u].time * 1000)) : now;
+    // 한 명당 시간은 대기열에 넣을 때 정해진다 (병영 단계·군대 크기·따라잡기)
+    n.train.push({ u: m.u, n: cnt, st, got: 0, per: Math.round(UNITS[m.u].time * 1000 * this.trainMult(n, now)) });
     this.mark('n:' + n.id);
     this.quest(p, 'train', cnt);
     this.sendNation(n, now);
@@ -1698,7 +1708,7 @@ export class Game {
     delete n.peace[o.id]; delete o.peace[n.id];
     this.mark('n:' + n.id); this.mark('n:' + o.id);
     this.sendNation(n, now); this.sendNation(o, now);
-    this.broadcast({ t: 'news', m: `「${n.name}」이(가) 「${o.name}」에 선전포고! ${Math.round(NATION.warDelaySec / 60)}분 뒤 공격할 수 있어요.` });
+    this.broadcast({ t: 'news', m: `「${n.name}」이(가) 「${o.name}」에 선전포고! ${NATION.warDelaySec}초 뒤 공격할 수 있어요.` });
   }
 
   c_peace(p, m, now) {
@@ -1730,20 +1740,10 @@ export class Game {
       if (!o || o.id === n.id) return;
       return this.sortie(n, p.id, army, Number.isInteger(m.ti) ? m.ti : o.capital, now);
     }
-    let target, tp, to;
-    if (m.fort) {
-      const f = fortDefs().find((x) => x.id === m.fort);
-      if (!f) return;
-      if (this.forts.get(f.id).down > now) return '그 요새는 이미 무너졌어요. 다시 세워지길 기다려요.';
-      target = parcelCenter(f.parcel); tp = 'f'; to = f.id;
-    } else {
-      const o = this.nations.get(m.n);
-      if (!o || o.id === n.id) return;
-      if (n.wars[o.id] === undefined) return '먼저 선전포고해야 해요.';
-      if (now < n.wars[o.id] + NATION.warDelaySec * 1000) return '아직 전쟁 준비 시간이에요.';
-      if (now < o.created + NATION.shieldMin * 60000) return '신생 나라 보호 중이에요.';
-      target = parcelCenter(o.capital); tp = 'n'; to = o.id;
-    }
+    const f = fortDefs().find((x) => x.id === m.fort);
+    if (!f) return;
+    if (this.forts.get(f.id).down > now) return '그 요새는 이미 무너졌어요. 다시 세워지길 기다려요.';
+    const target = parcelCenter(f.parcel), tp = 'f', to = f.id;
     const from = parcelCenter(n.capital);
     const d = Math.hypot(target.x - from.x, target.y - from.y);
     const dur = Math.max(5000, (d / COMBAT.marchSpeed) * 1000);
@@ -1754,10 +1754,6 @@ export class Game {
     this.mark('m:' + id); this.mark('n:' + n.id);
     this.broadcast({ t: 'mr', m: this.pubMarch(mr) });
     this.sendNation(n, now);
-    if (tp === 'n') {
-      const o = this.nations.get(to);
-      for (const pid of o.members) this.toast(pid, `⚔ 「${n.name}」 군대 ${armySize(army)}명이 쳐들어와요! ${Math.round(dur / 1000)}초 뒤 도착.`);
-    }
   }
 
   // 도착한 행군 처리 (명령·알람 때마다 호출)
@@ -1957,4 +1953,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant);
+Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair);

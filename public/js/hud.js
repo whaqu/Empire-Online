@@ -3,10 +3,10 @@
 //  - 모드 바: ☰ 메뉴 · 🔨 건설 · 🏭 공장 · ⚔ 지휘 · 💬 대화
 //  - 지휘 모드: 내 군대 목록, 땅을 눌러 목표 → 출격·이리로·돌아오기
 //  - 메뉴 허브: 탭 하나짜리 창 (나·가방·나라·군사·시장·지도·접속자·대화·소식)
-import { PLAYER, PLANT, NODES, RES, RES_KEYS, CROPS, FACTORY, BUILDINGS, NATION, UNITS, UNIT_KEYS, WAR } from '../shared/data.js';
+import { shieldReason, PLAYER, PLANT, NODES, RES, RES_KEYS, CROPS, FACTORY, BUILDINGS, NATION, UNITS, UNIT_KEYS, WAR } from '../shared/data.js';
 import { parcelIndex, parcelInfo, parcelCenter, posAt, CENTER, TOWN_R, islandAt } from '../shared/world.js';
 import { fieldGrowth } from '../shared/factory.js';
-import { S, now, myNation, nodeAmount } from './state.js';
+import { S, now, myNation, nodeAmount, onlineOf } from './state.js';
 import { growOf } from './fxscene.js';
 import { fxStore } from './fxedit.js';
 
@@ -19,6 +19,7 @@ export const HUB_TABS = [['me', '👤', '나'], ['bag', '🎒', '가방'], ['nat
 // 일반 병력은 바다를 못 건넘 (서버 war.js와 같은 규칙)
 function seaBlock(n, ti) { const f = parcelCenter(n.cap), t = parcelCenter(ti); return islandAt(f.x, f.y) !== islandAt(t.x, t.y) && !(S.nx && S.nx.gar.navy > 0); }   // 해군이 있으면 출격 화면에서 해군만 고르면 됨
 
+const shieldNow = (o) => (o ? shieldReason(o.created, onlineOf(o.id), now()) : null);
 export function computeActions(ui) {
   const me = S.me, out = [];
   if (!me || S.inside) return out;
@@ -79,7 +80,7 @@ export function computeActions(ui) {
   } else if (mine) {
     if (!v.au) add('build', '🔨', '건설', () => ui.bm.open(i, null));
     if (!v.au && !v.b.some((b) => b && b.k === 'capital') && !n && S.parcels.size) add('found', '🏰', '나라 세우기', () => ui.open('found'));
-  } else if (v.o.startsWith('n:') && n && n.emp === S.you && n.wars && n.wars[v.o.slice(2)] !== undefined && !seaBlock(n, i)) {
+  } else if (v.o.startsWith('n:') && n && n.emp === S.you && n.wars && n.wars[v.o.slice(2)] !== undefined && !seaBlock(n, i) && !shieldNow(S.nations.get(v.o.slice(2)))) {
     add('sortie', '⚔', '여기로 출격', () => ui.cmd.open(i));
   }
   return out.slice(0, 4);
@@ -169,9 +170,10 @@ export class Command {
     if (this.ti != null) {
       const v = S.parcels.get(this.ti), o = v && v.o.startsWith('n:') ? S.nations.get(v.o.slice(2)) : null;
       const enemy = o && o.id !== n.id && n.wars && n.wars[o.id] !== undefined;
-      const ready = enemy && now() >= n.wars[o.id] + NATION.warDelaySec * 1000;
+      const shield = enemy && shieldNow(o);
+      const ready = enemy && !shield && now() >= n.wars[o.id] + NATION.warDelaySec * 1000;
       tgt = `<div class="ctgt">🎯 목표: ${o ? `「${esc(o.name)}」 땅${v.b.some((b) => b && b.k === 'capital') ? ' 👑궁전' : ''}` : v ? '개인 땅' : '빈 땅'}
-        ${!o || o.id === n.id ? '<small>적 나라 땅을 눌러 주세요.</small>' : !enemy ? `<small>먼저 선전포고해야 해요 (군사 메뉴).</small>` : !ready ? '<small>전쟁 준비 중…</small>' : ''}</div>`;
+        ${!o || o.id === n.id ? '<small>적 나라 땅을 눌러 주세요.</small>' : !enemy ? `<small>먼저 선전포고해야 해요 (군사 메뉴).</small>` : shield ? `<small>🛡 ${shield}</small>` : !ready ? '<small>전쟁 준비 중…</small>' : ''}</div>`;
       if (emp && ready && nx) tgt += `<div class="crow">${UNIT_KEYS.map((k) => `<label>${UNITS[k].name}<input id="cmd-${k}" type="number" min="0" max="${nx.gar[k]}" value="${nx.gar[k]}"></label>`).join('')}<button class="btn danger" data-c="sortie">⚔ 출격</button></div>`;
     } else tgt = '<div class="ctgt"><small>지도에서 땅을 눌러 목표를 고르세요.</small></div>';
     const list = mine.length ? mine.map((a) => `<div class="carmy"><b>⚔ ${size(a.u)}명</b><small>${st(a)}</small>

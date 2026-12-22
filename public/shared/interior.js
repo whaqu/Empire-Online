@@ -58,6 +58,7 @@ export function fixedOf(kind, x) {
   if (kind === 'sawmill') return [{ k: 'sawbench', x: 0, z: back(3.6, 1.5), w: Math.min(3.6, R.W - 0.3), d: 1.5 }];
   if (kind === 'smelter') return [{ k: 'furnace', x: 0, z: back(2.8, 2.0), w: 2.8, d: 2.0 }];
   if (kind === 'workshop') return [{ k: 'anvil', x: 0, z: back(2.6, 1.3), w: 2.6, d: 1.3 }];
+  if (kind === 'mill') return [{ k: 'millstone', x: 0, z: back(1.9, 1.5), w: 1.9, d: 1.5 }];
   if (kind === 'warehouse') return [{ k: 'crates', x: 0, z: back(0, 1.2), w: Math.min(5.6, R.W - 0.4), d: 1.2 }];
   if (kind === 'barracks') return [{ k: 'rack', x: 0, z: back(0, 0.7), w: Math.min(3.2, R.W - 0.6), d: 0.7 }];
   if (kind === 'tavern') return [
@@ -70,7 +71,7 @@ export function fixedOf(kind, x) {
 export function workSpotOf(kind, x) {
   if (!(x && x.sz)) return INTERIOR.workSpot[kind] || null;
   const fx = fixedOf(kind, x)[0];
-  if (!fx || !['sawmill', 'smelter', 'workshop'].includes(kind)) return null;
+  if (!fx || !['sawmill', 'smelter', 'workshop', 'mill'].includes(kind)) return null;
   return [fx.x, fx.z + fx.d / 2 + 0.55];
 }
 export function clerkSpotOf(kind, x) {

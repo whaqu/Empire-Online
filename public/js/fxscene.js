@@ -142,6 +142,10 @@ export class FxView {
     for (const k of CROP_KEYS) r.draw(this.m[k], 0, 1, false);
     for (const k of RAIL_KEYS) r.draw(this.m[k]);
     r.draw(this.m.fxitem);
+  }
+  // 편집용 반투명 칸·미리보기 (땅을 그린 뒤에)
+  drawEdit() {
+    const r = this.r;
     if (this.edit) { r.draw(this.m.fxcell, 0, 0.38, false); for (const k of MACHINE_KEYS) r.draw(this.g[k], 0, 0.55, false); }
   }
 }

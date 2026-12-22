@@ -2,7 +2,7 @@
 // 군대 a = { id, n(나라), by, nm(나라 이름), hp: {inf,cav,art} (병사 체력 합), mv, st, ti(목표 땅), cp(점령 초), last }
 //   st: 'go'(가는 중) · 'hold'(목표 땅에 서 있음: 싸우거나 점령) · 'back'(돌아가는 중) · 'idle'(쉬는 중)
 // 틱(1초)은 움직이거나 싸우는 군대가 있을 때만 돈다 → 알람 요청은 전쟁 중에만.
-import { WAR, UNITS, UNIT_KEYS, BUILDINGS, LEVEL_EFFECT_MULT, NATION } from '../public/shared/data.js';
+import { WAR, UNITS, UNIT_KEYS, BUILDINGS, LEVEL_EFFECT_MULT, NATION, COMBAT } from '../public/shared/data.js';
 import { parcelCenter, parcelIndex, slotCenter, posAt, parcelsAdjacent, islandAt } from '../public/shared/world.js';
 
 // 섬: 일반 병력은 바다를 못 건넌다 (섬으로도, 섬에서 밖으로도). 같은 섬 안은 괜찮음.
@@ -19,6 +19,21 @@ const cnt = (hp, k) => Math.max(0, Math.ceil(hp[k] / UNITS[k].hp - 1e-6));
 export const armyCount = (a) => UNIT_KEYS.reduce((s, k) => s + cnt(a.hp, k), 0);
 const armyUnits = (a) => Object.fromEntries(UNIT_KEYS.map((k) => [k, cnt(a.hp, k)]));
 const armyAtk = (a) => UNIT_KEYS.reduce((s, k) => s + cnt(a.hp, k) * UNITS[k].atk, 0);
+// 상성 배수: 우리 병종(units)이 상대 병종(foe, 체력 비율)을 칠 때 평균 배수. 보병 > 기병 > 포병 > 보병
+const garHp = (g) => Object.fromEntries(UNIT_KEYS.map((k) => [k, (g[k] || 0) * UNITS[k].hp]));
+export function counterMult(units, foeHp) {
+  const tot = UNIT_KEYS.reduce((s, k) => s + (foeHp[k] || 0), 0);
+  let atk = 0, sum = 0;
+  for (const k of UNIT_KEYS) {
+    const a = (units[k] || 0) * UNITS[k].atk;
+    if (!a) continue;
+    atk += a;
+    let m = tot ? 0 : 1;
+    if (tot) for (const f of UNIT_KEYS) m += ((foeHp[f] || 0) / tot) * (UNITS[k].beats === f ? COMBAT.counterMult : UNITS[f].beats === k ? 1 / COMBAT.counterMult : 1);
+    sum += a * m;
+  }
+  return atk ? sum / atk : 1;
+}
 // 피해를 병종 체력 비율대로 나눔
 function hurt(a, dmg) {
   const tot = UNIT_KEYS.reduce((s, k) => s + a.hp[k], 0);
@@ -37,8 +52,7 @@ export const war = {
   warReady(n, o, now) {
     if (!this.atWar(n, o)) return '먼저 선전포고해야 해요.';
     if (now < n.wars[o.id] + NATION.warDelaySec * 1000) return '아직 전쟁 준비 시간이에요.';
-    if (now < o.created + NATION.shieldMin * 60000) return '신생 나라 보호 중이에요.';
-    return null;
+    return this.shieldOf(o, now);   // 1시간 안 된 나라 · 접속 3명 이하 나라 보호
   },
   walkTo(a, now, x, y) {
     const p = this.armyPos(a, now);
@@ -191,8 +205,19 @@ export const war = {
       if (a.st === 'go' && !pos.moving) { a.st = 'hold'; touched.add(a); }
       let dmgIn = 0;
       const shots = [];
+      // 가던(싸우던) 나라가 보호받게 되면 돌아온다 (접속 3명 이하 · 새로 생긴 나라)
+      if ((a.st === 'go' || a.st === 'hold') && a.ti != null) {
+        const tpc = this.parcels.get(a.ti), to = tpc && tpc.o.startsWith('n:') ? this.nations.get(tpc.o.slice(2)) : null;
+        const why = to && to.id !== me.id && this.shieldOf(to, now, true);
+        if (why) {
+          this.armyBack(a, now);
+          for (const pid of me.members) this.toast(pid, `🛡 「${to.name}」: ${why} 군대가 돌아와요.`);
+          continue;
+        }
+      }
+      const foes = Object.keys(me.wars || {}).filter((nid) => { const o = this.nations.get(nid); return o && !this.shieldOf(o, now, true); });
       // 1) 적 자동 포탑: 우리와 전쟁 중인 나라의 포탑이 사거리 안이면 쏜다
-      for (const nid of Object.keys(me.wars || {})) {
+      for (const nid of foes) {
         const L = defOf(nid);
         for (const t of L.towers) {
           if (Math.hypot(t.c.x - pos.x, t.c.y - pos.y) > WAR.towerRange) continue;
@@ -202,7 +227,7 @@ export const war = {
       }
       // 2) 근위대 초소: 사거리 안이면 근위병이 나와 싸운다 (초소 체력이 남아 있는 동안)
       let myAtk = armyAtk(a) * WAR.atkRate * dt;
-      for (const nid of Object.keys(me.wars || {})) {
+      for (const nid of foes) {
         for (const g of defOf(nid).guards) {
           const maxHp = WAR.guardHp * lvMult(g.b.lv);
           if (g.b.gh === undefined) g.b.gh = maxHp;
@@ -221,8 +246,8 @@ export const war = {
         if (e === a || !this.armies.has(e.id) || !this.atWar(me, this.nations.get(e.n))) continue;
         const q = this.armyPos(e, now);
         if (Math.hypot(q.x - pos.x, q.y - pos.y) > WAR.armyRange) continue;
-        dmgIn += armyAtk(e) * WAR.atkRate * dt * 0.5;   // 양쪽이 서로 한 번씩 처리되므로 절반
-        const hit = myAtk * 0.5; myAtk -= hit;
+        dmgIn += armyAtk(e) * counterMult(armyUnits(e), a.hp) * WAR.atkRate * dt * 0.5;   // 양쪽이 서로 한 번씩 처리되므로 절반
+        const use = myAtk * 0.5, hit = use * counterMult(armyUnits(a), e.hp); myAtk -= use;
         hurt(e, hit); touched.add(e);
       }
       // 4) 목표 땅에 서 있음: 궁전 땅이면 수비군, 성벽, 그다음 점령
@@ -234,10 +259,11 @@ export const war = {
           const gAtk = UNIT_KEYS.reduce((s, k) => s + (land.garrison[k] || 0) * UNITS[k].atk, 0);
           if (gAtk > 0) {
             canCap = false;
-            dmgIn += gAtk * WAR.atkRate * dt;
+            dmgIn += gAtk * counterMult(land.garrison, a.hp) * WAR.atkRate * dt;
             // 수비군 피해: 병종 수 비율대로
             const tot = UNIT_KEYS.reduce((s, k) => s + (land.garrison[k] || 0) * UNITS[k].hp, 0);
-            const take = Math.min(tot, myAtk); myAtk -= take;
+            const cm = counterMult(armyUnits(a), garHp(land.garrison));
+            const take = Math.min(tot, myAtk * cm); myAtk -= take / cm;
             land.ghp = (land.ghp || 0) + take;   // 받은 피해를 병사 수로 (많은 병종부터)
             for (;;) {
               const k = UNIT_KEYS.filter((u) => (land.garrison[u] || 0) > 0).sort((x, y) => land.garrison[y] - land.garrison[x])[0];

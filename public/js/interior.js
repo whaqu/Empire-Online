@@ -4,7 +4,7 @@ import { canStallHere } from './stall-ui.js';
 import { lookAt, mul } from './gl.js';
 import { INTERIOR, FURNITURE, FURN_KEYS, FURN_CATS, FURN_COLORS, WORK, SERVICE, BUILDINGS, HOUSING, FREEBUILD } from '../shared/data.js';
 import { roomDims, stairsOf, checkLayout, walkBlocks, surfaceY, footprint, fixedOf, clerkSpotOf, workSpotOf, walkinGeo, isWalkin, growOptions } from '../shared/interior.js';
-import { walkinFloorY } from './scene.js';
+import { walkinFloorY, setFpPoly } from './scene.js';
 import { groundH } from './terrain.js';
 import { furnGeo, buildRoom, footGeo } from './furniture.js';
 import { S } from './state.js';
@@ -232,27 +232,35 @@ export class Interior {
     this.light.night = n;
     if (this.world) {
       // 바깥 세상을 먼저 그리고 (문·창 너머로 보이게), 그 위에 실내를 실내 빛으로
+      // 벽·바닥·가구를 먼저 그려 두면, 그 뒤에 가려진 바깥은 그래픽 카드가 건너뛴다 (그림은 똑같음)
       r.light = this.outLight;
-      this.scene.render(this.cam, t, dt);
+      this.scene.render(this.cam, t, dt, () => { r.useLight(this.light, this.cam, false); this.drawRoom(n); r.useLight(this.outLight, this.cam, r.shadows); });
       r.useLight(this.light, this.cam, false);
     } else {
       r.light = this.light;
       r.frame(this.cam, t);
+      this.drawRoom(n);
     }
-    const showTo = this.ed ? this.ed.fl : R.floors - 1;
-    for (let f = 0; f <= showTo; f++) r.draw(this.room[f]);
-    if (!this.ed) { r.draw(this.ceil); for (const m of this.tops) r.draw(m); }
-    // 창 안쪽 유리: 하늘색 (낮·밤)
-    const sky = [0.78 - 0.62 * n, 0.9 - 0.7 * n, 1.0 - 0.62 * n];
-    for (let f = 0; f <= showTo; f++) { const g = this.glass[f]; r.begin(g); r.add(g, T.x, T.y, T.z, 0, sky[0], sky[1], sky[2], T.K); r.upload(g); r.draw(g); }
-    if (this.dirty) this.fillFurniture();
-    for (const k in this.fm) r.draw(this.fm[k]);
     this.drawPeople(t);
     if (this.ed) this.drawEditMarks();
     this.updateLabels();
     if (this.work) this.tickWork(dt);
     this.hudTimer = (this.hudTimer || 0) + dt;
     if (this.hudTimer > 0.15) { this.hudTimer = 0; this.renderHud(false); }
+  }
+  // 벽·바닥·천장·창·가구
+  drawRoom(n) {
+    const r = this.r, R = this.R, T = this.T;
+    const showTo = this.ed ? this.ed.fl : R.floors - 1;
+    // 걷는 동안은 내 층과 바로 위아래 층만 (나머지는 천장·바닥에 가려 안 보인다)
+    const near = (f) => this.ed || this.anim || Math.abs(f - (this.pl.on ? this.pl.on.f + 0.5 : this.pl.fl)) <= 1.5;
+    for (let f = 0; f <= showTo; f++) if (near(f)) r.draw(this.room[f]);
+    if (!this.ed) { r.draw(this.ceil); this.tops.forEach((m, f) => { if (near(f)) r.draw(m); }); }
+    // 창 안쪽 유리: 하늘색 (낮·밤)
+    const sky = [0.78 - 0.62 * n, 0.9 - 0.7 * n, 1.0 - 0.62 * n];
+    for (let f = 0; f <= showTo; f++) { const g = this.glass[f]; r.begin(g); r.add(g, T.x, T.y, T.z, 0, sky[0], sky[1], sky[2], T.K); r.upload(g); r.draw(g); }
+    if (this.dirty) this.fillFurniture();
+    for (const k in this.fm) r.draw(this.fm[k]);
   }
   setCam(p) {
     const w = innerWidth, h = innerHeight, c = this.cam;
@@ -261,7 +269,11 @@ export class Interior {
     const d = [p.eye[0] - p.tgt[0], p.eye[1] - p.tgt[1], p.eye[2] - p.tgt[2]], l = Math.hypot(...d) || 1;
     c.dv = [d[0] / l, d[1] / l, d[2] / l];
     c.tx = p.eye[0]; c.tz = p.eye[2]; c.ty = p.eye[1];
+    // 바깥은 실제로 보이는 쪽만: 걷는 동안은 보는 방향, 꾸미기는 위에서 보이는 둘레, 들어오고 나갈 때만 넓게
+    c.poly = null; c.polyKey = ''; c.decorR = 0;
     c.fogR = this.world ? 44 : 500; c.box = this.world ? 44 : 0;
+    if (this.world && this.ed) { c.box = 24; c.polyKey = 'ed'; }
+    else if (this.world && !this.anim) { setFpPoly(c, p.eye[0], p.eye[2], this.pl.yaw, p.fov, w / h, 38); c.fogR = 32; c.decorR = 14; }
   }
 
   items() { return this.ed ? this.ed.items : this.st.f.map(norm); }
@@ -820,7 +832,7 @@ export class Interior {
     } else if (this.work) {
       const w = this.work;
       act = `<div class="iwork"><div class="iwt">${WORK.names[st.k]} <b>${w.hits}/${w.need}</b></div>
-        <div class="iwbar"><i class="sweet"></i><i id="iworkmk" style="left:${(w.pos || 0) * 100}%"></i></div>
+        <div class="iwbar"><i class="sweet"></i><i id="iworkmk"></i></div>
         <div class="row"><button class="btn primary" data-i="hit">${w.done ? '완료!' : '탕! (E)'}</button><button class="btn small" data-i="stopwork">그만</button></div></div>`;
     } else {
       const acts = this.actions();

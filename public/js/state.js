@@ -23,6 +23,8 @@ setMachineAt((x, y) => {
   return v.fx.m.some((mm) => mm[0] === lx && mm[1] === ly && mm[2] !== 'field' && mm[2] !== 'rail');
 });
 export function myNation() { return S.me && S.me.n ? S.nations.get(S.me.n) : null; }
+// 그 나라 사람 중 지금 접속한 수 (AI 제외) — 접속자 목록은 서버가 보낸 것
+export function onlineOf(nid) { let k = 0; for (const p of S.players.values()) if (p.n === nid && !p.ai) k++; return k; }
 export function nodeAmount(id) {
   const nd = nodeById(id);
   if (!nd) return 0;

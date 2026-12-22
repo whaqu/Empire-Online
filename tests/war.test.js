@@ -2,23 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
 import { NATION, WAR, UNITS } from '../public/shared/data.js';
-import { setup } from './helpers.js';
+import { setup, addCitizens, twoNations } from './helpers.js';
 
-function two(t) {
-  const { game, join, teleport } = t;
-  const mk = (name, nation, start) => {
-    const pl = join(name);
-    let pi = start; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res) || game.parcels.has(pi)) pi++;
-    const c = W.parcelCenter(pi);
-    teleport(pl, c.x, c.y);
-    pl.p.gold = 5000;
-    pl.send({ t: 'land', i: pi });
-    Object.assign(pl.p.bag, NATION.foundCost);
-    pl.send({ t: 'found', name: nation, i: pi });
-    return { pl, pi, n: game.nations.get(pl.p.nation) };
-  };
-  return [mk('공격왕', '공격국', 1500), mk('수비왕', '수비국', 1700)];
-}
+// 수비국은 황제까지 4명 접속 (3명 이하면 공격할 수 없음)
+function two(t) { const r = twoNations(t); addCitizens(t, r[1].n, 3); return r; }
 const run = (t, sec) => { for (let k = 0; k < sec; k++) { t.clock.advance(1000); t.game.alarm(t.clock.now); } };
 
 test('필드 전쟁: 적 땅 60초 점령, 성벽은 먼저 부숴야, 자동 포탑이 깎음, 돌아오면 수비군으로', () => {
@@ -104,7 +91,7 @@ test('섬: 일반 병력은 섬으로 출격 못 함 (병사 그대로)', async 
 
 test('⚓ 해군: 해군만으로 꾸린 군대는 섬으로 출격, 섞이면 못 감', async () => {
   const { ISLANDS, UNITS } = await import('../public/shared/data.js');
-  assert.ok(UNITS.navy.sea && UNITS.navy.cost.gold > UNITS.art.cost.gold * 3, '해군은 비쌈');
+  assert.ok(UNITS.navy.sea && UNITS.navy.cost.gold > UNITS.cav.cost.gold * 3, '해군은 비쌈');
   const t = setup(); const { game, clock } = t;
   const [A, B] = two(t);
   const ii = W.parcelIndex(ISLANDS[1].x, ISLANDS[1].y);

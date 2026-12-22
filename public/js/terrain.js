@@ -1,7 +1,7 @@
 // 지형 청크: 꼭짓점마다 주변 타일 색을 섞고 부드러운 법선을 써서 타일 경계가 보이지 않게 한다.
 // 물은 따로 메시를 만들어 깊이(얕은 청록 → 깊은 파랑)와 물가 거품을 표현한다.
 import { WORLD } from '../shared/data.js';
-import { tileAt, T, mountAt, islandAt, CHUNKS_PER_ROW } from '../shared/world.js';
+import { tileAt, T, mountAt, islandAt, CHUNKS_PER_ROW, chunkStep } from '../shared/world.js';
 import { hex } from './models.js';
 
 const S = WORLD.size, C = WORLD.chunk;
@@ -59,40 +59,42 @@ function normalAt(ix, iy) {
   return [dx / l, 2 / l, dz / l];
 }
 
-export function chunkGeometry(cx, cy) {
-  const out = new Float32Array(C * C * 6 * 10);
-  let o = 0;
+function groundRow(out, cx, cy, ly) {
+  let o = ly * C * 60;
   const put = (x, y) => {
     const v = corner(x, y), n = normalAt(x, y);
     out[o++] = x; out[o++] = v.h; out[o++] = y; out[o++] = n[0]; out[o++] = n[1]; out[o++] = n[2];
     out[o++] = v.c[0]; out[o++] = v.c[1]; out[o++] = v.c[2]; out[o++] = 0;
   };
-  for (let ly = 0; ly < C; ly++) for (let lx = 0; lx < C; lx++) {
+  for (let lx = 0; lx < C; lx++) {
     const x = cx * C + lx, y = cy * C + ly;
     // 위에서 볼 때 반시계 (y 위쪽 법선)
     if ((x + y) & 1) { put(x, y); put(x, y + 1); put(x + 1, y + 1); put(x, y); put(x + 1, y + 1); put(x + 1, y); }
     else { put(x, y); put(x, y + 1); put(x + 1, y); put(x + 1, y); put(x, y + 1); put(x + 1, y + 1); }
   }
+}
+export function chunkGeometry(cx, cy) {
+  const out = new Float32Array(C * C * 60);
+  for (let ly = 0; ly < C; ly++) groundRow(out, cx, cy, ly);
   return out;
 }
 
 // 물 메시: 물에 닿는 타일만. col.r = 깊이, col.g = 물가 거품
-export function waterGeometry(cx, cy) {
-  const v = [];
+function waterRow(v, cx, cy, ly) {
   const depthAt = (x, y) => Math.max(0, (WATER_Y - cornerH(x, y)) / 0.6);
   const put = (x, y) => {
     const d = depthAt(x, y);
     const foam = Math.max(0, 1 - d * 6);
     v.push(x, WATER_Y, y, 0, 1, 0, d, foam, 0, 0);
   };
-  for (let ly = 0; ly < C; ly++) for (let lx = 0; lx < C; lx++) {
+  for (let lx = 0; lx < C; lx++) {
     const x = cx * C + lx, y = cy * C + ly;
     const lo = Math.min(cornerH(x, y), cornerH(x + 1, y), cornerH(x, y + 1), cornerH(x + 1, y + 1));
     if (lo >= WATER_Y) continue;
     put(x, y); put(x, y + 1); put(x + 1, y + 1); put(x, y); put(x + 1, y + 1); put(x + 1, y);
   }
-  return new Float32Array(v);
 }
+export function waterGeometry(cx, cy) { const v = []; for (let ly = 0; ly < C; ly++) waterRow(v, cx, cy, ly); return new Float32Array(v); }
 
 export function chunksAround(x, y, r) {
   const out = [];
@@ -103,9 +105,8 @@ export function chunksAround(x, y, r) {
 }
 
 // 바닥 장식 (결정적): [종류, x, y, 회전, 크기]
-export function decorations(cx, cy, density = 1) {
-  const out = [];
-  for (let ly = 0; ly < C; ly++) for (let lx = 0; lx < C; lx++) {
+function decorRow(out, cx, cy, ly, density) {
+  for (let lx = 0; lx < C; lx++) {
     const x = cx * C + lx, y = cy * C + ly;
     const t = tileAt(x, y);
     const r = h2(x * 5 + 11, y * 3 + 7);
@@ -134,5 +135,24 @@ export function decorations(cx, cy, density = 1) {
       else if (r < 0.06) out.push(['pebbles', jx, jy, rot, s * 0.8]);
     }
   }
-  return out;
+}
+export function decorations(cx, cy, density = 1) { const out = []; for (let ly = 0; ly < C; ly++) decorRow(out, cx, cy, ly, density); return out; }
+
+// 청크 하나를 여러 프레임에 나눠 만든다: 타일(이웃까지) → 땅 → 물 → 장식. step(마감 시각)이 다 되면 true
+export class ChunkJob {
+  constructor(cx, cy, density) {
+    Object.assign(this, { cx, cy, density, row: 0, ground: new Float32Array(C * C * 60), wv: [], decor: [], water: null });
+    this.tiles = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = cx + dx, y = cy + dy; if (x >= 0 && y >= 0 && x < CHUNKS_PER_ROW && y < CHUNKS_PER_ROW) this.tiles.push([x, y]); }
+  }
+  step(until) {
+    while (this.tiles.length) { if (!chunkStep(...this.tiles[0], until)) return false; this.tiles.shift(); }
+    while (this.row < C) {
+      if (performance.now() > until) return false;
+      groundRow(this.ground, this.cx, this.cy, this.row); waterRow(this.wv, this.cx, this.cy, this.row); decorRow(this.decor, this.cx, this.cy, this.row, this.density);
+      this.row++;
+    }
+    this.water = new Float32Array(this.wv);
+    return true;
+  }
 }

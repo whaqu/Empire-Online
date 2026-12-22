@@ -3,6 +3,7 @@
 // 웹소켓은 Hibernation API로 받아서, 조용할 때는 DO가 잠들어 시간 요금이 들지 않는다.
 import { DurableObject } from 'cloudflare:workers';
 import { Game } from './game.js';
+import { WORLD_OP, openTables, runWorldOp } from './backup.js';
 
 export class World extends DurableObject {
   constructor(ctx, env) {
@@ -11,7 +12,9 @@ export class World extends DurableObject {
     this.alarmAt = null;
     ctx.blockConcurrencyWhile(async () => {
       const sql = ctx.storage.sql;
-      sql.exec('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID');
+      const db = { exec: (q, ...a) => sql.exec(q, ...a).toArray(), tx: (fn) => ctx.storage.transactionSync(fn) };
+      openTables(db);
+      const changed = runWorldOp(db, WORLD_OP, Date.now());   // 백업·초기화·복원 (한 번만)
       const rows = [];
       for (const r of sql.exec('SELECT k, v FROM kv')) rows.push([r.k, JSON.parse(r.v)]);
       const store = {
@@ -19,7 +22,10 @@ export class World extends DurableObject {
         del: (k) => sql.exec('DELETE FROM kv WHERE k = ?', k),
       };
       this.game = new Game(store, rows);
-      for (const ws of ctx.getWebSockets()) this.game.restore(this.wrap(ws));
+      for (const ws of ctx.getWebSockets()) {
+        if (changed) { try { ws.serializeAttachment({}); ws.close(4005, 'world changed'); } catch { /* 무시 */ } }   // 다시 접속해서 새 세상을 받는다
+        else this.game.restore(this.wrap(ws));
+      }
       this.alarmAt = await ctx.storage.getAlarm();
     });
   }

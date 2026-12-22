@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
 import { resolveBattle } from '../public/shared/combat.js';
 import { NATION, PLAYER, USAGE, BAG_TIERS, bagCapFor } from '../public/shared/data.js';
-import { setup } from './helpers.js';
+import { setup, addCitizens } from './helpers.js';
 
 function findParcel(pred, start = 0) {
   for (let i = start; i < W.PARCELS_PER_ROW ** 2; i++) if (pred(i)) return i;
@@ -140,6 +140,7 @@ test('합류, 전쟁, 약탈, 점령 시 패배국이 점령국에 합류', () =
   assert.ok(A.pl.conn.errs().some((e) => e.includes('준비')));
   clock.advance(NATION.shieldMin * 60000 + 1000);
 
+  addCitizens({ join }, B.n, 2);   // 황제·병철까지 4명 접속
   // 필드 군대: 걸어가서 궁전 땅에 60초 버티면 나라째 점령 (수비군 없음)
   B.n.garrison = { inf: 0, cav: 0, art: 0 };
   A.pl.send({ t: 'attack', n: B.n.id, army: { inf: 50, art: 10 } });

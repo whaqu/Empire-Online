@@ -80,7 +80,7 @@ export function tileAtRaw(x, y) {
 const chunkCache = new Map();
 // 🌱 심은 나무: 노드 id(= 타일)만 알면 위치·크기는 같은 해시로 정해진다 → 서버·브라우저가 id만 주고받는다
 const plantedByChunk = new Map();
-export function resetPlanted() { plantedByChunk.clear(); chunkCache.clear(); }
+export function resetPlanted() { plantedByChunk.clear(); chunkCache.clear(); chunkJobs.clear(); }
 // id 칸에 나무를 심는다. 이미 노드가 있으면 그대로 두고 false, 새로 붙였으면 true
 export function addPlanted(id) {
   if (!Number.isInteger(id) || id < 0) return false;
@@ -102,36 +102,51 @@ export function addPlanted(id) {
   return true;
 }
 export function nodeIdAt(tx, ty) { return Math.floor(ty / C) * CHUNKS_PER_ROW * C * C + Math.floor(tx / C) * C * C + (ty % C) * C + (tx % C); }
+// 타일은 한 줄(ly)씩 만든다. chunkStep 은 시간이 되면 멈췄다가 다음에 이어서, chunk 는 남은 것을 바로 끝낸다
+const chunkJobs = new Map();
+function chunkRow(job) {
+  const { cx, cy, key, tiles, nodes, byTile } = job, ly = job.ly++;
+  for (let lx = 0; lx < C; lx++) {
+    const x = cx * C + lx, y = cy * C + ly;
+    const t = tileAtRaw(x, y);
+    tiles[ly * C + lx] = t;
+    const r = hash(x, y, seed + 7);
+    let kind = -1;
+    if (t === T.FOREST && r < 0.32) kind = 0;
+    else if (t === T.ROCKY && r < 0.2) {
+      const r2 = hash(x, y, seed + 11);
+      kind = r2 < 0.5 ? 1 : r2 < 0.8 ? 2 : 3;
+    } else if (t === T.GRASS && r < 0.006 && !islandAt(x + 0.5, y + 0.5)) kind = 0; // 들판의 외딴 나무 (섬 경작지엔 없음)
+    if (kind >= 0) {
+      const id = key * C * C + ly * C + lx;
+      byTile.set(ly * C + lx, nodes.length);
+      nodes.push({
+        id, kind: NODE_KINDS[kind],
+        x: x + 0.5 + (hash(x, y, seed + 3) - 0.5) * 0.5,
+        y: y + 0.5 + (hash(x, y, seed + 4) - 0.5) * 0.5,
+        s: 0.8 + hash(x, y, seed + 5) * 0.5,
+      });
+    }
+  }
+}
+const newJob = (cx, cy, key) => ({ cx, cy, key, ly: 0, tiles: new Uint8Array(C * C), nodes: [], byTile: new Map() });
+export function chunkStep(cx, cy, until) {
+  const key = cy * CHUNKS_PER_ROW + cx;
+  if (chunkCache.has(key)) return true;
+  let job = chunkJobs.get(key);
+  if (!job) { if (chunkJobs.size > 32) chunkJobs.clear(); chunkJobs.set(key, job = newJob(cx, cy, key)); }
+  while (job.ly < C) { if (performance.now() > until) return false; chunkRow(job); }
+  chunk(cx, cy);
+  return true;
+}
 export function chunk(cx, cy) {
   const key = cy * CHUNKS_PER_ROW + cx;
   let ch = chunkCache.get(key);
   if (ch) return ch;
-  const tiles = new Uint8Array(C * C);
-  const nodes = [], byTile = new Map();
-  for (let ly = 0; ly < C; ly++) {
-    for (let lx = 0; lx < C; lx++) {
-      const x = cx * C + lx, y = cy * C + ly;
-      const t = tileAtRaw(x, y);
-      tiles[ly * C + lx] = t;
-      const r = hash(x, y, seed + 7);
-      let kind = -1;
-      if (t === T.FOREST && r < 0.32) kind = 0;
-      else if (t === T.ROCKY && r < 0.2) {
-        const r2 = hash(x, y, seed + 11);
-        kind = r2 < 0.5 ? 1 : r2 < 0.8 ? 2 : 3;
-      } else if (t === T.GRASS && r < 0.006 && !islandAt(x + 0.5, y + 0.5)) kind = 0; // 들판의 외딴 나무 (섬 경작지엔 없음)
-      if (kind >= 0) {
-        const id = key * C * C + ly * C + lx;
-        byTile.set(ly * C + lx, nodes.length);
-        nodes.push({
-          id, kind: NODE_KINDS[kind],
-          x: x + 0.5 + (hash(x, y, seed + 3) - 0.5) * 0.5,
-          y: y + 0.5 + (hash(x, y, seed + 4) - 0.5) * 0.5,
-          s: 0.8 + hash(x, y, seed + 5) * 0.5,
-        });
-      }
-    }
-  }
+  const job = chunkJobs.get(key) || newJob(cx, cy, key);
+  chunkJobs.delete(key);
+  while (job.ly < C) chunkRow(job);
+  const { tiles, nodes, byTile } = job;
   for (const nd of plantedByChunk.get(key) || []) {   // 심은 나무 (캐시에서 밀려나도 다시 붙는다)
     const lt = (Math.floor(nd.y) % C) * C + (Math.floor(nd.x) % C);
     if (!byTile.has(lt)) { byTile.set(lt, nodes.length); nodes.push(nd); }

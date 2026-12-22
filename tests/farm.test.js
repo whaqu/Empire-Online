@@ -35,7 +35,7 @@ test('농사: 밭 놓고 심고, 다 자라면 거두고, 앞에 상자가 있�
   a.p.bag.plank = 20;
   a.send({ t: 'fxput', i: pi, x: fx0 + 1, y: fy0, k: 'box', d: 0 });
   const s = solve(game.parcels.get(pi).fx, () => null);
-  assert.ok(Math.abs(s.store.wheat - CROPS.wheat.yield / CROPS.wheat.grow) < 1e-9, '자동 수확 흐름');
+  assert.ok(Math.abs(s.store.wheat - CROPS.wheat.yield / CROPS.wheat.grow * FARM.autoMult) < 1e-9, '자동 수확 흐름');
   const s2 = solve(game.parcels.get(pi).fx, () => null, { grow: 1 + FARM.farmBoost });
   assert.ok(s2.store.wheat > s.store.wheat, '농가 보너스');
 });

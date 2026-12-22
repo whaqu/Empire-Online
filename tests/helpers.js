@@ -1,3 +1,5 @@
+import * as W from '../public/shared/world.js';
+import { NATION } from '../public/shared/data.js';
 import { Game } from '../server/game.js';
 
 export function memStore() {
@@ -29,6 +31,7 @@ export function newToken() { tok++; return tok.toString(16).padStart(32, 'a'); }
 export function setup() {
   const store = memStore();
   const game = new Game(store);
+  game.strict = true;   // 명령 오류를 삼키지 않는다
   game.aiOff = true;   // AI 주민은 따로 시험 (tests/ai.test.js)
   let now = 1_800_000_000_000;
   const clock = {
@@ -46,4 +49,26 @@ export function setup() {
     pl.conn.att.mv = { fx: x, fy: y, tx: x, ty: y, t0: now, sp: 4 };
   }
   return { game, store, clock, join, teleport, fakeConn };
+}
+
+// 나라에 접속 중인 백성을 k명 더한다 (접속 3명 이하 나라는 공격할 수 없다)
+let cz = 0;
+export function addCitizens(t, n, k) {
+  for (let i = 0; i < k; i++) { const c = t.join('백성' + (++cz)); c.p.nation = n.id; n.members.push(c.p.id); }
+}
+// 신생 나라 보호 + 전쟁 준비 시간이 지나게
+export function passShield(t) { t.clock.advance(NATION.shieldMin * 60000 + NATION.warDelaySec * 1000 + 1000); }
+export function twoNations({ game, join, teleport }) {
+  const mk = (name, nation, start) => {
+    const pl = join(name);
+    let pi = start; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res) || game.parcels.has(pi)) pi++;
+    const c = W.parcelCenter(pi);
+    teleport(pl, c.x, c.y);
+    pl.p.gold = 5000;
+    pl.send({ t: 'land', i: pi });
+    Object.assign(pl.p.bag, NATION.foundCost);
+    pl.send({ t: 'found', name: nation, i: pi });
+    return { pl, pi, n: game.nations.get(pl.p.nation) };
+  };
+  return [mk('공격왕', '공격국', 1500), mk('수비왕', '수비국', 1700)];
 }

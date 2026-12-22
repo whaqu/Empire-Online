@@ -1,5 +1,5 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
-import { ISLANDS, BOAT,
+import { CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT,
   WAR, levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
 } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
@@ -7,7 +7,7 @@ import {
   nodeById, islandAt, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs, chunk, CHUNKS_PER_ROW, PARCELS_PER_ROW,
 } from '../shared/world.js';
 import { armySize } from '../shared/combat.js';
-import { S, now, myNation, nodeAmount } from './state.js';
+import { onlineOf, S, now, myNation, nodeAmount } from './state.js';
 import { groundH } from './terrain.js';
 import { natMarketHtml, natLandHtml, natAction } from './natmarket-ui.js';
 import { fbSizesFor } from './fbedit.js';
@@ -149,7 +149,7 @@ export class UI {
     if (me && me.g != null && this.gEv.length) {
       const el = now() - this.gStart;
       const est = this.gatherEstimate(me.g);
-      const activeMs = (Math.min(est.amt, est.space) / est.def.rate) * 1000 + 500;
+      const activeMs = gatherSecs(est.def.rate, Math.max(0, Math.min(est.amt, est.space)), S.me.rest) * 1000 + 500;
       for (const e of this.gEv) {
         if (e.shown || e.at > el || e.at > activeMs) continue;
         e.shown = true;
@@ -248,7 +248,7 @@ export class UI {
     const secs = (now() - this.gStart) / 1000;
     const space = this.bagCap() - bagCount(S.me.bag);
     const amt = Math.floor(nodeAmount(id));
-    const got = Math.max(0, Math.min(Math.floor(secs * def.rate), amt, space));
+    const got = Math.max(0, Math.min(Math.floor(gatherAmount(def.rate, secs, S.me.rest)), amt, space));
     return { got, def, amt, space, full: got >= Math.min(amt, space) && secs > 0.5 };
   }
 
@@ -526,6 +526,7 @@ export class UI {
       const ready = now() >= n.wars[owner.id] + NATION.warDelaySec * 1000;
       const c0 = parcelCenter(n.cap), c1 = parcelCenter(sel.i);
       if (islandAt(c0.x, c0.y) !== islandAt(c1.x, c1.y) && !(S.nx && S.nx.gar.navy > 0)) head += '<div class="desc">🏝 바다 건너 땅이라 ⚓ 해군만 갈 수 있어요 (병영에서 훈련).</div>';
+      else if (shieldReason(owner.created, onlineOf(owner.id), now())) head += `<div class="desc">🛡 ${shieldReason(owner.created, onlineOf(owner.id), now())}</div>`;
       else head += `<div class="row"><button class="btn danger" data-a="sortie" ${ready ? '' : 'disabled'}>⚔ 여기로 출격${ready ? '' : ' (전쟁 준비 중)'}</button></div>`;
     }
     let body = natLandHtml(v);
@@ -555,9 +556,9 @@ export class UI {
         const cost = levelCost(b.k, b.lv);
         const src = b.own ? me.bag : (S.nx ? S.nx.stock : {});
         body += `<div class="cost">업그레이드(${b.own ? '내 가방' : '국고'}): ${this.costHtml(cost, src)}</div>
-          <div class="row"><button class="btn primary" data-a="upgrade">⬆ 업그레이드</button>
-          ${b.k !== 'capital' && (b.own === S.you || (n && n.emp === S.you && !b.own)) ? '<button class="btn small danger" data-a="demolish">🗑 철거</button>' : ''}</div>`;
+          <div class="row"><button class="btn primary" data-a="upgrade">⬆ 업그레이드</button></div>`;
       }
+      if ((isOurs || isMine) && b.k !== 'capital' && b.k !== 'custom' && !v.au && (b.own ? b.own === S.you : n && n.emp === S.you)) body += '<div class="row"><button class="btn small danger" data-a="demolish">🗑 철거</button></div>';
       if (b.k === 'house' && !building) {
         // 임대: 주인(개인 집) 또는 황제(나라 집)가 내놓고, 신청을 수락해야 입주
         const ctl = b.own || (owner && owner.emp);
@@ -845,7 +846,7 @@ export class UI {
     const bal = this.scene.balance;
     let h = `<div class="item"><div class="grow"><div class="name">${esc(S.me.name)}</div><small>골드 ${S.me.gold} · 명성 ${S.me.fame}</small></div></div>
       <h4>그래픽</h4>
-      <div class="item"><div class="grow"><div class="name">밸런스 모드</div><small>해상도·모델은 그대로 두고, 화면 밖 물체와 그림자 갱신만 줄여요. 느린 PC(N100 등)에 추천.</small></div>
+      <div class="item"><div class="grow"><div class="name">밸런스 모드</div><small>해상도·모델은 그대로 두고, 그림자 계산과 창 뒤 흐림 효과를 줄여요. 느린 PC(N100 등)에 추천. 느리면 저절로 켜져요.</small></div>
       <button class="btn small ${bal ? 'primary' : ''}" data-s="balance">${bal ? '켜짐' : '꺼짐'}</button></div>
       <div class="item"><div class="grow"><div class="name">화질</div><small>부드럽게: 화면 픽셀을 최대 1.5배까지만 (레티나 화면에서 크게 빨라짐), 그림자 조금 덜 선명. 최고: 기기 해상도 그대로.</small></div>
       <button class="btn small ${localStorage.getItem('eo_q') === 'hi' ? 'primary' : ''}" data-s="quality" data-q="hi">최고</button><button class="btn small ${localStorage.getItem('eo_q') !== 'hi' ? 'primary' : ''}" data-s="quality" data-q="smooth">부드럽게</button></div>
@@ -1025,15 +1026,17 @@ export class UI {
       if (nx.train.length) {
         h += '<h4>훈련 중</h4><div class="list">';
         for (const q of nx.train) {
-          const left = (q.st + q.n * UNITS[q.u].time * 1000 - now()) / 1000;
+          const left = (q.st + q.n * (q.per || UNITS[q.u].time * 1000) - now()) / 1000;
           h += `<div class="item"><div class="grow">${UNITS[q.u].name} ${q.got || 0}/${q.n}</div><small>${fmtSec(left)}</small></div>`;
         }
         h += '</div>';
       }
-      h += '<h4>훈련 (국고 사용, 병영 필요)</h4><div class="list">';
+      h += '<h4>훈련 (국고 사용, 병영 필요)</h4>';
+      const tm = nx.tm || 1;
+      h += `<p class="desc">훈련 시간 ×${tm.toFixed(2)} · 병영 단계가 높을수록 빨라요. 군대가 ${CATCHUP.bigArmyFrom}명을 넘으면 느려지고, 가장 큰 군대의 절반보다 작은 나라는 빨라져요.</p><div class="list">`;
       for (const k of UNIT_KEYS) {
         const u = UNITS[k];
-        h += `<div class="item"><div class="grow"><div class="name">${u.name} <small>공격 ${u.atk} · 체력 ${u.hp} · ${u.sea ? '⚓ 바다 건너 섬으로 출격 가능' : UNITS[u.beats].name + '에 강함'}</small></div>
+        h += `<div class="item"><div class="grow"><div class="name">${u.name} <small>공격 ${u.atk} · 체력 ${u.hp} · ${(u.time * (nx.tm || 1)).toFixed(1)}초 · ${u.sea ? '⚓ 바다 건너 섬으로 출격 가능' : UNITS[u.beats].name + '에 강함'}</small></div>
           <div class="cost">${this.costHtml(u.cost, nx.stock)}</div></div>
           ${canTrain ? `<button class="btn small" data-s="train" data-u="${k}" data-n="1">1</button><button class="btn small primary" data-s="train" data-u="${k}" data-n="10">10</button>` : ''}</div>`;
       }
@@ -1066,10 +1069,9 @@ export class UI {
     for (const o of others) {
       const w = n.wars[o.id];
       const ready = w !== undefined && now() >= w + NATION.warDelaySec * 1000;
-      const shield = now() < o.created + NATION.shieldMin * 60000;
+      const shield = shieldReason(o.created, onlineOf(o.id), now());
       let st = w === undefined ? '평화' : ready ? '전쟁' : `전쟁 준비 ${fmtSec((w + NATION.warDelaySec * 1000 - now()) / 1000)}`;
-      if (shield) st += ` · 보호 ${fmtSec((o.created + NATION.shieldMin * 60000 - now()) / 1000)}`;
-      h += `<div class="item"><span class="dot" style="background:${o.color}"></span><div class="grow"><div class="name">${esc(o.name)}</div><small>${st} · 병력 ${o.power}${o.peace && o.peace[n.id] ? ' · 평화 제안 받음' : ''}</small></div>
+      h += `<div class="item"><span class="dot" style="background:${o.color}"></span><div class="grow"><div class="name">${esc(o.name)}</div><small>${st} · 접속 ${onlineOf(o.id)}명 · 병력 ${o.power}${o.peace && o.peace[n.id] ? ' · 평화 제안 받음' : ''}${shield ? `<br>🛡 ${shield}` : ''}</small></div>
         ${emp ? (w === undefined ? `<button class="btn small danger" data-s="war" data-n="${o.id}">선전포고</button>` :
           `${ready && !shield ? `<button class="btn small danger" data-s="atkform" data-n="${o.id}">공격</button>` : ''}<button class="btn small" data-s="peace" data-n="${o.id}">${o.peace && o.peace[n.id] ? '평화 수락' : '평화 제안'}</button>`) : ''}</div>`;
     }
@@ -1188,7 +1190,7 @@ export class UI {
       case 'treasres': { const r = $('treasres').value, c = Math.floor(+$('treasn').value || 0); if (c > 0) this.send({ t: 'treaswd', res: r, n: c }); break; }
       case 'leave': if (confirm('정말 나라를 떠날까요? 내 땅은 나라에 남아요.')) this.send({ t: 'leave' }); break;
       case 'train': this.send({ t: 'train', u: d.u, n: +d.n }); break;
-      case 'war': if (confirm(`선전포고할까요? ${Math.round(NATION.warDelaySec / 60)}분 뒤부터 서로 공격할 수 있어요.`)) this.send({ t: 'war', n: d.n }); break;
+      case 'war': if (confirm(`선전포고할까요? ${NATION.warDelaySec}초 뒤부터 서로 공격할 수 있어요. (세워진 지 1시간이 안 됐거나 접속 3명 이하인 나라는 공격할 수 없어요)`)) this.send({ t: 'war', n: d.n }); break;
       case 'peace': this.send({ t: 'peace', n: d.n }); break;
       case 'atkform': this.panelOpts = { n: d.n }; this.renderPanel(true); break;
       case 'atkfort': this.panelOpts = { fort: d.f }; this.renderPanel(true); break;
@@ -1230,7 +1232,7 @@ export class UI {
       }
       case 'mute': setMuted(!isMuted()); this.renderPanel(true); break;
       case 'quality': localStorage.setItem('eo_q', d.q); applyQuality(this.scene.r); this.renderPanel(true); break;
-      case 'balance': this.scene.balance = !this.scene.balance; localStorage.setItem('eo_balance', this.scene.balance ? '1' : '0'); this.scene.visKey = ''; this.renderPanel(true); break;
+      case 'balance': this.scene.setBalance(!this.scene.balance); localStorage.setItem('eo_balance', this.scene.balance ? '1' : '0'); this.renderPanel(true); break;
       case 'passwd': this.send({ t: 'passwd', old: $('oldpw').value, pw: $('newpw').value }); $('oldpw').value = ''; $('newpw').value = ''; break;
       case 'delacct': {
         const pw = $('delpw').value;
@@ -1397,10 +1399,22 @@ export class UI {
     $('mylv').textContent = me.lv || 1;
     $('xpbar').style.width = Math.min(100, ((me.xp || 0) / (LEVEL.base + LEVEL.step * (me.lv || 1))) * 100) + '%';
     this.renderQuest();
+    this.restPill(me);
     $('bagn').textContent = bagCount(me.bag);
     { const cap = '/' + this.bagCap(), sm = $('bagpill').querySelector('small'); if (sm && sm.textContent !== cap) sm.textContent = cap; }   // 가방 넓히면 위쪽 표시도
     $('slowpill').classList.toggle('hidden', !S.slow);
     this.updateTip();
+  }
+
+  // 쉬고 온 보너스가 남아 있으면 위쪽에 표시
+  restPill(me) {
+    let el = $('restpill');
+    if (!el) { el = document.createElement('div'); el.id = 'restpill'; el.className = 'pill hidden'; $('bagpill').after(el); }
+    const on = (me.rest || 0) > 0;
+    el.classList.toggle('hidden', !on);
+    if (!on) return;
+    const txt = `💤 ×${CATCHUP.restMult} ${Math.ceil(me.rest / 60)}분`;
+    if (el.textContent !== txt) { el.textContent = txt; el.title = '쉬고 온 보너스: 캐는 동안만 줄어들어요. 접속을 쉰 시간의 1/8 만큼 쌓여요 (최대 1시간).'; }
   }
 
   updateTip() {

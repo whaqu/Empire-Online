@@ -6,7 +6,8 @@ import { isWalkin, walkinGeo } from '../shared/interior.js';
 import { shellGeo, shellChimney, millHub } from './furniture.js';
 import { tileAt, T, buildingAt, builtAt, chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
 import { buildModels, hex } from './models.js';
-import { WATER_Y, chunkGeometry, waterGeometry, chunksAround, groundH, decorations } from './terrain.js';
+import { unclash } from './unclash.js';
+import { WATER_Y, ChunkJob, chunksAround, groundH } from './terrain.js';
 import { S, now, nodeAmount } from './state.js';
 import { FxView } from './fxscene.js';
 import { boatModels } from './boats.js';
@@ -39,6 +40,20 @@ export function inPoly(poly, x, z) {
     if (c !== 0) { const sg = c > 0 ? 1 : -1; if (!sign) sign = sg; else if (sg !== sign) return false; }
   }
   return true;
+}
+
+// 1인칭에서 보는 쪽 사다리꼴 (eye 자리에서 yaw 쪽, 거리 R). 조금 돌거나 걷는 동안은 같은 모양을 써서 다시 모으지 않는다
+export function setFpPoly(cam, ex, ez, yaw, fov, aspect, R) {
+  const fx = Math.sin(yaw), fz = -Math.cos(yaw), sx = -fz, sz = fx;
+  const half = Math.atan(Math.tan(fov / 2) * aspect);
+  const hw = R * Math.tan(Math.min(1.35, half + 0.3)) + 4, back = 3, nw = 5;
+  cam.polyKey = Math.round(yaw / 0.3) + ':' + Math.round(ex / 3) + ':' + Math.round(ez / 3);
+  if (cam.polyKey !== cam.lastKey || !cam.polyFix) {
+    cam.lastKey = cam.polyKey;
+    cam.polyFix = [[ex - fx * back - sx * nw, ez - fz * back - sz * nw], [ex - fx * back + sx * nw, ez - fz * back + sz * nw],
+      [ex + fx * R + sx * hw, ez + fz * R + sz * hw], [ex + fx * R - sx * hw, ez + fz * R - sz * hw]];
+  }
+  cam.poly = cam.polyFix;
 }
 
 // 지형을 따라 붙는 띠 (선택 표시·땅 경계). segs: [x0,z0,x1,z1,color]
@@ -93,12 +108,12 @@ export class Scene {
     this.m = {};
     // 걸어 들어가는 건물의 옛 통짜 모델은 이제 안 그림 → GPU에 올리지 않는다 (로딩·메모리 절약)
     const unused = /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|tower)\d$/;
-    for (const [k, geo] of Object.entries(M)) if (!unused.test(k)) this.m[k] = r.mesh(geo, 16);
+    for (const [k, geo] of Object.entries(M)) if (!unused.test(k)) this.m[k] = r.mesh(unclash(geo, 0.003), 16);   // 겹친 면을 떼어 깜빡임을 막는다
     // 흔들리는(캐는 중) 노드용 별도 메시
     this.dm = {};
     for (const k of [...TREES, ...ROCKS]) this.dm[k] = r.mesh(M[k], 4);
     this.fx = new FxView(r);   // 공장 기계
-    this.chunks = new Map();
+    this.chunks = new Map(); this.jobs = new Map();
     this.visKey = '';
     this.nodeVer = -1;
     this.parcelVer = -1;
@@ -122,26 +137,43 @@ export class Scene {
     r.begin(this.m.town); r.add(this.m.town, CENTER.x, 0.0, CENTER.y, 0, 1, 1, 1, 1); r.upload(this.m.town);
     this.buildingKeys = Object.keys(this.m).filter((k) => /^(capital|house|warehouse|sawmill|smelter|workshop|barracks|shop|tavern|wall|cannon|guard)\d$/.test(k));
     this.shells = new Map();   // 걸어 들어가는 건물 바깥 모양 (종류·크기·층·단계별 메시)
+    this.moving = ['person', 'personTool', 'soldier', 'boat', 'flag'];   // 움직이는 그림자
     this.casters = [...TREES, ...ROCKS, ...this.buildingKeys, ...BLOCK_KEYS, 'site', 'fort', 'ruin', 'town', 'person', 'personTool', 'soldier', 'boat', 'flag', 'bush', 'bush2', 'post'];
+  }
+
+  setBalance(on) {
+    this.balance = !!on; this.visKey = ''; this.stillKey = '';
+    this.r.setLite(this.balance);
+    if (typeof document !== 'undefined') document.body.classList.toggle('lite', this.balance);   // 화면 뒤 흐림 효과 끄기 (style.css)
   }
 
   colorOf(nid) { const n = S.nations.get(nid); return n ? hex(n.color) : GRAY; }
 
   updateChunks(cam) {
-    const want = chunksAround(cam.tx, cam.tz, cam.fogR + 6);
+    // 조금 멀리까지 미리 준비한다. 한 번에 만들면 걷다가 화면이 멈칫하므로, 한 프레임에 조금씩 나눠 만든다
+    const want = chunksAround(cam.tx, cam.tz, cam.fogR + 22);
+    const near = new Set(chunksAround(cam.tx, cam.tz, cam.fogR).map(([x, y]) => y * CHUNKS_PER_ROW + x));
+    const t0 = performance.now();
     let built = 0;
+    want.sort((a, b) => (near.has(b[1] * CHUNKS_PER_ROW + b[0]) ? 1 : 0) - (near.has(a[1] * CHUNKS_PER_ROW + a[0]) ? 1 : 0));
     for (const [cx, cy] of want) {
       const k = cy * CHUNKS_PER_ROW + cx;
       if (this.chunks.has(k)) continue;
-      if (built++ >= 1) continue;
-      const ground = this.r.mesh(chunkGeometry(cx, cy), 1); this.r.single(ground);
-      const wg = waterGeometry(cx, cy);
+      if (built) break;
+      const job = this.jobs.get(k) || new ChunkJob(cx, cy, this.decorDensity);
+      this.jobs.set(k, job);
+      // 이미 보여야 하는 곳이면 바로 끝내고, 아니면 이번 프레임에 2밀리초만
+      if (!job.step(near.has(k) ? Infinity : t0 + 2)) break;
+      this.jobs.delete(k); built++;
+      const ground = this.r.mesh(job.ground, 1); this.r.single(ground);
+      const wg = job.water;
       let water = null;
       if (wg.length) { water = this.r.mesh(wg, 1); this.r.single(water); }
-      this.chunks.set(k, { ground, water, decor: decorations(cx, cy, this.decorDensity), cx, cy });
+      this.chunks.set(k, { ground, water, decor: job.decor, cx, cy });
     }
     const keep = new Set(want.map(([x, y]) => y * CHUNKS_PER_ROW + x));
     for (const [k, ch] of this.chunks) {
+      if (this.jobs.size > 12) this.jobs.clear();
       if (!keep.has(k) && this.chunks.size > keep.size + 4) {
         this.r.free(ch.ground); if (ch.water) this.r.free(ch.water);
         this.chunks.delete(k);
@@ -459,7 +491,8 @@ export class Scene {
     for (const k in this.dm) r.upload(this.dm[k]);
   }
 
-  render(cam, t, dt) {
+  // first: 바깥보다 먼저 그릴 것 (실내의 벽·가구). 먼저 그려 두면 벽 뒤 바깥은 계산하지 않는다
+  render(cam, t, dt, first) {
     const r = this.r, m = this.m;
     this.updateChunks(cam);
     this.buildNodes(t * 1000);
@@ -468,8 +501,26 @@ export class Scene {
     this.fx.update(t, (x, z) => !this.view || inPoly(this.view, x, z));
     this.frame++;
     // 그림자: 1인칭이면 3프레임에 한 번 (그림자 지도는 그대로 씀)
-    const every = cam.poly ? 3 : this.balance ? 3 : 2;   // 그림자는 2프레임에 한 번이면 충분 (태양은 천천히 움직임)
-    if (r.shadows && (this.frame % every === 0 || this.shadowCam !== this.visKey)) {
+    const every = cam.poly ? 3 : 2;   // 그림자는 2프레임에 한 번이면 충분 (태양은 천천히 움직임)
+    if (r.shadows && this.balance) {
+      // 밸런스: 건물·나무 그림자는 바뀔 때(또는 3초마다)만 다시 그리고, 평소에는 사람·군대·기계 그림자만 그 위에 더한다
+      const key = `${this.visKey}|${S.nodeVer}|${S.parcelVer}|${this.shells.size}|${r.shadowGen}`;
+      const redo = key !== this.stillKey || t - (this.stillAt || 0) > 3 || t < (this.stillAt || 0);
+      if (redo) {
+        this.stillKey = key; this.stillAt = t;
+        r.shadowBegin(cam, 0, true);   // 흔들림 시각을 0으로 고정: 다시 그릴 때 나뭇잎 그림자가 튀지 않는다
+        for (const k of this.casters) if (!this.moving.includes(k)) r.shadowDraw(m[k]);
+        for (const sm of this.shells.values()) r.shadowDraw(sm);
+        r.shadowEnd();
+      }
+      if (redo || this.frame % 2 === 0) {
+        r.shadowResume(t);
+        for (const k of this.moving) r.shadowDraw(m[k]);
+        for (const k in this.dm) r.shadowDraw(this.dm[k]);
+        this.fx.shadow();
+        r.shadowEnd();
+      }
+    } else if (r.shadows && (this.frame % every === 0 || this.shadowCam !== this.visKey)) {
       this.shadowCam = this.visKey;
       r.shadowBegin(cam, t);
       for (const k of this.casters) r.shadowDraw(m[k]);
@@ -479,18 +530,11 @@ export class Scene {
       r.shadowEnd();
     }
     r.frame(cam, t);
-    // 지형 청크도 시야와 안 겹치면 생략
+    if (first) first();
     const vp = this.view;
     const C = 64;
     const minx = vp ? Math.min(...vp.map((p) => p[0])) : 0, maxx = vp ? Math.max(...vp.map((p) => p[0])) : 0;
     const minz = vp ? Math.min(...vp.map((p) => p[1])) : 0, maxz = vp ? Math.max(...vp.map((p) => p[1])) : 0;
-    for (const ch of this.chunks.values()) {
-      if (vp) {
-        const x0 = ch.cx * C, z0 = ch.cy * C;
-        if (x0 > maxx || x0 + C < minx || z0 > maxz || z0 + C < minz) continue;
-      }
-      r.draw(ch.ground, 4);
-    }
     r.draw(m.town);
     for (const k of this.buildingKeys) r.draw(m[k]);
     for (const k of BLOCK_KEYS) r.draw(m[k]);
@@ -498,7 +542,8 @@ export class Scene {
     this.fx.draw();
     // 건설 미리보기 (반투명, 지을 수 있으면 초록·안 되면 빨강)
     const gh = this.ghost;
-    if (gh) {
+    const drawGhost = () => {
+      if (!gh) return;
       const key = gh.walkin ? `${gh.k}|${gh.sz}` : gh.k;
       let gm = this.ghostMesh.get(key);
       if (!gm) { gm = r.mesh(gh.walkin ? shellGeo(gh.k, { sz: gh.sz }, 1) : this.M[gh.k + '1'], 1); this.ghostMesh.set(key, gm); }
@@ -508,15 +553,30 @@ export class Scene {
       r.add(gm, gh.x, gy + Math.sin(t * 3) * 0.04, gh.z, 0, c[0], c[1], c[2], gh.walkin ? gh.K : 1);
       r.upload(gm);
       r.draw(gm, 0, 0.5, false);
-    }
+    };
     for (const k of [...ROCKS, 'stump', 'post', 'site', 'fort', 'ruin', 'person', 'personTool', 'soldier', 'boat', 'pebbles', 'mushroom', 'chip', 'arrow']) r.draw(m[k]);
     for (const k in this.dm) r.draw(this.dm[k], 0, 1, k.startsWith('pine') || k.startsWith('oak') || k === 'birch' ? false : true);
-    if (this.borderMesh) r.draw(this.borderMesh, 0, 1, false);
-    if (this.selMesh) r.draw(this.selMesh, 0, 0.9, false);
+    if (this.borderMesh) r.draw(this.borderMesh, 0, 1, false, true);
     for (const k of [...TREES.slice(0, -1), 'bush', 'bush2', 'flag', 'leaf', ...SOFT]) r.draw(m[k], 0, 1, false);
+    // 땅은 불투명한 것 중 맨 나중에: 건물·나무에 가린 땅은 계산하지 않는다 (그림은 똑같음)
+    // 지형 청크도 시야와 안 겹치면 생략
+    for (const ch of this.chunks.values()) {
+      if (vp) {
+        const x0 = ch.cx * C, z0 = ch.cy * C;
+        if (x0 > maxx || x0 + C < minx || z0 > maxz || z0 + C < minz) continue;
+      }
+      r.draw(ch.ground, 4);
+    }
+    this.fx.drawEdit();
+    drawGhost();
+    if (this.selMesh) r.draw(this.selMesh, 0, 0.9, false, true);
     r.draw(m.marker, 0, 0.9);
     r.draw(m.shadow, 2, 0.2);
-    for (const ch of this.chunks.values()) if (ch.water) r.draw(ch.water, 1);
+    for (const ch of this.chunks.values()) {
+      if (!ch.water) continue;
+      if (vp) { const x0 = ch.cx * C, z0 = ch.cy * C; if (x0 > maxx || x0 + C < minx || z0 > maxz || z0 + C < minz) continue; }
+      r.draw(ch.water, 1);
+    }
     r.draw(m.smoke, 0, 0.42);
   }
 }

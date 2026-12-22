@@ -501,3 +501,13 @@ body.cmdmode #quest, body.cmdmode #tip, body.cmdmode #ctx, body.cmdmode #ctxtab 
 body.cmdmode #dock [data-m="cmd"], body.buildmode #dock [data-m="build"], body.fxmode #dock [data-m="fx"], body.sheet-open #dock [data-m="menu"] {
   background: linear-gradient(180deg, rgba(240,181,69,.95), rgba(217,137,42,.95)); color: #22160a; }
 body.cmdmode #dock [data-m="cmd"] .ic, body.buildmode #dock [data-m="build"] .ic, body.fxmode #dock [data-m="fx"] .ic, body.sheet-open #dock [data-m="menu"] .ic { background: #22160a; }
+
+/* 실내: 바깥용 행동 바·건설·공장·지휘 단추는 숨긴다 (실내 단추를 덮던 문제) */
+body.inside #actbar, body.inside #dock [data-m="build"], body.inside #dock [data-m="fx"], body.inside #dock [data-m="cmd"] { display: none !important; }
+/* 밸런스 모드: 움직이는 화면 뒤를 매번 흐리게 하는 효과를 끄고 바탕을 조금 더 진하게 */
+body.lite *, body.lite { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+body.lite #hud .pill, body.lite #quest, body.lite #ctx, body.lite #ctxtab, body.lite #dock { background-color: rgba(24, 20, 17, .92); }
+body.lite #sheet, body.lite #fxbar, body.lite #buildbar, body.lite #cmdbar, body.lite .toast { background: rgba(30, 25, 21, .97); }
+/* 메뉴 탭: 세로로 쌓여 잘리던 것 → 가로로, 좁으면 두 줄 */
+#hubtabs { flex: 0 0 auto; }
+#hubtabs .hubtabs { display: flex; flex-wrap: wrap; gap: 4px; }

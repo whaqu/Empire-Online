@@ -7,7 +7,7 @@ import { unpackBlock, regionOrigin } from '../shared/freebuild.js';
 import { WALKIN, FREEBUILD, BUILDINGS } from '../shared/data.js';
 import { lookAt, mul } from './gl.js';
 import { Renderer, Camera } from './gl.js';
-import { Scene } from './scene.js';
+import { Scene, setFpPoly } from './scene.js';
 import { Net } from './net.js';
 import { S, apply, now } from './state.js';
 import { UI, applyQuality } from './ui.js';
@@ -31,7 +31,7 @@ const q = new URLSearchParams(location.search);
 
 cam.tx = CENTER.x; cam.tz = CENTER.y + 6;
 const scene = new Scene(r);
-scene.balance = localStorage.getItem('eo_balance') === '1';
+scene.setBalance(localStorage.getItem('eo_balance') === '1');
 scene.r = r;
 cam.canvasSize = { w: 1, h: 1 };
 cam.pan = { x: 0, y: 0 };
@@ -287,12 +287,13 @@ if (TOUCH) {
 // ---------- 낮과 밤 (20분 주기) ----------
 function lighting(t) {
   const ph = window.__phase !== undefined ? window.__phase : (Date.now() / 1000 / 1200) % 1;
+  const ps = window.__phase !== undefined ? ph : (Math.floor(Date.now() / 4000) * 4 / 1200) % 1;   // 해의 방향은 4초마다: 매 프레임 돌면 그림자 가장자리가 계속 떨려 깜빡여 보인다
   const day = 0.5 + 0.5 * Math.cos((ph - 0.25) * Math.PI * 2); // 1=정오
   const k = Math.max(0.25, Math.min(1, day * 1.3));
   const warm = Math.max(0, 1 - Math.abs(day - 0.35) * 4); // 해질녘 노을
   const L = OUT;
-  const az = Math.PI * 1.08 + Math.sin(ph * Math.PI * 2) * 0.45; // 하루 동안 조금 돌아감
-  const el = 0.5 + 0.55 * k;
+  const az = Math.PI * 1.08 + Math.sin(ps * Math.PI * 2) * 0.45; // 하루 동안 조금 돌아감
+  const el = 0.5 + 0.55 * Math.max(0.25, Math.min(1, (0.5 + 0.5 * Math.cos((ps - 0.25) * Math.PI * 2)) * 1.3));
   const sun = [Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)];
   const sl = Math.hypot(...sun); L.sun = sun.map((v) => v / sl);
   L.sunCol = [0.68 * k + warm * 0.22, 0.62 * k + warm * 0.07, 0.52 * k];
@@ -428,22 +429,27 @@ function fpFrame(dt, ts) {
   fpCam.tx = eye[0]; fpCam.tz = eye[2]; fpCam.ty = eye[1];
   // 다 내려왔으면 보는 쪽 사다리꼴만 그린다 (뒤·옆 먼 곳은 안 그림 → 그릴 것이 1/4 정도)
   if (e > 0.98) {
-    const R = FP_VIEW, fx = Math.sin(fp.yaw), fz = -Math.cos(fp.yaw), sx = -fz, sz = fx;
-    const hw = R * Math.tan(Math.min(1.35, fov * (w / h) / 2 + 0.3)) + 4, back = 3, nw = 5;
-    fpCam.poly = [[fe[0] - fx * back - sx * nw, fe[2] - fz * back - sz * nw], [fe[0] - fx * back + sx * nw, fe[2] - fz * back + sz * nw],
-      [fe[0] + fx * R + sx * hw, fe[2] + fz * R + sz * hw], [fe[0] + fx * R - sx * hw, fe[2] + fz * R - sz * hw]];
-    // 사다리꼴을 보는 각도보다 넓게 잡아 둬서 조금 돌 때는 다시 모으지 않음 (0.3라디안·3칸마다)
-    fpCam.polyKey = Math.round(fp.yaw / 0.3) + ':' + Math.round(fe[0] / 3) + ':' + Math.round(fe[2] / 3);
-    if (fpCam.polyKey !== fpCam.lastKey) { fpCam.lastKey = fpCam.polyKey; fpCam.polyFix = fpCam.poly; }
-    fpCam.poly = fpCam.polyFix;
+    const R = FP_VIEW;
+    setFpPoly(fpCam, fe[0], fe[2], fp.yaw, fov, w / h, R);
     fpCam.fogR = R - 6; fpCam.decorR = 20;
   } else { fpCam.poly = null; fpCam.polyKey = ''; fpCam.fogR = 44; fpCam.decorR = 0; }
   scene.render(fpCam, ts / 1000, dt);
   return true;
 }
 
-// ---------- 성능: 느리면 해상도 낮춤 ----------
-let frames = 0, slowFrames = 0, perfChecked = false;
+// ---------- 성능: 느리면 밸런스 모드를 저절로 켠다 (해상도는 안 낮춤) ----------
+// 들어온 뒤 4초는 준비 시간이라 빼고, 3초씩 재서 두 번 이어서 느리면(초당 50장 아래) 켠다. 직접 고른 적이 있으면 건드리지 않는다
+const perf = { t: 0, n: 0, slow: 0, wait: 4, done: false };
+function perfCheck(dt) {
+  if (perf.done || !S.you || document.hidden) return;
+  if (scene.balance || localStorage.getItem('eo_balance') !== null) { perf.done = true; return; }
+  if (perf.wait > 0) { perf.wait -= dt; return; }
+  perf.t += dt; perf.n++;
+  if (perf.t < 3) return;
+  perf.slow = perf.n / perf.t < 50 ? perf.slow + 1 : 0;
+  perf.t = 0; perf.n = 0;
+  if (perf.slow >= 2) { perf.done = true; scene.setBalance(true); ui.toast('밸런스 모드를 켰어요 (해상도는 그대로). 내 정보에서 끌 수 있어요.'); }
+}
 
 // ---------- 루프 ----------
 let last = performance.now();
@@ -453,11 +459,7 @@ function loop(ts) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (ts - last) / 1000);
   last = ts;
-  if (!perfChecked && S.you) {
-    frames++;
-    if (dt > 0.024) slowFrames++;
-    if (frames === 120) { perfChecked = true; if (slowFrames > 40 && localStorage.getItem('eo_balance') === null) { scene.balance = true; ui.toast('밸런스 모드를 켰어요 (화질은 그대로, 보이지 않는 것만 덜 그려요).'); } }
-  }
+  perfCheck(dt);
   r.resize();
   const w = canvas.width, h = canvas.height;
   cam.canvasSize = { w: canvas.clientWidth, h: canvas.clientHeight };
@@ -468,7 +470,7 @@ function loop(ts) {
     if (fb.active) fb.frame(dt, ts / 1000); else inter.frame(dt, ts / 1000);
     ui.tick();
     uiTimer += dt;
-    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); layoutUI(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
+    if (uiTimer > 0.1) { uiTimer = 0; ui.updateHud(); ui.hud.tick(); layoutUI(); ui.renderCtx(); if (ui.panel) ui.renderPanel(false); }
     return;
   }
   steer(ts);

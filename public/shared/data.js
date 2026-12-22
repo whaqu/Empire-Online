@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-21a';
+export const VERSION = '2026-12-22a';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -60,7 +60,10 @@ export const PLANT = {
   reachMin: 1.0, reachMax: 3.2,   // 내 위치에서 이만큼 떨어진 칸에 심는다 (바로 앞 칸 우선)
   maxPerPlayer: 60,                // 한 사람이 심어 둔 나무 수 한도 (저장 행·전송량 보호)
 };
-export const FARM = { farmBoost: 0.35 };   // 같은 땅에 농가가 있으면 자라는 속도 +35%
+export const FARM = {
+  farmBoost: 0.35,   // 같은 땅에 농가가 있으면 자라는 속도 +35%
+  autoMult: 0.4,     // 자동 농장은 씨앗 값이 없는 대신 거두는 양이 손으로 거둘 때의 40%
+};
 export const RES_KEYS = Object.keys(RES);
 export const RAW_KEYS = ['wood', 'stone', 'coal', 'ore'];
 
@@ -116,7 +119,7 @@ export const FACTORY = {
     sell:   { name: '자동 판매대', icon: '💰', cost: { plank: 15, iron: 5 }, desc: '들어온 것을 바로 골드로 팔아요' },
     rail:   { name: '선로',        icon: '🛤', cost: { plank: 1, iron: 2 }, rail: true, desc: '이어진 선로를 따라 기차가 달려요 (밟고 지나갈 수 있음)' },
     station:{ name: '역',          icon: '🚉', cost: { plank: 30, stone: 20, iron: 20 }, rail: true, desc: '선로 위 역. 같은 선로에 역이 둘 이상이면 증기기관차가 다녀요. 누르면 보내기/받기 바꾸기' },
-    field:  { name: '밭',          icon: '🌾', cost: { wood: 2 }, field: true, desc: '씨를 뿌려 키워요. 앞에 컨베이어·상자가 있으면 저절로 거둬요' },
+    field:  { name: '밭',          icon: '🌾', cost: { wood: 2 }, field: true, desc: '씨를 뿌려 키워요. 앞에 컨베이어·상자가 있으면 저절로 거둬요 (손으로 거둘 때의 40%)' },
     bake:   { name: '자동 제빵기', icon: '🍞', cost: { stone: 30, plank: 10, iron: 6 }, recipe: { in: { wheat: 3 }, out: { bread: 1 }, cycle: 6 }, desc: '밀 3 → 빵 1' },
   },
 };
@@ -142,7 +145,9 @@ export const NATMARKET = {
 export const NATION = {
   foundCost: { gold: 100, wood: 60, stone: 40, coal: 20 },
   nameMax: 14,
-  shieldMin: 30,          // 신생 제국 보호 (분). 0이면 즉시 공격 가능
+  shieldMin: 60,          // 세워진 지 이 시간(현실 분)이 안 된 나라는 공격할 수 없다
+  minOnlineToAttack: 4,   // 접속한 백성이 이보다 적은 나라(3명 이하)는 공격할 수 없다
+  onlineGraceSec: 30,     // 이미 쳐들어온 군대에게는, 방금 나간 사람도 이 시간 동안 접속 중으로 센다 (끊김·도망 방지)
   warDelaySec: 10,        // 선전포고 후 공격 가능까지 (초)
   baseMembers: 4,
   storageBase: 600,       // 국고 자원별 기본 한도
@@ -157,6 +162,32 @@ export const NATION = {
   buildRankMin: 2,        // 기사 이상이 국가 건물 건설 가능 (황제는 항상)
   donateFame: { wood: 1, stone: 1, coal: 1.5, ore: 2, fish: 1, plank: 3, iron: 6, parts: 15, wheat: 1, potato: 1, pumpkin: 3, bread: 5, gold: 0.1 },
 };
+
+// 공격할 수 없는 까닭 (서버·화면 공통). 공격할 수 있으면 null
+export function shieldReason(created, online, now) {
+  const left = created + NATION.shieldMin * 60000 - now;
+  if (left > 0) return `세워진 지 1시간이 안 된 나라라 공격할 수 없어요 (${Math.ceil(left / 60000)}분 남음).`;
+  if (online < NATION.minOnlineToAttack) return `접속한 백성이 ${NATION.minOnlineToAttack - 1}명 이하인 나라는 공격할 수 없어요 (지금 ${online}명).`;
+  return null;
+}
+
+// 따라잡기: 오래 접속한 나라만 앞서 나가지 않게. 오래 한 사람을 깎지 않고, 쉬었다 온 사람·약한 나라를 밀어 준다.
+export const CATCHUP = {
+  restMinAwaySec: 600,    // 이만큼은 쉬어야 쌓인다
+  restRate: 0.125,        // 쉰 시간의 1/8 만큼 보너스 시간 (8시간 → 1시간)
+  restMaxSec: 3600,       // 최대 1시간치
+  restNewSec: 1800,       // 새로 시작한 사람
+  restMult: 1.5,          // 보너스 동안 채집 속도
+  bigArmyFrom: 100, bigArmyStep: 150, bigArmyMax: 4,   // 군대 100명부터 150명 늘 때마다 훈련 시간 +100% (최대 4배)
+  weakUnder: 0.5, weakTrain: 0.6,                      // 가장 큰 군대의 절반보다 작은 나라: 훈련 시간 ×0.6
+};
+// 쉬고 온 보너스를 반영해 secs초 동안 캔 양 (서버·화면 공통)
+export function gatherAmount(rate, secs, rest) { return rate * (secs + Math.min(secs, rest || 0) * (CATCHUP.restMult - 1)); }
+// got개를 캐는 데 걸리는 시간(초)
+export function gatherSecs(rate, got, rest) {
+  const fast = Math.min(rest || 0, got / (rate * CATCHUP.restMult));
+  return fast + Math.max(0, got - fast * rate * CATCHUP.restMult) / rate;
+}
 
 // 건물: 비용(국고), 건설 시간(초), 크기 등급, 효과
 // personal: true 면 개인 자원으로 개인이 짓는다.
@@ -196,10 +227,10 @@ export const LEVEL_EFFECT_MULT = 0.6; // 레벨당 효과 +60%
 // 유닛: 보병 > 기병 > 포병 > 보병
 export const UNITS = {
   inf: { name: '보병', atk: 6,  hp: 30, cost: { gold: 10, iron: 1 },           time: 4,  beats: 'cav' },
-  cav: { name: '기병', atk: 9,  hp: 40, cost: { gold: 18, iron: 2, plank: 1 },   time: 7,  beats: 'art' },
-  art: { name: '포병', atk: 16, hp: 22, cost: { gold: 25, iron: 3, parts: 1 },   time: 10, beats: 'inf' },
+  cav: { name: '기병', atk: 9,  hp: 40, cost: { gold: 13, iron: 1, plank: 1 },   time: 6,  beats: 'art' },
+  art: { name: '포병', atk: 22, hp: 34, cost: { gold: 15, parts: 1 },            time: 8, beats: 'inf' },
   // ⚓ 해군: 비싸지만 바다를 건넌다. 해군만으로 꾸린 군대만 섬으로(섬에서) 출격할 수 있다.
-  navy: { name: '해군', atk: 14, hp: 45, cost: { gold: 150, iron: 6, plank: 10, parts: 2 }, time: 20, sea: true },
+  navy: { name: '해군', atk: 14, hp: 45, cost: { gold: 60, iron: 3, plank: 5, parts: 1 }, time: 12, sea: true },
 };
 export const UNIT_KEYS = Object.keys(UNITS);
 
@@ -401,7 +432,7 @@ export const INTERIOR = {
     capital:  [{ k: 'throne', x: 0, z: -4.8, w: 2.4, d: 1.4 }],
   },
   // 고정 설치물 윗면 높이 (소품을 올려 둘 수 있음)
-  fixedTop: { sawbench: 0.85, counter: 1.0, bar: 1.05, anvil: 0.9 },
+  fixedTop: { millstone: 0.95, sawbench: 0.85, counter: 1.0, bar: 1.05, anvil: 0.9 },
   workSpot: { sawmill: [0, -1.7], smelter: [0, -1.9], workshop: [-2.2, -2.2] },
   clerkSpot: { shop: [0, -2.4], tavern: [0, -3.2] },
   // 벽·바닥 마감 (무료로 바꿀 수 있음)
@@ -457,7 +488,7 @@ export const WORK = {
   xp: 6,
   fame: 0.15,
   dailyMax: 120,
-  names: { sawmill: '톱질하기', smelter: '쇳물 붓기', workshop: '망치질하기' },
+  names: { sawmill: '톱질하기', smelter: '쇳물 붓기', workshop: '망치질하기', mill: '맷돌 돌리기' },
 };
 // 상점·주점: 점원이 있어야 주문할 수 있고, 대금의 일부는 점원이, 나머지는 국고로 간다.
 export const SERVICE = {

@@ -34,7 +34,11 @@ vec3 spinPart(int part, vec3 p, vec4 c, float t){
 }
 `;
 
-const VS = `#version 300 es
+// lite(밸런스 모드): 해상도·모델·색은 그대로 두고, 같은 결과를 더 싸게 계산한다
+//  - 그림자 가장자리: 9번 대신 4번 (하드웨어 보간이 겹쳐 부드러움은 비슷)
+//  - 땅의 큰 얼룩 무늬: 픽셀마다 대신 꼭짓점마다 (무늬가 3타일보다 커서 차이가 거의 없음)
+const VS = (lite) => `#version 300 es
+${lite ? '#define LITE' : ''}
 precision highp float;
 precision highp int;
 layout(location=0) in vec3 aPos;
@@ -53,7 +57,12 @@ out vec3 vNrm;
 out vec3 vWorld;
 out vec4 vLight;
 out float vLocalY;
+out vec3 vLoc;
 flat out int vPart;
+#ifdef LITE
+out vec2 vNz;
+${COMMON}
+#endif
 ${ANIM}
 void main(){
   vec3 p = aPos;
@@ -80,11 +89,16 @@ void main(){
   vNrm = n;
   vWorld = w;
   vLocalY = aPos.y;
+  vLoc = aPos;
+#ifdef LITE
+  vNz = uMode == 4 ? vec2(vnoise(w.xz * 0.3), vnoise(w.xz * 0.09 + 7.0)) : vec2(0.0);
+#endif
   vLight = uLVP * vec4(w + normalize(n) * 0.05, 1.0);
   gl_Position = uVP * vec4(w, 1.0);
 }`;
 
-const FS = `#version 300 es
+const FS = (lite) => `#version 300 es
+${lite ? '#define LITE' : ''}
 precision highp float;
 precision highp int;
 precision highp sampler2DShadow;
@@ -93,6 +107,7 @@ in vec3 vNrm;
 in vec3 vWorld;
 in vec4 vLight;
 in float vLocalY;
+in vec3 vLoc;
 flat in int vPart;
 uniform float uNight;
 uniform vec3 uSun;
@@ -110,12 +125,19 @@ uniform float uShadowSize;
 uniform int uShadows;
 uniform sampler2DShadow uShadow;
 out vec4 o;
+#ifdef LITE
+in vec2 vNz;
+#endif
 ${COMMON}
 float shadow(){
   if (uShadows == 0) return 1.0;
   vec3 l = vLight.xyz / vLight.w * 0.5 + 0.5;
   if (l.x < 0.0 || l.x > 1.0 || l.y < 0.0 || l.y > 1.0 || l.z > 1.0) return 1.0;
   float t = 1.0 / uShadowSize, s = 0.0;
+#ifdef LITE
+  for (int i = 0; i < 4; i++) s += texture(uShadow, vec3(l.xy + vec2(float(i & 1) - 0.5, float(i >> 1) - 0.5) * t * 1.7, l.z - 0.0012));
+  return s * 0.25;
+#endif
   for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) s += texture(uShadow, vec3(l.xy + vec2(x, y) * t * 1.2, l.z - 0.0012));
   return s / 9.0;
 }
@@ -125,15 +147,48 @@ vec3 grade(vec3 c){
   c = mix(vec3(g), c, 1.04);
   return max(c, 0.0);
 }
+// 재질 무늬 (part 12~18). 무늬가 화면 점보다 잘아지면 서서히 없앤다 → 멀리서 자글거리거나 깜빡이지 않는다
+float fadeTo(vec2 q){ vec2 w = fwidth(q); return 1.0 - smoothstep(0.3, 0.8, max(w.x, w.y)); }
+vec3 material(vec3 c, int m){
+  vec3 p = vLoc, g0 = abs(cross(dFdx(p), dFdy(p)));
+  vec2 face = g0.y > max(g0.x, g0.z) ? p.xz : g0.x > g0.z ? p.zy : p.xy;   // 이 면 위의 좌표 (무늬가 비스듬히 늘어나지 않게)
+  if (m <= 14) {                                  // 나무: 결 방향으로 길게 늘인 무늬 + 가는 결
+    vec3 q = m == 12 ? p.yzx : m == 13 ? p.xzy : p.xyz;   // q.z = 결 방향
+    vec2 a = vec2(q.x * 9.0 + q.y * 7.0, q.z * 0.9 + q.y * 0.6);
+    float rings = vnoise(a) * 2.6;
+    float g = 0.5 + 0.5 * sin((rings + q.x * 3.0 + q.y * 2.0) * 6.2831);
+    vec2 f = vec2(q.x * 95.0 + q.y * 80.0, q.z * 5.0);
+    float fine = mix(0.5, vnoise(f), fadeTo(f));
+    return c * (1.0 + (g - 0.5) * 0.17 * fadeTo(a * 3.0) + (fine - 0.5) * 0.22);
+  }
+  if (m == 15) {                                  // 천: 씨실·날실
+    vec2 a = face * 58.0;
+    float f = fadeTo(a), w = 0.5 + 0.25 * sin(a.x * 6.2831) + 0.25 * sin(a.y * 6.2831);
+    vec2 b = face * 5.0;
+    return c * (1.0 + (w - 0.5) * 0.16 * f + (vnoise(b) - 0.5) * 0.13);
+  }
+  if (m == 17) {                                  // 돌: 얼룩과 알갱이
+    vec2 a = face, b = a * 42.0;
+    return c * (1.0 + (vnoise(a * 4.5) - 0.5) * 0.26 + (vnoise(b) - 0.5) * 0.2 * fadeTo(b));
+  }
+  return c;
+}
 void main(){
   if (uMode == 2) { o = vec4(0.0, 0.0, 0.0, uAlpha); return; }
   vec3 n = normalize(vNrm);
   if (!gl_FrontFacing && vPart != 6) n = -n;
   vec3 base = vCol;
+  bool mtl = uMode == 0 && vPart >= 12;
+  if (mtl) base = material(base, vPart);
   if (uMode == 4) {
-    float nz = vnoise(vWorld.xz * 0.3) * 0.55 + vnoise(vWorld.xz * 1.6) * 0.3 + vnoise(vWorld.xz * 6.0) * 0.15;
+#ifdef LITE
+    float n1 = vNz.x, n2 = vNz.y;
+#else
+    float n1 = vnoise(vWorld.xz * 0.3), n2 = vnoise(vWorld.xz * 0.09 + 7.0);
+#endif
+    float nz = n1 * 0.55 + vnoise(vWorld.xz * 1.6) * 0.3 + vnoise(vWorld.xz * 6.0) * 0.15;
     base *= 0.8 + nz * 0.36;
-    base = mix(base, base * vec3(0.82, 0.95, 0.78), smoothstep(0.55, 0.75, vnoise(vWorld.xz * 0.09 + 7.0)));
+    base = mix(base, base * vec3(0.82, 0.95, 0.78), smoothstep(0.55, 0.75, n2));
     float steep = 1.0 - smoothstep(0.6, 0.85, n.y);
     base = mix(base, vec3(0.5, 0.47, 0.43) * (0.85 + nz * 0.3), steep);
   }
@@ -141,11 +196,20 @@ void main(){
   float d = max(dot(n, uSun), 0.0) * sh;
   float hemi = n.y * 0.5 + 0.5;
   vec3 amb = mix(uGround, uSky, hemi);
-  float ao = (uMode == 0 && vPart == 0) ? mix(0.68, 1.0, smoothstep(0.0, 0.6, vLocalY)) : 1.0;
+  float ao = (uMode == 0 && (vPart == 0 || vPart >= 12)) ? mix(0.68, 1.0, smoothstep(0.0, 0.6, vLocalY)) : 1.0;
   if (vPart == 6) ao = mix(0.8, 1.0, smoothstep(0.0, 0.35, vLocalY));
   vec3 col = base * (amb * ao + uSunCol * d);
   if (vPart == 8) col = base * (1.05 + uNight * 0.5);
   if (vPart == 9) col = mix(col, vec3(1.0, 0.78, 0.42) * 1.1, uNight * 0.85);
+  // 윤기: 금속은 세게, 도자기·칠은 또렷하게, 나무·천은 은은하게
+  if (mtl) {
+    vec3 hv = normalize(uSun + uView);
+    float nh = max(dot(n, hv), 0.0), fr = pow(1.0 - max(dot(n, uView), 0.0), 2.0);
+    if (vPart == 16) col = col * 0.82 + base * (pow(nh, 26.0) * 1.5 * (0.35 + 0.65 * sh) + smoothstep(0.1, 0.9, n.y) * 0.18) * (uSunCol + uSky * 0.4) + base * uSky * fr * 0.7;
+    else if (vPart == 18) col += (uSunCol * pow(nh, 60.0) * 0.55 * (0.4 + 0.6 * sh) + uSky * fr * 0.16);
+    else if (vPart <= 14) col += uSunCol * pow(nh, 18.0) * 0.07 + base * uSky * fr * 0.12;
+    else if (vPart == 15) col += base * uSky * fr * 0.3;
+  }
   // 가장자리 빛 (윤곽이 살아나게)
   if (uMode == 0) { float rim = pow(1.0 - max(dot(n, uView), 0.0), 3.0); col += uSky * rim * 0.12; }
   float a = 1.0;
@@ -208,11 +272,9 @@ export class Renderer {
     if (!gl) throw new Error('webgl2');
     this.gl = gl;
     this.canvas = canvas;
-    this.prog = this.program(VS, FS);
     this.sprog = this.program(SVS, SFS);
-    this.u = {};
-    for (const n of ['uVP', 'uLVP', 'uTime', 'uMode', 'uSun', 'uSunCol', 'uSky', 'uGround', 'uFog', 'uCam', 'uView', 'uFogR', 'uAlpha', 'uShadowSize', 'uShadows', 'uShadow', 'uNight'])
-      this.u[n] = gl.getUniformLocation(this.prog, n);
+    this.progs = {};
+    this.setLite(false);
     this.su = { uVP: gl.getUniformLocation(this.sprog, 'uVP'), uTime: gl.getUniformLocation(this.sprog, 'uTime') };
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
@@ -223,12 +285,31 @@ export class Renderer {
     this.lvp = new Float32Array(16);
   }
 
+  // 본 셰이더 고르기 (쓸 때 한 번만 만든다)
+  setLite(on) {
+    const gl = this.gl, k = on ? 'lite' : 'full';
+    if (!this.progs[k]) {
+      const prog = this.program(VS(on), FS(on)), u = {};
+      for (const n of ['uVP', 'uLVP', 'uTime', 'uMode', 'uSun', 'uSunCol', 'uSky', 'uGround', 'uFog', 'uCam', 'uView', 'uFogR', 'uAlpha', 'uShadowSize', 'uShadows', 'uShadow', 'uNight']) u[n] = gl.getUniformLocation(prog, n);
+      this.progs[k] = { prog, u };
+    }
+    this.lite = on;
+    this.prog = this.progs[k].prog; this.u = this.progs[k].u;
+  }
+
   setShadowSize(size) {
+    if (this.ssize === size) return;
     const gl = this.gl;
-    if (this.stex) { gl.deleteTexture(this.stex); gl.deleteFramebuffer(this.sfb); }
+    for (const q of [this.smain, this.sstat]) if (q) { gl.deleteTexture(q.tex); gl.deleteFramebuffer(q.fb); }
     this.ssize = size;
-    this.stex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.stex);
+    this.smain = this.shadowTarget(size); this.sstat = null;   // sstat: 안 움직이는 것만 그려 둔 그림자 (밸런스 모드에서 처음 쓸 때 만든다)
+    this.stex = this.smain.tex; this.sfb = this.smain.fb;
+    this.shadowGen = (this.shadowGen || 0) + 1;
+  }
+  shadowTarget(size) {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, size, size);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -236,12 +317,13 @@ export class Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-    this.sfb = gl.createFramebuffer();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.sfb);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.stex, 0);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
     gl.drawBuffers([gl.NONE]);
     gl.readBuffer(gl.NONE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { tex, fb };
   }
 
   program(vs, fs) {
@@ -312,7 +394,7 @@ export class Renderer {
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
   }
 
-  shadowBegin(cam, time) {
+  shadowBegin(cam, time, still = false) {
     const gl = this.gl;
     const sun = this.light.sun;
     const R = cam.fogR * 0.8 + 3;
@@ -325,9 +407,22 @@ export class Renderer {
     tx += right[0] * sr + up[0] * su; tz += right[2] * sr + up[2] * su;
     const eye = [tx + sun[0] * 70, sun[1] * 70, tz + sun[2] * 70];
     mul(this.lvp, ortho(-R, R, -R, R, 1, 170), lookAt(eye, [tx, 0, tz], [0, 1, 0]));
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.sfb);
-    gl.viewport(0, 0, this.ssize, this.ssize);
+    if (still && !this.sstat) this.sstat = this.shadowTarget(this.ssize);
+    this.shadowPass(still ? this.sstat.fb : this.sfb, time);
     gl.clear(gl.DEPTH_BUFFER_BIT);
+  }
+  // 그려 둔 안 움직이는 그림자를 복사하고, 그 위에 움직이는 것만 더 그린다
+  shadowResume(time) {
+    const gl = this.gl, n = this.ssize;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.sstat.fb);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.sfb);
+    gl.blitFramebuffer(0, 0, n, n, 0, 0, n, n, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    this.shadowPass(this.sfb, time);
+  }
+  shadowPass(fb, time) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.viewport(0, 0, this.ssize, this.ssize);
     gl.useProgram(this.sprog);
     gl.uniformMatrix4fv(this.su.uVP, false, this.lvp);
     gl.uniform1f(this.su.uTime, time);
@@ -389,17 +484,19 @@ export class Renderer {
     if (cam) { gl.uniform3f(this.u.uCam, cam.tx, 0, cam.tz); gl.uniform1f(this.u.uFogR, cam.fogR); }
   }
 
-  draw(m, mode = 0, alpha = 1, cull = true) {
+  draw(m, mode = 0, alpha = 1, cull = true, lift = false) {
     if (!m || !m.count) return;
     const gl = this.gl;
     gl.uniform1i(this.u.uMode, mode);
     gl.uniform1f(this.u.uAlpha, alpha);
     const blend = mode === 1 || mode === 2 || alpha < 1;
     if (blend) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }
+    if (mode === 2 || lift) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -24); }
     if (!cull) gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(m.vao);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, m.verts, m.count);
     if (!cull) gl.enable(gl.CULL_FACE);
+    if (mode === 2 || lift) gl.disable(gl.POLYGON_OFFSET_FILL);
     if (blend) { gl.disable(gl.BLEND); gl.depthMask(true); }
   }
 }
