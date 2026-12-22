@@ -60,10 +60,12 @@ export const factory = {
     const n = nodeAtTile(o.x + x, o.y + y), live = n && !this.nodeGone(n.id) ? n : null;
     if (def.on) { if (!live || !def.on.includes(live.kind)) return `${def.name}은(는) ${def.on.map((k) => NODES[k].name).join('·')} 위에 놓아야 해요.`; }
     else if (live) return `${NODES[live.kind].name}을(를) 먼저 철거하세요.`;
-    for (const [k, v] of Object.entries(def.cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
+    const bp = (p.bp && p.bp[m.k]) || 0;   // 설계도가 있으면 재료 대신 설계도 한 장
+    if (!bp) for (const [k, v] of Object.entries(def.cost)) if ((p.bag[k] || 0) < v) return `${RES[k].name}이(가) 부족해요 (${v}개).`;
     if (def.rail || (pc.fx && pc.fx.m.some((q) => q[2] === 'station'))) this.railSettle(now);
     this.settleFx(i, pc, now);
-    for (const [k, v] of Object.entries(def.cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
+    if (bp) { p.bp[m.k] = bp - 1; if (!p.bp[m.k]) delete p.bp[m.k]; }
+    else for (const [k, v] of Object.entries(def.cost)) { p.bag[k] -= v; if (!p.bag[k]) delete p.bag[k]; }
     fx.m.push(def.field ? [x, y, m.k, d, null, 0] : m.k === 'station' ? [x, y, m.k, d, 'load', now] : [x, y, m.k, d]);
     pc.fx = fx;
     this.mark('pc:' + i); this.mark('p:' + p.id);
@@ -80,7 +82,10 @@ export const factory = {
     this.mark('pc:' + r.i);
     this.sendParcel(r.i);
   },
-  c_fxdel(p, m, now) {
+  // 🗑 치우기: 재료 절반 환급 / 📥 보관(c_fxstore): 환급 없이 설계도 한 장
+  c_fxstore(p, m, now) { return this.c_fxdel(p, m, now, true); },
+  c_fxdel(p, m, now, conn) {
+    const keep = conn === true;
     const r = this.fxCheck(p, m, now);
     if (r.err) return r.err;
     const fx = r.pc.fx, k = fx ? fx.m.findIndex((q) => q[0] === m.x && q[1] === m.y) : -1;
@@ -88,7 +93,8 @@ export const factory = {
     if (fx.m.some((q) => q[2] === 'station' || q[2] === 'rail')) this.railSettle(now);
     this.settleFx(r.i, r.pc, now);
     const def = FACTORY.kinds[fx.m[k][2]];
-    for (const [rk, v] of Object.entries(def.cost)) { const back = Math.floor(v * FACTORY.refund); if (back) p.bag[rk] = (p.bag[rk] || 0) + back; }
+    if (keep) { p.bp = p.bp || {}; p.bp[fx.m[k][2]] = (p.bp[fx.m[k][2]] || 0) + 1; }
+    else for (const [rk, v] of Object.entries(def.cost)) { const back = Math.floor(v * FACTORY.refund); if (back) p.bag[rk] = (p.bag[rk] || 0) + back; }
     fx.m.splice(k, 1);
     // 상자가 줄면 넘치는 건 버린다
     const cap = storeCap(fx);
@@ -99,6 +105,20 @@ export const factory = {
     this.sendTo(p.id, this.me(p));
     this.sendParcel(r.i);
   },
+  // 🏦 금고: 주인이 같은 땅들의 판매대 돈을 이 땅 창고로 모은다 (가져갈 때만 정산 → 행 쓰기 절약)
+  fillVault(p, i, pc, now) {
+    for (const [j, v] of this.parcels) {
+      if (j === i || v.o !== pc.o || !v.fx || !this.canWorkLand(p, v) || !(v.fx.m.some((q) => q[2] === 'sell') || (v.fx.st && v.fx.st.gold >= 1))) continue;
+      this.settleFx(j, v, now);
+      const g = Math.floor((v.fx.st && v.fx.st.gold) || 0);
+      if (g < 1) continue;
+      v.fx.st.gold -= g;
+      pc.fx.st = pc.fx.st || {};
+      pc.fx.st.gold = (pc.fx.st.gold || 0) + g;
+      this.mark('pc:' + j);
+      this.sendParcel(j);
+    }
+  },
   // 창고 가져가기: 개인 땅 → 내 가방·골드, 나라 땅 → 국고
   c_fxtake(p, m, now) {
     const r = this.fxCheck(p, m, now);
@@ -107,7 +127,8 @@ export const factory = {
     if (!fx) return;
     if (fx.m.some((q) => q[2] === 'station')) this.railSettle(now);
     this.settleFx(r.i, r.pc, now);
-    const st = fx.st || {};
+    if (fx.m.some((q) => q[2] === 'vault')) this.fillVault(p, r.i, r.pc, now);
+    const st = fx.st || (fx.st = {});
     const toNation = r.pc.o.startsWith('n:') ? this.nations.get(r.pc.o.slice(2)) : null;
     const got = [];
     if (toNation) {

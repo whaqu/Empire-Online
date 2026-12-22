@@ -420,7 +420,7 @@ export class Game {
     return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in), ...(p.mount ? { rk: p.ride } : {}), ...(p.ai ? { ai: 1 } : {}) };
   }
   me(p) {
-    return { t: 'me', id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null, sl: this.slaveOf(p), rest: Math.round(p.rest || 0), rd: this.rideInfo(p, this.now || Date.now()), nor: p.noRide ? 1 : 0 };
+    return { t: 'me', bp: p.bp || {}, id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null, sl: this.slaveOf(p), rest: Math.round(p.rest || 0), rd: this.rideInfo(p, this.now || Date.now()), nor: p.noRide ? 1 : 0 };
   }
 
   // ---------- 성장: 경험치·레벨·퀘스트 ----------

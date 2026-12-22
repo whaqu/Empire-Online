@@ -281,12 +281,29 @@ export class UI {
     return false;
   }
 
+  // 놓여 있는 기계를 누르면 바로 방향·보관을 고를 수 있게 공장 화면을 연다
+  tapMachine(wx, wy) {
+    const i = parcelIndex(wx, wy), v = S.parcels.get(i);
+    if (!v || !v.fx || v.au) return false;
+    const o = parcelOrigin(i), x = Math.floor(wx - o.x), y = Math.floor(wy - o.y);
+    if (!v.fx.m.some((q) => q[0] === x && q[1] === y && q[2] !== 'field')) return false;
+    const n = myNation();
+    const can = v.o === 'p:' + S.you || (n && v.o === 'n:' + n.id && (n.emp === S.you || rankOf(S.me.fame || 0) >= NATION.buildRankMin || (n.fbok || []).includes(S.you)));
+    if (!can) return false;
+    this.select(null);
+    this.fxe.open(i);
+    this.fxe.sel = { x, y };
+    this.fxe.refreshGhost(); this.fxe.render(true);
+    return true;
+  }
+
   // ---------- 탭 선택 ----------
   tap(wx, wy) {
     if (this.pm.active) { this.pm.tap(wx, wy); return; }
     if (this.fxe.active) { this.fxe.tap(wx, wy); return; }
     if (this.bm.active) { this.bm.tap(wx, wy); return; }
     if (this.cmd.active) { this.cmd.tap(wx, wy); return; }
+    if (this.tapMachine(wx, wy)) return;
     // 누른 것을 살펴보기: 군대 > 나무·바위 > 건물·땅 (행동은 아래 행동 바에서)
     let best = null, bd = 1.6;
     for (const a of S.armies.values()) { if (a.sx === undefined) continue; const d = Math.hypot(a.sx - wx, a.sy - wy); if (d < bd) { bd = d; best = { type: 'army', id: a.id }; } }

@@ -1,6 +1,6 @@
 // 건설 모드: 종류별 건물 목록 → 고르면 땅 칸 위에 실제 모양이 반투명하게 → 칸을 누르고 「여기에 짓기」.
 // 판정은 서버(c_build). 여기서는 고르기·미리보기·명령만.
-import { BUILDINGS, FREEBUILD, WALKIN, NATION, RES, PLANT, PORT } from '../shared/data.js';
+import { FACTORY, BUILDINGS, FREEBUILD, WALKIN, NATION, RES, PLANT, PORT } from '../shared/data.js';
 import { parcelIndex, parcelOrigin, slotCenter } from '../shared/world.js';
 import { harborList } from '../shared/travel.js';
 import { walkinGeo } from '../shared/interior.js';
@@ -15,6 +15,7 @@ const CATS = [
   ['shop', '🛒 상업', ['shop', 'tavern']],
   ['war', '⚔ 군사', ['barracks', 'tower', 'cannon', 'guard', 'wall']],
   ['etc', '✨ 특수', []],
+  ['bp', '📜 설계도', []],
 ];
 const ICON = { house: '🏠', farm: '🌾', warehouse: '📦', sawmill: '🪵', smelter: '🔥', workshop: '⚙', mill: '🌬', shop: '🛒', tavern: '🍺', barracks: '🪖', tower: '🗼', cannon: '💣', guard: '🛡', wall: '🧱' };
 const rankOf = (fame) => { let r = 0; NATION.ranks.forEach((x, k) => { if (fame >= x.min) r = k; }); return r; };
@@ -67,7 +68,7 @@ export class BuildMode {
     const o = parcelOrigin(this.i), half = 4;
     return Math.min(1, Math.floor((x - o.x) / half)) + 2 * Math.min(1, Math.floor((z - o.y) / half));
   }
-  hover(x, z) { if (!this.active) return; const s = this.slotOf(x, z); if (this.cat !== 'grow' && s !== null && s !== this.slot) { this.hoverSlot = s; this.updateGhost(s); } }
+  hover(x, z) { if (!this.active) return; const s = this.slotOf(x, z); if (this.cat !== 'grow' && this.cat !== 'bp' && s !== null && s !== this.slot) { this.hoverSlot = s; this.updateGhost(s); } }
   tap(x, z) {
     const s = this.slotOf(x, z);
     if (s === null) { this.ui.toast('이 땅 안의 칸을 눌러 주세요.', 'err'); return; }
@@ -135,6 +136,7 @@ export class BuildMode {
       this.close(); this.ui.pm.open(b.dataset.k); return;
     }
     else if (a === 'port') { this.ui.send({ t: 'port', k: this.harbor() }); return; }
+    else if (a === 'bpuse') { const k = b.dataset.k; this.close(); this.ui.fxe.open(this.i); this.ui.fxe.k = k; this.ui.fxe.render(true); return; }
     else if (a === 'fx') { this.close(); this.ui.fxe.open(this.i); return; }
     else if (a === 'fb') { this.close(); this.ui.sel = { type: 'parcel', i: this.i, slot: this.slot ?? 0 }; this.ui.open('build'); return; }
     this.updateGhost(); this.render(true);
@@ -146,7 +148,11 @@ export class BuildMode {
     const { n } = this.rules();
     const cats = CATS.map(([c, name]) => `<button class="bcat ${this.cat === c ? 'on' : ''}" data-b="cat" data-c="${c}">${name}</button>`).join('');
     let cards = '';
-    if (this.cat === 'grow') {
+    if (this.cat === 'bp') {
+      const have = Object.entries(S.me.bp || {}).filter(([k, c]) => c > 0 && FACTORY.kinds[k]);
+      cards = have.map(([k, c]) => `<button class="bcard" data-b="bpuse" data-k="${k}"><span class="bi">${FACTORY.kinds[k].icon}</span><b>${FACTORY.kinds[k].name}</b><small>📜 ${c}장 · 🔁 교환해서 놓기</small></button>`).join('')
+        || '<small class="desc">보관한 설계도가 없어요. 놓인 기계를 눌러 「📥 보관」하면 여기에 생겨요.</small>';
+    } else if (this.cat === 'grow') {
       const card = (kind, key, icon, name, sub) => { const c = S.me.bag[key] || 0; return `<button class="bcard ${c ? '' : 'locked'}" data-b="place" data-k="${kind}"><span class="bi">${icon}</span><b>${name}</b><small>${c ? `<i class="ri ri-${key}"></i>${c}개 · ${sub}` : '중앙 시장에서 사요'}</small></button>`; };
       cards = card('tree', 'sapling', '🌱', '묘목 심기', `${Math.round(PLANT.chance * 100)}% 확률`) + card('vein', 'prospector', '⛏', '광맥 탐사', '랜덤 광맥');
     } else if (this.cat === 'etc') {
@@ -166,7 +172,7 @@ export class BuildMode {
       }
     }
     const def = BUILDINGS[this.k], c = this.can();
-    const plain = this.cat === 'etc' || this.cat === 'grow';   // 건물이 아닌 칸
+    const plain = this.cat === 'etc' || this.cat === 'grow' || this.cat === 'bp';   // 건물이 아닌 칸
     const sizes = def.walkin && !plain ? `<div class="bsz">${Object.keys(FREEBUILD.sizes).map((z) => `<button class="btn small ${this.sz === z ? 'primary' : ''}" data-b="sz" data-z="${z}">${FREEBUILD.sizes[z].name.replace(/ \(.*\)/, '')} ×${WALKIN.costMult[z]}</button>`).join('')}</div>` : '';
     const info = plain ? '' : `<div class="binfo"><b>${ICON[this.k] || ''} ${def.name}</b> · ${this.ui.kindDesc(this.k) || ''} · ${def.time}초 · ${c.src === 'nation' || (!c.ok && this.allowed(this.k) === 'nation') ? '국고' : '내 가방'}</div>`;
     const go = plain ? '' : `<button class="btn ${c.ok ? 'primary' : ''} bgo" data-b="go" ${c.ok ? '' : 'disabled'}>${c.ok ? '🔨 여기에 짓기' : this.slot === null ? '👆 땅의 칸을 누르세요' : esc(c.why)}</button>`;

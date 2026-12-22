@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-22h';
+export const VERSION = '2026-12-22i';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -126,6 +126,7 @@ export const FACTORY = {
     asm:    { name: '자동 조립기', icon: '⚙', cost: { plank: 20, iron: 25 }, recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 8 }, desc: '철 2 + 목재 1 → 부품 1' },
     box:    { name: '상자',        icon: '📦', cost: { plank: 10 }, desc: '들어온 것을 모아요 (가져가기)' },
     sell:   { name: '자동 판매대', icon: '💰', cost: { plank: 15, iron: 5 }, desc: '들어온 것을 바로 골드로 팔아요' },
+    vault:  { name: '금고',        icon: '🏦', cost: { stone: 30, iron: 20, plank: 10 }, desc: '내 땅(나라 땅이면 나라 땅) 모든 자동 판매대와 저절로 이어져, 판 돈을 여기서 한 번에 가져가요' },
     rail:   { name: '선로',        icon: '🛤', cost: { plank: 1, iron: 2 }, rail: true, desc: '이어진 선로를 따라 기차가 달려요 (밟고 지나갈 수 있음)' },
     station:{ name: '역',          icon: '🚉', cost: { plank: 30, stone: 20, iron: 20 }, rail: true, desc: '선로 위 역. 같은 선로에 역이 둘 이상이면 증기기관차가 다녀요. 누르면 보내기/받기 바꾸기' },
     field:  { name: '밭',          icon: '🌾', cost: { wood: 2 }, field: true, desc: '씨를 뿌려 키워요. 앞에 컨베이어·상자가 있으면 저절로 거둬요 (손으로 거둘 때의 40%)' },

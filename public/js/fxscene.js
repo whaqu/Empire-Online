@@ -21,6 +21,15 @@ const BELT_SPEED = 1.4;   // 짐이 움직이는 빠르기 (칸/초, 보이기�
 // 같은 땅에 다 지은 농가가 있으면 빨리 자람
 export function growOf(v) { return v.b.some((b) => b && b.k === 'farm' && b.done <= now()) ? 1 + FARM.farmBoost : 1; }
 
+// 옆에서만 받는 컨베이어는 꺾인 모양: +1 = 진행 방향의 +쪽(d+1)에서, -1 = 반대쪽, 0 = 직선
+const FEEDS = new Set(['belt', 'drill', 'lumber', 'saw', 'smelt', 'asm', 'bake', 'field']);
+export function beltBend(fx, mm) {
+  const [x, y, , d] = mm;
+  const feeds = (q) => fx.m.some((o) => FEEDS.has(o[2]) && o[0] === x + DIRS[q][0] && o[1] === y + DIRS[q][1] && ((o[3] + 2) & 3) === q);
+  if (feeds((d + 2) & 3)) return 0;
+  const a = feeds((d + 1) & 3), b = feeds((d + 3) & 3);
+  return a === b ? 0 : a ? 1 : -1;
+}
 export class FxView {
   constructor(r) {
     this.r = r;
@@ -78,7 +87,9 @@ export class FxView {
         const run = k === 'belt' || k === 'box' || k === 'sell' || (st && st.ok);
         const sp = run && SPIN[k] ? SPIN[k] : 0;
         const piv = k === 'lumber' ? [0.42, -0.05] : k === 'saw' ? [0.6, 0.12] : [0, 0];
-        r.add(m[k], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1, sp, piv[0], piv[1]);
+        const bend = k === 'belt' ? beltBend(fx, mm) : 0;
+        const mk = bend ? (bend > 0 ? 'beltp' : 'beltm') : k;
+        r.add(m[mk], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1, sp, piv[0], piv[1]);
         if (k === 'field' && mm[4]) {
           // 작물: 자동 밭은 늘 무르익은 모습이 오르내림, 손 밭은 심은 뒤 자란 만큼
           const g = st && st.auto ? 0.65 + 0.35 * Math.abs(Math.sin(t * 0.3 + x + y)) : fieldGrowth(mm, now(), growOf(v));
@@ -95,7 +106,10 @@ export class FxView {
         let q = 0;
         for (let s = ph; s < 1; s += gap, q++) {
           const rk = ress[q % ress.length], c2 = RES_COL[rk] || RES_COL.stone, u = s - 0.5;
-          r.add(m.fxitem, cx + DIRS[d][0] * u, gy + 0.19, cz + DIRS[d][1] * u, d * 0.3, c2[0], c2[1], c2[2], 1);
+          let px = u, pz = 0;
+          if (bend) { px = 0.5 - 0.5 * Math.cos(s * Math.PI / 2); pz = bend * 0.5 * (1 - Math.sin(s * Math.PI / 2)); }
+          const S2 = DIRS[(d + 1) & 3];
+          r.add(m.fxitem, cx + DIRS[d][0] * px + S2[0] * pz, gy + 0.19, cz + DIRS[d][1] * px + S2[1] * pz, d * 0.3, c2[0], c2[1], c2[2], 1);
         }
       }
     }
@@ -126,6 +140,7 @@ export class FxView {
         const c = used ? [0.95, 0.75, 0.3] : blocked ? [0.8, 0.25, 0.2] : [0.85, 0.92, 1];
         m.fxcell.count < 99999 && r.add(m.fxcell, cx, groundH(cx, cz) + 0.02, cz, 0, c[0] * 0.5, c[1] * 0.5, c[2] * 0.5, 1);
       }
+      if (e.sel) { const cx = o.x + e.sel.x + 0.5, cz = o.y + e.sel.y + 0.5; r.add(m.fxcell, cx, groundH(cx, cz) + 0.05, cz, 0, 1, 0.95, 0.45, 1); }
       const gh = e.ghost;
       if (gh && gh.k && this.g[gh.k]) {
         const cx = o.x + gh.x + 0.5, cz = o.y + gh.y + 0.5;

@@ -70,6 +70,35 @@ export function machineModels() {
     for (const x of [-0.26, 0.14]) arrow(b, 0.193, x);
     M.belt = b.done();
   }
+  // ↪ 꺾인 컨베이어: 옆(+z=beltp, -z=beltm)에서 받아 +x 로 내보낸다. 부채꼴 띠로 이어 겹치는 면이 없다
+  for (const [key, s] of [['beltp', 1], ['beltm', -1]]) {
+    const b = new B(), N = 10;
+    const at = (r, y, u) => [0.5 - r * Math.cos(u * Math.PI / 2), y, s * (0.5 - r * Math.sin(u * Math.PI / 2))];
+    const band = (r0, r1, y0, y1, col) => {
+      for (let i = 0; i < N; i++) {
+        const u = i / N, v = (i + 1) / N, mid = at((r0 + r1) / 2, (y0 + y1) / 2, (u + v) / 2);
+        b.quad(at(r0, y1, u), at(r1, y1, u), at(r1, y1, v), at(r0, y1, v), col, mid);
+        for (const r of [r0, r1]) b.quad(at(r, y0, u), at(r, y0, v), at(r, y1, v), at(r, y1, u), col, mid);
+      }
+      for (const u of [0, 1]) b.quad(at(r0, y0, u), at(r1, y0, u), at(r1, y1, u), at(r0, y1, u), col, at((r0 + r1) / 2, (y0 + y1) / 2, 0.5));
+    };
+    for (const r of [0.1, 0.9]) { band(r - 0.03, r + 0.03, 0, 0.24, STEEL); band(r - 0.045, r + 0.045, 0.24, 0.27, STEELL); }
+    band(0.135, 0.865, 0.13, 0.19, RUBBER);
+    for (const u of [0.22, 0.5, 0.78]) { const p = at(0.5, 0.193, u), ang = u * Math.PI / 2, ry = Math.atan2(s * Math.cos(ang), Math.sin(ang)); b.box(p[0], p[1], p[2], 0.2, 0.012, 0.07, YEL, ry); }
+    M[key] = b.done();
+  }
+  // 🏦 금고: 두꺼운 철 상자, 둥근 문과 손잡이, 앞에 쌓인 금화
+  {
+    const b = new B();
+    plate(b);
+    b.box(0, 0.08, 0, 0.72, 0.8, 0.66, STEELD).box(0, 0.88, 0, 0.78, 0.07, 0.72, STEEL);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * 0.36, 0.08, sz * 0.33, 0.07, 0.8, 0.07, STEELL);
+    b.hcyl(0.375, 0.5, 0, 0.27, 0.05, STEEL, 0, 16).hcyl(0.41, 0.5, 0, 0.21, 0.03, TEAM, 0, 16).hcyl(0.44, 0.5, 0, 0.06, 0.05, GOLD, 0, 10);
+    b.box(0.455, 0.485, 0, 0.02, 0.03, 0.34, GOLD).box(0.467, 0.34, 0, 0.02, 0.32, 0.03, GOLD);
+    for (const [x, z, n] of [[0.44, 0.33, 4], [0.42, -0.34, 3], [0.3, 0.42, 2]]) for (let i = 0; i < n; i++) b.cyl(x, 0.08 + i * 0.035, z, 0.055, 0.03, GOLD, 10);
+    b.box(0, 0.95, 0, 0.3, 0.08, 0.2, GOLD);
+    M.vault = b.done();
+  }
   // 🪵 자동 제재기: 나무 받침대 + 덮개 + 돌아가는 큰 톱(파트 11)
   {
     const b = new B();
@@ -255,6 +284,6 @@ export function machineModels() {
   { const b = new B(); b.P(8).box(0, 0, 0, 0.96, 0.03, 0.96, TEAM).P(0); M.fxcell = b.done(); }
   return M;
 }
-export const MACHINE_KEYS = ['drill', 'lumber', 'belt', 'saw', 'smelt', 'asm', 'box', 'sell', 'field', 'bake'];
+export const MACHINE_KEYS = ['drill', 'lumber', 'belt', 'saw', 'smelt', 'asm', 'box', 'sell', 'field', 'bake', 'beltp', 'beltm', 'vault'];
 export const RAIL_KEYS = ['railhalf', 'railhub', 'station', 'loco', 'wagon'];
 export const CROP_KEYS = ['cropwheat', 'croppotato', 'croppumpkin'];

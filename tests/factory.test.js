@@ -56,3 +56,25 @@ test('공장: 숲 땅에 벌목기·컨베이어·상자 놓고 시간 지나면
   assert.equal(a.p.bag.plank, Math.floor(FACTORY.kinds.box.cost.plank * FACTORY.refund));
   assert.equal(game.parcels.get(pi).fx.m.length, 2);
 });
+
+test('보관하면 설계도가 생기고, 다시 놓을 때 재료 대신 쓴다. 금고는 다른 땅 판매대 돈까지 모은다', () => {
+  const t = setup(), { game, join, teleport, clock } = t;
+  const a = join('금고주인');
+  const plain = (i) => { const o = W.parcelOrigin(i); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const k = W.tileAt(o.x + x, o.y + y); if (k === W.T.WATER || k === W.T.MOUNT || W.nodeAtTile(o.x + x, o.y + y)) return false; } return true; };
+  let i = 0; while (!(plain(i) && plain(i + 1))) i++;
+  for (const j of [i, i + 1]) game.parcels.set(j, { o: 'p:' + a.p.id, b: [null, null, null, null] });
+  const c = W.parcelCenter(i); teleport(a, c.x, c.y);
+  a.p.bag = { plank: 100, iron: 100, stone: 100 };
+  clock.advance(1100); a.send({ t: 'fxput', i, x: 1, y: 1, k: 'belt', d: 0 });
+  clock.advance(1100); a.send({ t: 'fxstore', i, x: 1, y: 1 });
+  assert.equal(a.p.bp.belt, 1);
+  const iron = a.p.bag.iron;
+  clock.advance(1100); a.send({ t: 'fxput', i, x: 2, y: 2, k: 'belt', d: 1 });
+  assert.equal(a.p.bag.iron, iron, '재료 안 씀'); assert.ok(!a.p.bp.belt);
+  clock.advance(1100); a.send({ t: 'fxput', i, x: 3, y: 3, k: 'vault' });
+  game.parcels.get(i + 1).fx = { m: [[0, 0, 'sell', 0]], st: { gold: 50.5 }, t: clock.now };
+  const gold = a.p.gold;
+  clock.advance(1100); a.send({ t: 'fxtake', i });
+  assert.equal(a.p.gold, gold + 50);
+  assert.ok(game.parcels.get(i + 1).fx.st.gold < 1);
+});
