@@ -1,4 +1,5 @@
 // Empire Online 클라이언트 진입점
+import './nozoom.js';
 import { layoutUI, overlaps } from './layout.js';
 import { WORLD, PLAYER, USAGE } from '../shared/data.js';
 import { tileAt, T, posAt, clipMove, setBlocker, CENTER, parcelIndex, parcelOrigin, PARCELS_PER_ROW } from '../shared/world.js';
