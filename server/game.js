@@ -4,10 +4,11 @@
 // store: { put(key, obj), del(key) }   — 변경분만 쓴다
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
+import { perms } from './perms.js';
 import { autoPlan, shopNear } from '../public/shared/autobuy.js';
 import { palace } from './palace.js';
 import { gifts } from './gifts.js';
-import { checkLayout, furnitureOf, roomDims, isWalkin, walkinGeo, growOptions, starterFor } from '../public/shared/interior.js';
+import { checkLayout, furnitureOf, roomDims, isWalkin, walkinGeo, growOptions, starterFor, buildingDist } from '../public/shared/interior.js';
 import { regionSlots } from '../public/shared/freebuild.js';
 import { natMarket } from './natmarket.js';
 import { residents } from './residents.js';
@@ -465,7 +466,7 @@ export class Game {
       id: n.id, name: n.name, color: n.color, emp: n.emperor, cap: n.capital, move: n.move || null, open: n.open,
       created: n.created, wars: n.wars, peace: n.peace || {},
       mem: n.members.map((id) => { const p = this.players.get(id); const sl = this.slaveOf(p); return { id, name: p ? p.name : '?', fame: p ? p.fame : 0, ...(sl ? { sl } : {}) }; }),
-      power: armySize(n.garrison), mp: this.militaryPower(n), fbok: n.fbok || [], ...(n.nr ? { nr: 1 } : {}),
+      power: armySize(n.garrison), mp: this.militaryPower(n), fbok: n.fbok || [], ...(n.perm ? { perm: n.perm } : {}), ...(n.nr ? { nr: 1 } : {}),
     };
   }
   privNation(n, now) {
@@ -719,7 +720,7 @@ export class Game {
     const n = p.nation && this.nations.get(p.nation);
     if (!n || pc.o !== 'n:' + n.id) return false;
     if (b.k === 'house' && b.rs && b.rs.length) return this.isResident(b, p.id);
-    return n.emperor === p.id || rankOf(p.fame) >= NATION.buildRankMin;
+    return this.can(p, n, 'work');
   }
   insideKey(a) { return a ? a.i + ':' + a.s : null; }
   whoInside(i, s) {
@@ -1181,7 +1182,7 @@ export class Game {
     const countOwned = owned.filter((j) => !this.parcels.get(j).ann);   // 섬 편입 땅은 한도에 안 셈
     if (p.nation) {
       const n = this.nations.get(p.nation);
-      if (rankOf(p.fame) < NATION.buildRankMin && n.emperor !== p.id) return '나라 땅은 기사 이상만 살 수 있어요.';
+      if (!this.can(p, n, 'land')) return this.noPerm('land');
       const max = LAND.maxPerNationBase + LAND.maxPerNationPerMember * n.members.length;
       if (countOwned.length >= max) return `나라 땅은 최대 ${max}필지예요.`;
       // 섬은 바다 건너라 나라 땅과 안 이어짐: 그 섬에 첫 땅은 어디든 살 수 있고(교두보), 그다음부터는 그 섬 안의 나라 땅 근처만
@@ -1215,7 +1216,7 @@ export class Game {
     const n = p.nation && this.nations.get(p.nation);
     let kind = null;
     if (pc.o === 'p:' + p.id) kind = 'p';
-    else if (n && pc.o === 'n:' + n.id && n.emperor === p.id) kind = 'n';
+    else if (n && pc.o === 'n:' + n.id && this.can(p, n, 'estate')) kind = 'n';
     if (!kind) return { err: '내 땅(또는 황제의 나라 땅)만 팔 수 있어요.' };
     if (pc.b.some((b) => b && (b.k === 'capital' || b.k === 'wing'))) return { err: '궁전이 있는 땅은 팔 수 없어요.' };
     return { pc, kind, n };
@@ -1448,7 +1449,7 @@ export class Game {
 
   c_approve(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
-    if (!n || n.emperor !== p.id) return;
+    if (!n || !this.can(p, n, 'members')) return;
     const q = this.players.get(m.p);
     if (!n.req || !n.req[m.p]) return;
     delete n.req[m.p];
@@ -1462,7 +1463,7 @@ export class Game {
 
   c_open(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
-    if (!n || n.emperor !== p.id) return;
+    if (!n || !this.can(p, n, 'members')) return;
     n.open = !!m.v;
     this.mark('n:' + n.id);
     this.sendNation(n, now);
@@ -1551,7 +1552,7 @@ export class Game {
     let ok = false;
     this.eachBuilding(n, (b, t, i, s) => {
       if (ok || (b.k !== 'capital' && b.k !== 'warehouse') || b.done > now) return;
-      if (this.near(p, slotCenter(i, s), PLAYER.interactRange, now)) ok = true;
+      if (buildingDist(i, s, b, this.posOf(p, null, now)) <= PLAYER.interactRange + PLAYER.rangeSlack) ok = true;
     });
     return ok;
   }
@@ -1586,7 +1587,7 @@ export class Game {
     const useBag = (def.personal && pc.o === 'p:' + p.id) || held;
     if (!useBag) {
       if (!n) return '나라 건물은 건국 후에 지을 수 있어요.';
-      if (n.emperor !== p.id && rankOf(p.fame) < NATION.buildRankMin) return '나라 건물은 황제나 기사 이상만 지을 수 있어요.';
+      if (!this.can(p, n, 'build')) return this.noPerm('build');
     }
     if (useBag) nb.own = p.id;
     const err = this.payBuild(p, n, pc, cost, useBag ? 'bag' : 'nation', def.name, now);
@@ -1640,7 +1641,7 @@ export class Game {
       this.sendTo(p.id, this.me(p));
     } else {
       if (!n || pc.o !== 'n:' + n.id) return;
-      if (n.emperor !== p.id && rankOf(p.fame) < NATION.buildRankMin) return '황제나 기사 이상만 올릴 수 있어요.';
+      if (!this.can(p, n, 'upgrade')) return this.noPerm('upgrade');
       this.settleNation(n, now);
       for (const [k, v] of Object.entries(cost)) if ((n.stock[k] || 0) < v) return `국고에 ${RES[k].name}이(가) 부족해요 (${v}개).`;
       for (const [k, v] of Object.entries(cost)) n.stock[k] -= v;
@@ -1674,7 +1675,7 @@ export class Game {
     if (!b || b.k === 'capital') return;
     if (pc.au) return '경매 중인 땅의 건물은 철거할 수 없어요.';
     const n = p.nation && this.nations.get(p.nation);
-    const ok = b.own ? b.own === p.id : (n && pc.o === 'n:' + n.id && n.emperor === p.id);
+    const ok = b.own ? b.own === p.id : (n && pc.o === 'n:' + n.id && this.can(p, n, 'demolish'));
     if (!ok) return '철거 권한이 없어요.';
     if (b.k === 'custom') return this.fbDemolish(p, m.i, m.s);
     this.returnStalls([b]);
@@ -1739,7 +1740,7 @@ export class Game {
   c_train(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
     if (!n) return;
-    if (n.emperor !== p.id && rankOf(p.fame) < NATION.buildRankMin) return '황제나 기사 이상만 훈련시킬 수 있어요.';
+    if (!this.can(p, n, 'train')) return this.noPerm('train');
     const u = UNITS[m.u];
     if (!u) return;
     const bl = this.hasBuilding(n, 'barracks', now);
@@ -1771,7 +1772,7 @@ export class Game {
     const n = p.nation && this.nations.get(p.nation);
     const o = this.nations.get(m.n);
     if (!n || !o || n.id === o.id) return;
-    if (n.emperor !== p.id) return '황제만 선전포고할 수 있어요.';
+    if (!this.can(p, n, 'war')) return this.noPerm('war');
     if (n.wars[o.id] !== undefined) return '이미 전쟁 중이에요.';
     const uneven = this.unevenReason(n, o, now);
     if (uneven) return uneven;
@@ -1785,7 +1786,7 @@ export class Game {
   c_peace(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
     const o = this.nations.get(m.n);
-    if (!n || !o || n.emperor !== p.id || n.wars[o.id] === undefined) return;
+    if (!n || !o || !this.can(p, n, 'war') || n.wars[o.id] === undefined) return;
     if (o.peace[n.id]) {
       delete n.wars[o.id]; delete o.wars[n.id]; delete o.peace[n.id]; delete n.peace[o.id];
       this.broadcast({ t: 'news', m: `「${n.name}」와(과) 「${o.name}」이(가) 평화 조약을 맺었어요.` });
@@ -1800,7 +1801,7 @@ export class Game {
   c_attack(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
     if (!n) return;
-    if (n.emperor !== p.id) return '황제만 출정을 명령할 수 있어요.';
+    if (!this.can(p, n, 'army')) return this.noPerm('army');
     this.settleNation(n, now);
     const army = {};
     for (const k of UNIT_KEYS) army[k] = clampInt(m.army && m.army[k], 0, n.garrison[k]);
@@ -2024,4 +2025,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port, palace);
+Object.assign(Game.prototype, perms, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port, palace);

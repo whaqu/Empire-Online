@@ -41,7 +41,7 @@ export const stall = {
     const pr = clampInt(m.pr, 1, STALL.priceMax);
     const fromNat = !!m.nat;
     const n = fromNat && p.nation && this.nations.get(p.nation);
-    if (fromNat && (!n || n.emperor !== p.id || at.pc.o !== 'n:' + n.id)) return '국고 물건은 황제가 나라 건물에서만 올릴 수 있어요.';
+    if (fromNat && (!n || !this.can(p, n, 'market') || at.pc.o !== 'n:' + n.id)) return '국고 물건은 「시장 관리」 권한이 있는 사람(황제 포함)이 나라 건물에서만 올릴 수 있어요.';
     if (fromNat) this.settleNation(n, now);
     const have = fromNat ? n.stock[r] || 0 : p.bag[r] || 0;
     const cnt = clampInt(m.n, 1, Math.min(STALL.maxN, have));
@@ -72,8 +72,8 @@ export const stall = {
     if (k < 0) return;
     const it = sl[k];
     const nat = it.p.startsWith && it.p.startsWith('n:') ? this.nations.get(it.p.slice(2)) : null;
-    const owner = b.k === 'house' ? this.houseCtl(pc, b) === p.id : b.own ? b.own === p.id : pc.o === 'p:' + p.id || (pc.o.startsWith('n:') && this.nations.get(pc.o.slice(2)) && this.nations.get(pc.o.slice(2)).emperor === p.id);
-    const mine = it.p === p.id || (nat && nat.emperor === p.id);
+    const owner = b.k === 'house' ? this.houseCtl(pc, b) === p.id : b.own ? b.own === p.id : pc.o === 'p:' + p.id || (pc.o.startsWith('n:') && this.can(p, this.nations.get(pc.o.slice(2)), 'market'));
+    const mine = it.p === p.id || (nat && this.can(p, nat, 'market'));
     if (!mine && !owner) return '내가 올린 물건만 거둘 수 있어요.';
     if (nat) {
       this.settleNation(nat, now);

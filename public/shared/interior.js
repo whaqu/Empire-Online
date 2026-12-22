@@ -3,9 +3,17 @@
 // 가구 한 개 = [종류, x, z, 회전(0~3), 층, 색]
 import { INTERIOR, FURNITURE, FURN_COLORS, WALKIN, BUILDINGS, WORLD, FREEBUILD, sizeInfo } from './data.js';
 import { regionSlots } from './freebuild.js';
+import { slotCenter } from './world.js';
 
 // 걸어 들어가는 건물인가 (크기가 정해진 집·상점·주점)
 export const isWalkin = (b) => !!(b && BUILDINGS[b.k] && BUILDINGS[b.k].walkin && b.x && b.x.sz);
+// 건물 벽까지 거리 (안이면 0). 큰 건물은 칸 중심까지 걸어갈 수 없으므로 '가까이'는 늘 벽에서 잰다
+export function buildingDist(i, s, b, pos) {
+  const g = isWalkin(b) ? walkinGeo(i, s, b) : null;
+  const c = g ? { x: g.cx, y: g.cy } : slotCenter(i, s);
+  const hw = g ? g.hw : WORLD.buildHalf, hd = g ? g.hd : WORLD.buildHalf;
+  return Math.hypot(Math.max(0, Math.abs(pos.x - c.x) - hw), Math.max(0, Math.abs(pos.y - c.y) - hd));
+}
 // 여러 칸 건물: 나머지 칸이면 머리 칸으로
 export function headOf(pc, s) {
   const b = pc && pc.b[s];

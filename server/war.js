@@ -62,7 +62,7 @@ export const war = {
   c_sortie(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
     if (!n) return;
-    if (n.emperor !== p.id) return '황제만 출격을 명령할 수 있어요.';
+    if (!this.can(p, n, 'army')) return this.noPerm('army');
     return this.sortie(n, p.id, m.u || m.army, m.ti, now);
   },
   sortie(n, by, units, ti, now) {
@@ -99,7 +99,7 @@ export const war = {
   // 군대 명령: 돌아오기 / 다른 땅으로
   c_army(p, m, now) {
     const a = this.armies.get(m.id), n = p.nation && this.nations.get(p.nation);
-    if (!a || !n || a.n !== n.id || n.emperor !== p.id) return;
+    if (!a || !n || a.n !== n.id || !this.can(p, n, 'army')) return;
     if (m.cmd === 'back') { this.armyBack(a, now); return; }
     if (m.cmd === 'go') {
       const pc = this.parcels.get(m.ti), o = pc && pc.o.startsWith('n:') ? this.nations.get(pc.o.slice(2)) : null;

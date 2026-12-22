@@ -1,6 +1,8 @@
 // 나라 안 시장·땅 분양·나라 경매. Game 클래스에 메서드로 붙는다 (game.js 끝에서 설치).
-import { RES, LAND, NATMARKET } from '../public/shared/data.js';
+import { RES, LAND, NATMARKET, PLAYER } from '../public/shared/data.js';
 import { slotCenter } from '../public/shared/world.js';
+import { buildingDist } from '../public/shared/interior.js';
+import { rankIndex } from '../public/shared/perms.js';
 
 const clampInt = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, Math.floor(v))) : lo);
 const bagCount = (bag) => Object.keys(RES).reduce((s, k) => s + (bag[k] || 0), 0);
@@ -9,9 +11,10 @@ export const natMarket = {
   // 황제: 백성 추방 (그 사람은 무소속, 분양 땅·임대·매물은 정리)
   c_kick(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
-    if (!n || n.emperor !== p.id) return '황제만 추방할 수 있어요.';
+    if (!n || !this.can(p, n, 'members')) return this.noPerm('members');
     const q = this.players.get(m.p);
     if (!q || q.nation !== n.id || q.id === p.id) return;
+    if (n.emperor !== p.id && (q.id === n.emperor || rankIndex(q.fame) >= rankIndex(p.fame))) return '나보다 낮은 직급만 추방할 수 있어요.';
     this.c_leave(q, {}, now);
     this.toast(q.id, `「${n.name}」에서 추방되었어요.`);
     for (const pid of n.members) this.toast(pid, `👑 ${q.name}님이 「${n.name}」에서 추방되었어요.`);
@@ -19,7 +22,7 @@ export const natMarket = {
   // 황제: 국고 골드 꺼내기 (모두에게 알림 → 투명하게)
   c_treaswd(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
-    if (!n || n.emperor !== p.id) return '황제만 국고에서 꺼낼 수 있어요.';
+    if (!n || !this.can(p, n, 'treasury')) return this.noPerm('treasury');
     this.settleNation(n, now);
     // 자원 꺼내기 (가방 칸만큼)
     if (m.res && RES[m.res]) {
@@ -29,7 +32,7 @@ export const natMarket = {
       n.stock[r] -= cnt; p.bag[r] = (p.bag[r] || 0) + cnt;
       this.mark('n:' + n.id); this.mark('p:' + p.id);
       this.sendNation(n, now); this.sendTo(p.id, this.me(p));
-      for (const pid of n.members) if (pid !== p.id) this.toast(pid, `👑 황제 ${p.name}님이 국고에서 ${RES[r].name} ${cnt}개를 꺼냈어요.`);
+      for (const pid of n.members) if (pid !== p.id) this.toast(pid, `👑 ${this.titleOf(n, p)} ${p.name}님이 국고에서 ${RES[r].name} ${cnt}개를 꺼냈어요.`);
       this.toast(p.id, `국고에서 ${RES[r].name} ${cnt}개를 꺼냈어요.`);
       return;
     }
@@ -39,13 +42,13 @@ export const natMarket = {
     n.gold -= g; p.gold += g;
     this.mark('n:' + n.id); this.mark('p:' + p.id);
     this.sendNation(n, now); this.sendTo(p.id, this.me(p));
-    for (const pid of n.members) if (pid !== p.id) this.toast(pid, `👑 황제 ${p.name}님이 국고에서 ${g}골드를 꺼냈어요.`);
+    for (const pid of n.members) if (pid !== p.id) this.toast(pid, `👑 ${this.titleOf(n, p)} ${p.name}님이 국고에서 ${g}골드를 꺼냈어요.`);
     this.toast(p.id, `국고에서 ${g}골드를 꺼냈어요.`);
   },
   // 황제: 중앙 시장에서 국고 골드로 재료 사서 바로 국고에 (시장 안에서)
   c_treasbuy(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
-    if (!n || n.emperor !== p.id) return '황제만 국고로 살 수 있어요.';
+    if (!n || !this.can(p, n, 'treasury')) return this.noPerm('treasury');
     if (!this.atMarket(p, now)) return '중앙 마을 시장에서만 살 수 있어요.';
     const r = String(m.res || '');
     if (!RES[r]) return;
@@ -72,7 +75,7 @@ export const natMarket = {
     this.eachBuilding(n, (b, t, i, s) => {
       if (b.k !== 'shop' || b.done > now) return;
       any = true;
-      if (!ok && this.near(p, slotCenter(i, s), NATMARKET.shopRange, now)) ok = true;
+      if (!ok && buildingDist(i, s, b, this.posOf(p, null, now)) <= NATMARKET.shopRange + PLAYER.rangeSlack) ok = true;
     });
     return ok ? true : any ? 'far' : 'none';
   },
@@ -86,7 +89,7 @@ export const natMarket = {
   // 황제: 국고 판매가 정하기
   c_natprice(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
-    if (!n || n.emperor !== p.id) return '황제만 정할 수 있어요.';
+    if (!n || !this.can(p, n, 'market')) return this.noPerm('market');
     if (!RES[m.res]) return;
     n.mk = { ...(n.mk || {}), [m.res]: clampInt(m.price, 0, NATMARKET.priceMax) };
     this.mark('n:' + n.id);
@@ -141,7 +144,7 @@ export const natMarket = {
   c_natcancel(p, m, now) {
     const n = p.nation && this.nations.get(p.nation);
     const o = n && (n.ord || []).find((x) => x.id === m.id);
-    if (!o || (o.p !== p.id && n.emperor !== p.id)) return;
+    if (!o || (o.p !== p.id && !this.can(p, n, 'market'))) return;
     this.returnOrder(n, o);
     n.ord = n.ord.filter((x) => x !== o);
     this.mark('n:' + n.id);
@@ -195,7 +198,7 @@ export const natMarket = {
   c_natlist(p, m, now) {
     const r = this.natLand(p, m.i);
     if (r.err) return r.err;
-    if (r.n.emperor !== p.id) return '황제만 분양할 수 있어요.';
+    if (!this.can(p, r.n, 'estate')) return this.noPerm('estate');
     if (r.pc.h) return '이미 주인이 있는 땅이에요.';
     if (r.pc.au) return '경매 중인 땅이에요.';
     if (r.pc.b.some((b) => b && (b.k === 'capital' || b.k === 'wing'))) return '궁전이 있는 땅은 분양할 수 없어요.';
@@ -229,7 +232,7 @@ export const natMarket = {
   c_natreclaim(p, m, now) {
     const r = this.natLand(p, m.i);
     if (r.err) return r.err;
-    if (r.n.emperor !== p.id) return '황제만 회수할 수 있어요.';
+    if (!this.can(p, r.n, 'estate')) return this.noPerm('estate');
     const h = r.pc.h;
     if (!h) return '분양된 땅이 아니에요.';
     const back = Math.floor((h.pr || 0) * LAND.held.reclaimRefund);
@@ -249,7 +252,7 @@ export const natMarket = {
   c_natauction(p, m, now) {
     const r = this.natLand(p, m.i), A = LAND.auction;
     if (r.err) return r.err;
-    if (r.n.emperor !== p.id) return '황제만 경매에 올릴 수 있어요.';
+    if (!this.can(p, r.n, 'estate')) return this.noPerm('estate');
     if (r.pc.h) return '이미 주인이 있는 땅이에요.';
     if (r.pc.au) return '이미 경매 중이에요.';
     if (r.pc.b.some((b) => b && (b.k === 'capital' || b.k === 'wing'))) return '궁전이 있는 땅은 경매에 올릴 수 없어요.';

@@ -1,4 +1,5 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
+import { rankPerms } from '../shared/perms.js';
 import { RideBar } from './travel-ui.js';
 import { PlantMode } from './plantmode.js';
 import { PALACE, powerReason, CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT,
@@ -13,7 +14,7 @@ import { armySize } from '../shared/combat.js';
 import { Goal, goalBtn } from './goal.js';
 import { palaceBox, moveButton } from './palace-ui.js';
 import { slaveBox, slaveTag, royalButtons, enslaveForm } from './slave-ui.js';
-import { onlineOf, S, now, myNation, nodeAmount } from './state.js';
+import { myCan, onlineOf, S, now, myNation, nodeAmount } from './state.js';
 import { groundH } from './terrain.js';
 import { natMarketHtml, natLandHtml, natAction } from './natmarket-ui.js';
 import { fbSizesFor } from './fbedit.js';
@@ -21,7 +22,7 @@ import { stallPanel, stallClick, builderLine, canStallHere } from './stall-ui.js
 import { FxEdit, fxSummary } from './fxedit.js';
 import { BuildMode } from './buildmode.js';
 import { Hud, Command, setupModeBar, hubTabs, HUB_TABS, newsHtml } from './hud.js';
-import { isWalkin, walkinGeo } from '../shared/interior.js';
+import { isWalkin, walkinGeo, buildingDist } from '../shared/interior.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -274,8 +275,7 @@ export class UI {
       for (let s = 0; s < 4; s++) {
         const b = v.b[s];
         if (b && (b.k === 'capital' || b.k === 'warehouse') && b.done <= now()) {
-          const c = slotCenter(i, s);
-          if (Math.hypot(p.x - c.x, p.y - c.y) <= PLAYER.interactRange - 0.3) return true;
+          if (buildingDist(i, s, b, p) <= PLAYER.interactRange - 0.3) return true;
         }
       }
     }
@@ -289,7 +289,7 @@ export class UI {
     const o = parcelOrigin(i), x = Math.floor(wx - o.x), y = Math.floor(wy - o.y);
     if (!v.fx.m.some((q) => q[0] === x && q[1] === y && q[2] !== 'field')) return false;
     const n = myNation();
-    const can = v.o === 'p:' + S.you || (n && v.o === 'n:' + n.id && (n.emp === S.you || rankOf(S.me.fame || 0) >= NATION.buildRankMin || (n.fbok || []).includes(S.you)));
+    const can = v.o === 'p:' + S.you || (n && v.o === 'n:' + n.id && (myCan('work') || (n.fbok || []).includes(S.you)));
     if (!can) return false;
     this.select(null);
     this.fxe.open(i);
@@ -510,7 +510,7 @@ export class UI {
       const f = S.forts.find((x) => x.id === sel.id);
       const down = f.down > now();
       const n = myNation();
-      const emp = n && n.emp === S.you;
+      const emp = n && myCan('army');
       const mult = 1 + NPC.growPerLevel * (f.level - 1);
       const g = UNIT_KEYS.map((k) => `${UNITS[k].name} ${Math.round(NPC.garrison[k] * mult)}`).join(' · ');
       return `<h3>도적 요새 <span class="tag">Lv ${f.level}</span></h3>
@@ -560,7 +560,7 @@ export class UI {
     let b = sel.slot != null ? v.b[sel.slot] : null;
     if (b && (b.k === 'part' || (b.k === 'custom' && !b.cb))) b = v.b[b.ref];   // 여러 칸 건물은 머리 칸 정보로
     // 전쟁 중인 나라 땅: 황제는 여기로 출격
-    if (owner && n && owner.id !== n.id && n.emp === S.you && n.wars && n.wars[owner.id] !== undefined) {
+    if (owner && n && owner.id !== n.id && myCan('army') && n.wars && n.wars[owner.id] !== undefined) {
       const ready = now() >= n.wars[owner.id] + NATION.warDelaySec * 1000;
       const c0 = parcelCenter(n.cap), c1 = parcelCenter(sel.i);
       if (islandAt(c0.x, c0.y) !== islandAt(c1.x, c1.y) && !(S.nx && S.nx.gar.navy > 0)) head += '<div class="desc">🏝 바다 건너 땅이라 ⚓ 해군만 갈 수 있어요 (병영에서 훈련).</div>';
@@ -570,7 +570,7 @@ export class UI {
     }
     let body = natLandHtml(v);
     // 공장: 기계·흐름·창고, 고칠 권한이 있으면 「공장 만들기」
-    const canWork = isMine || (isOurs && (n.emp === S.you || rankOf(S.me.fame || 0) >= NATION.buildRankMin || (n.fbok || []).includes(S.you)));
+    const canWork = isMine || (isOurs && (myCan('work') || (n.fbok || []).includes(S.you)));
     const fsum = fxSummary(sel.i, v, this.scene);
     if (fsum) body += `<div class="desc">${fsum}</div>`;
     if (canWork && !v.au) body += `<div class="row"><button class="btn ${fsum ? 'primary' : ''}" data-a="fxedit">🏭 공장 만들기</button>${fsum ? '<button class="btn small" data-a="fxtake">📦 가져가기</button>' : ''}</div>`;
@@ -604,7 +604,7 @@ export class UI {
         body += `<div class="cost">업그레이드(${b.own ? '내 가방' : '국고'}): ${this.costHtml(cost, src)}</div>
           <div class="row"><button class="btn primary" data-a="upgrade">⬆ 업그레이드</button></div>${goalBtn(def.name + ' 업그레이드', cost, b.own ? 'bag' : 'nation')}`;
       }
-      if ((isOurs || isMine) && b.k !== 'capital' && b.k !== 'custom' && !v.au && (b.own ? b.own === S.you : n && n.emp === S.you)) body += '<div class="row"><button class="btn small danger" data-a="demolish">🗑 철거</button></div>';
+      if ((isOurs || isMine) && b.k !== 'capital' && b.k !== 'custom' && !v.au && (b.own ? b.own === S.you : myCan('demolish'))) body += '<div class="row"><button class="btn small danger" data-a="demolish">🗑 철거</button></div>';
       if (b.k === 'house' && !building) {
         // 임대: 주인(개인 집) 또는 황제(나라 집)가 내놓고, 신청을 수락해야 입주
         const ctl = b.own || (owner && owner.emp);
@@ -627,7 +627,7 @@ export class UI {
       }
       if (b.k === 'custom') {
         const head = b.cb ? b : v.b[b.ref];
-        const fbOk = !n || n.emp === S.you || (n.fbok || []).includes(S.you);
+        const fbOk = !n || myCan('free') || (n.fbok || []).includes(S.you);
         const canEdit = head && fbOk && (head.own ? head.own === S.you : isOurs && !v.h);
         body += `<div class="row">${canEdit ? '<button class="btn primary" data-a="fbedit">🧱 고쳐 짓기</button><button class="btn small danger" data-a="demolish">철거 (재료 돌려받기)</button>' : ''}</div>`;
       } else if (!building && b.k !== 'wall' && !(this.doorAt && this.doorAt.i === sel.i && this.doorAt.s === (b === v.b[sel.slot] ? sel.slot : v.b[sel.slot].ref))) body += `<div class="row"><button class="btn primary" data-a="enter">🚪 들어가기</button></div>`;   // 문 앞이면 큰 「들어가기」 버튼이 따로 있음
@@ -643,7 +643,7 @@ export class UI {
         <button class="btn" data-a="open" data-p="nation" data-n="${owner.id}">나라 정보</button></div>`;
     }
     if (isMine && !me.n && b) body += `<div class="row"><button class="btn primary" data-a="open" data-p="found">건국하기</button></div>`;
-    const isEmpLand = n && v.o === 'n:' + n.id && n.emp === S.you;
+    const isEmpLand = n && v.o === 'n:' + n.id && myCan('estate');
     if ((isMine || isEmpLand) && !v.au && !v.b.some((x) => x && (x.k === 'capital' || x.k === 'wing'))) body += `<div class="row"><button class="btn small" data-a="open" data-p="sell" data-n="${sel.i}">땅 팔기</button></div>`;
     return head + body;
   }
@@ -833,7 +833,7 @@ export class UI {
         <button class="btn small primary" data-s="build" data-k="${k}">짓기</button></div>`;
     }
     if (!isOurs) h += '<div class="item desc">나라를 세우면 공장·병영 같은 나라 건물도 지을 수 있어요.</div>';
-    const fbAllowed = !n || n.emp === S.you || (n.fbok || []).includes(S.you);
+    const fbAllowed = !n || myCan('free') || (n.fbok || []).includes(S.you);
     if (!fbAllowed) return ['건물 짓기', h + '</div><p class="desc">🧱 자유 건축은 황제나 황제가 허락한 사람만 할 수 있어요.</p>'];
     h += '</div><h4>🧱 자유 건축 <small>내 가방 재료로 원하는 모양을 블록으로</small></h4><div class="list">';
     for (const o of fbSizesFor(v, sel.slot)) h += `<div class="item"><div class="grow"><div class="name">${FREEBUILD.sizes[o.sz].name}</div><small>${o.ok ? '바로 지을 수 있어요' : '그 칸들에 건물이 있어요'}</small></div><button class="btn small primary" data-s="fbnew" data-z="${o.sz}" data-s0="${o.s0}" ${o.ok ? '' : 'disabled'}>시작</button></div>`;
@@ -950,7 +950,7 @@ export class UI {
       <button class="btn small" data-s="sell" data-k="${k}" data-n="1">1</button><button class="btn small" data-s="sell" data-k="${k}" data-n="10">10</button><button class="btn small primary" data-s="sell" data-k="${k}" data-n="${me.bag[k]}">전부</button></div>`;
     h += '</div><h4>사기</h4><div class="list">';
     for (const k of RES_KEYS) h += `<div class="item"><i class="ri ri-${k}"></i><div class="grow"><div class="name">${RES[k].name}</div><small>개당 ${RES[k].buy}골드</small></div>
-      <button class="btn small" data-s="buy" data-k="${k}" data-n="1">1</button><button class="btn small" data-s="buy" data-k="${k}" data-n="10">10</button>${myNation() && myNation().emp === S.you ? `<button class="btn small" data-s="treasbuy" data-k="${k}" data-n="20" title="국고 골드로 사서 바로 국고에">국고로 20</button>` : ''}</div>`;
+      <button class="btn small" data-s="buy" data-k="${k}" data-n="1">1</button><button class="btn small" data-s="buy" data-k="${k}" data-n="10">10</button>${myCan('treasury') ? `<button class="btn small" data-s="treasbuy" data-k="${k}" data-n="20" title="국고 골드로 사서 바로 국고에">국고로 20</button>` : ''}</div>`;
     h += '</div><h4>가방 넓히기</h4>';
     const lv = me.bl || 0, t = BAG_TIERS[lv];
     h += t ? `<div class="item"><div class="grow"><div class="name">가방 ${bagCapFor(lv)}칸 → ${bagCapFor(lv + 1)}칸</div><small>${t.cost}골드 · ${lv + 1}/${BAG_TIERS.length}단계</small></div>
@@ -1020,14 +1020,14 @@ export class UI {
     const myRank = emp ? '황제' : NATION.ranks[rankOf(me.fame)].name;
     let h = `<div class="item"><span class="dot" style="background:${n.color}"></span><div class="grow"><div class="name">${esc(n.name)}</div>
       <small>나 : ${myRank} · 명성 ${me.fame} · 인원 ${n.mem.length}/${nx ? nx.maxMem : '?'}</small></div>
-      ${emp ? `<button class="btn small" data-s="open" data-v="${n.open ? 0 : 1}">${n.open ? '자유 합류' : '승인제'}</button>` : ''}</div>`;
+      ${myCan('members') ? `<button class="btn small" data-s="open" data-v="${n.open ? 0 : 1}">${n.open ? '자유 합류' : '승인제'}</button>` : ''}</div>`;
     if (nx) {
       h += `<h4>국고 <small>(자원별 최대 ${nx.cap})</small></h4><div class="cost" style="font-size:14px">${resChip('gold', nx.gold)}`;
       for (const k of RES_KEYS) if (nx.stock[k]) h += resChip(k, nx.stock[k]);
       h += '</div>';
-      if (emp) h += `<div class="row stallform"><label>국고에서 꺼내기 (골드)<input id="treaswd" type="number" min="1" max="${Math.floor(nx.gold)}" value="${Math.min(100, Math.floor(nx.gold))}"></label><button class="btn primary" data-s="treaswd">💰 꺼내기</button><small class="desc">꺼내면 백성 모두에게 알림이 가요.</small></div>`;
-      if (emp) { const have = RES_KEYS.filter((k) => nx.stock[k] >= 1); if (have.length) h += `<div class="row stallform"><label>자원 꺼내기<select id="treasres">${have.map((k) => `<option value="${k}">${RES[k].name} (${Math.floor(nx.stock[k])})</option>`).join('')}</select></label><label>개수<input id="treasn" type="number" min="1" value="10"></label><button class="btn" data-s="treasres">📦 꺼내기</button></div>`; }
-      if (emp && nx.req.length) {
+      if (myCan('treasury')) h += `<div class="row stallform"><label>국고에서 꺼내기 (골드)<input id="treaswd" type="number" min="1" max="${Math.floor(nx.gold)}" value="${Math.min(100, Math.floor(nx.gold))}"></label><button class="btn primary" data-s="treaswd">💰 꺼내기</button><small class="desc">꺼내면 백성 모두에게 알림이 가요.</small></div>`;
+      if (myCan('treasury')) { const have = RES_KEYS.filter((k) => nx.stock[k] >= 1); if (have.length) h += `<div class="row stallform"><label>자원 꺼내기<select id="treasres">${have.map((k) => `<option value="${k}">${RES[k].name} (${Math.floor(nx.stock[k])})</option>`).join('')}</select></label><label>개수<input id="treasn" type="number" min="1" value="10"></label><button class="btn" data-s="treasres">📦 꺼내기</button></div>`; }
+      if (myCan('members') && nx.req.length) {
         h += '<h4>합류 신청</h4><div class="list">';
         for (const id of nx.req) h += `<div class="item"><div class="grow name">${esc(this.pname(id))}</div><button class="btn small primary" data-s="approve" data-p="${id}" data-ok="1">승인</button><button class="btn small" data-s="approve" data-p="${id}" data-ok="0">거절</button></div>`;
         h += '</div>';
@@ -1038,19 +1038,30 @@ export class UI {
     const counts = {};
     for (const v of S.parcels.values()) if (v.o === 'n:' + n.id) for (const b of v.b) if (b) counts[b.k] = (counts[b.k] || 0) + 1;
     h += Object.entries(counts).map(([k, c]) => `<span class="tag">${BUILDINGS[k].name} ${c}</span>`).join('') || '없음';
-    h += '</div><h4>백성</h4><div class="list">';
+    h += '</div>' + this.permHtml(n) + '<h4>백성</h4><div class="list">';
     for (const m of n.mem.slice().sort((a, b) => b.fame - a.fame)) {
       const online = S.players.has(m.id);
       const fbOk = (n.fbok || []).includes(m.id);
       const permBtn = n.emp === S.you && m.id !== S.you ? `<button class="btn small ${fbOk ? 'primary' : ''}" data-s="fbperm" data-p="${m.id}" data-on="${fbOk ? 0 : 1}">🧱 ${fbOk ? '건축 허락됨' : '건축 허락'}</button>` : (fbOk ? '<span class="tag">🧱 건축</span>' : '');
-      h += `<div class="item mem"><div class="grow"><span class="name">${esc(m.name)}</span> <small>${m.id === n.emp ? '황제' : NATION.ranks[rankOf(m.fame)].name} · 명성 ${m.fame}</small></div>${online ? '<span class="tag good">접속</span>' : ''}${permBtn}${m.sl ? slaveTag(m.sl) : ''}${n.emp === S.you && m.id !== S.you ? royalButtons(m) + `<button class="btn small danger" data-s="kick" data-p="${m.id}" data-n="${esc(m.name)}">추방</button>` : ''}</div>`;
+      h += `<div class="item mem"><div class="grow"><span class="name">${esc(m.name)}</span> <small>${m.id === n.emp ? '황제' : NATION.ranks[rankOf(m.fame)].name} · 명성 ${m.fame}</small></div>${online ? '<span class="tag good">접속</span>' : ''}${permBtn}${m.sl ? slaveTag(m.sl) : ''}${n.emp === S.you && m.id !== S.you ? royalButtons(m) : ''}${m.id !== S.you && m.id !== n.emp && myCan('members') && (emp || rankOf(m.fame) < rankOf(me.fame)) ? `<button class="btn small danger" data-s="kick" data-p="${m.id}" data-n="${esc(m.name)}">추방</button>` : ''}</div>`;
       if (n.emp === S.you && this.enslaveFor === m.id && !m.sl) h += enslaveForm(m);
     }
-    h += `</div><p class="desc">궁전·창고 근처에서 국고에 기부하면 명성이 올라 계급이 바뀌어요 (시민 ${NATION.ranks[1].min} · 기사 ${NATION.ranks[2].min} · 귀족 ${NATION.ranks[3].min}). 기사 이상은 나라 건물을 지을 수 있어요.</p>
+    h += `</div><p class="desc">궁전·창고 근처에서 국고에 기부하면 명성이 올라 계급이 바뀌어요 (시민 ${NATION.ranks[1].min} · 기사 ${NATION.ranks[2].min} · 귀족 ${NATION.ranks[3].min}). 직급별로 할 수 있는 일은 황제가 정해요.</p>
       <h4>다른 나라</h4><div class="list">`;
     for (const o of S.nations.values()) if (o.id !== n.id) h += this.nationRow(o, false);
     h += `</div><div class="row" style="margin-top:14px"><button class="btn danger small" data-s="leave" ${me.sl ? 'disabled' : ''}>${me.sl ? '노예는 떠날 수 없어요' : '나라 떠나기'}</button></div>${n.emp === S.you && n.mem.length > 1 ? '<p class="desc">떠나기 전에 백성 목록의 「👑 물려주기」로 다음 황제를 정할 수 있어요.</p>' : ''}`;
     return [n.name, h];
+  }
+
+  // 직급 권한: 황제는 직급마다 켜고 끄고, 나머지는 내 권한을 본다
+  permHtml(n) {
+    if (n.emp !== S.you) {
+      const mine = NATION.perms.filter((q) => myCan(q.k)).map((q) => q.name);
+      return `<h4>내 권한</h4><p class="desc">${mine.join(' · ') || '없음'}</p>`;
+    }
+    const r = this.permRank ?? 2, set = rankPerms(n, r);
+    return `<h4>직급 권한 <small>황제는 항상 전부</small></h4><div class="row" style="display:flex;gap:6px;flex-wrap:wrap">${NATION.ranks.map((x, k) => `<button class="btn small ${k === r ? 'primary' : ''}" data-s="permrank" data-r="${k}">${x.name}</button>`).join('')}</div>
+      <div class="list">${NATION.perms.map((q) => `<div class="item"><div class="grow"><div class="name">${q.name}</div><small>${q.desc}</small></div><button class="btn small ${set.includes(q.k) ? 'primary' : ''}" data-s="perm" data-r="${r}" data-k="${q.k}" data-on="${set.includes(q.k) ? 0 : 1}">${set.includes(q.k) ? '✔ 허용' : '막힘'}</button></div>`).join('')}</div>`;
   }
 
   nationRow(o, canJoin) {
@@ -1075,7 +1086,7 @@ export class UI {
     if (!n) return ['군사', '<p class="desc">나라를 세우거나 합류하면 군대를 키울 수 있어요. 도적 요새(지도의 검은 깃발)를 무너뜨리면 보상을 받아요.</p>'];
     const nx = S.nx;
     const emp = n.emp === S.you;
-    const canTrain = emp || rankOf(S.me.fame) >= NATION.buildRankMin;
+    const canTrain = myCan('train');
     let h = '';
     if (nx) {
       h += `<h4>주둔군</h4><div class="cost" style="font-size:14px">${UNIT_KEYS.map((k) => `<span class="tag">${UNITS[k].name} ${nx.gar[k]}</span>`).join('')}</div>`;
@@ -1108,7 +1119,7 @@ export class UI {
           const sz = UNIT_KEYS.map((k) => (a.u[k] ? `${UNITS[k].name} ${a.u[k]}` : '')).filter(Boolean).join(' · ');
           const st = { go: '가는 중', hold: a.cp ? `점령 중 ${armyCp(a)}/${WAR.captureSec}초` : '싸우는 중', back: '돌아오는 중', idle: '대기 중' }[a.st];
           h += `<div class="item"><div class="grow"><div class="name">${sz}</div><small>${st}</small></div>
-            <button class="btn small" data-s="armygo" data-id="${a.id}">위치</button>${this.panelOpts.ti != null && a.st !== 'back' ? `<button class="btn small danger" data-s="armyto" data-id="${a.id}">이 땅으로</button>` : ''}${a.st !== 'back' ? `<button class="btn small" data-s="armyback" data-id="${a.id}">돌아오기</button>` : ''}</div>`;
+            <button class="btn small" data-s="armygo" data-id="${a.id}">위치</button>${myCan('army') && this.panelOpts.ti != null && a.st !== 'back' ? `<button class="btn small danger" data-s="armyto" data-id="${a.id}">이 땅으로</button>` : ''}${myCan('army') && a.st !== 'back' ? `<button class="btn small" data-s="armyback" data-id="${a.id}">돌아오기</button>` : ''}</div>`;
         }
         h += '</div>';
       }
@@ -1129,14 +1140,14 @@ export class UI {
       const uneven = powerReason(n.mp || 0, o.mp || 0);
       let st = w === undefined ? '평화' : ready ? '전쟁' : `전쟁 준비 ${fmtSec((w + NATION.warDelaySec * 1000 - now()) / 1000)}`;
       h += `<div class="item"><span class="dot" style="background:${o.color}"></span><div class="grow"><div class="name">${esc(o.name)}</div><small>${st} · 접속 ${onlineOf(o.id)}명 · 병력 ${o.power} · 군사력 ${o.mp || 0}${uneven && w === undefined ? `<br>⚖ ${uneven}` : ''}${o.peace && o.peace[n.id] ? ' · 평화 제안 받음' : ''}${shield ? `<br>🛡 ${shield}` : ''}</small></div>
-        ${emp ? (w === undefined ? `<button class="btn small danger" data-s="war" data-n="${o.id}" ${uneven ? 'disabled' : ''}>선전포고</button>` :
-          `${ready && !shield ? `<button class="btn small danger" data-s="atkform" data-n="${o.id}">공격</button>` : ''}<button class="btn small" data-s="peace" data-n="${o.id}">${o.peace && o.peace[n.id] ? '평화 수락' : '평화 제안'}</button>`) : ''}</div>`;
+        ${myCan('war') || myCan('army') ? (w === undefined ? (!myCan('war') ? '' : `<button class="btn small danger" data-s="war" data-n="${o.id}" ${uneven ? 'disabled' : ''}>선전포고</button>`) :
+          `${ready && !shield && myCan('army') ? `<button class="btn small danger" data-s="atkform" data-n="${o.id}">공격</button>` : ''}${myCan('war') ? `<button class="btn small" data-s="peace" data-n="${o.id}">${o.peace && o.peace[n.id] ? '평화 수락' : '평화 제안'}</button>` : ''}`) : ''}</div>`;
     }
     h += '</div><h4>도적 요새 (연습 상대)</h4><div class="list">';
     for (const f of S.forts) {
       const down = f.down > now();
       h += `<div class="item"><div class="grow">요새 Lv ${f.level} <small>${down ? `재건까지 ${fmtSec((f.down - now()) / 1000)}` : '건재'}</small></div>
-        <button class="btn small" data-s="gofort" data-f="${f.id}">위치</button>${emp && !down ? `<button class="btn small danger" data-s="atkfort" data-f="${f.id}">공격</button>` : ''}</div>`;
+        <button class="btn small" data-s="gofort" data-f="${f.id}">위치</button>${myCan('army') && !down ? `<button class="btn small danger" data-s="atkfort" data-f="${f.id}">공격</button>` : ''}</div>`;
     }
     h += '</div>';
     if (this.battles.length) {
@@ -1242,6 +1253,8 @@ export class UI {
       case 'gofort': { const f = S.forts.find((x) => x.id === d.f); if (f) { const c = parcelCenter(f.parcel); this.cam.panTo(c.x, c.y); this.select({ type: 'fort', id: f.id }); this.close(); } break; }
       case 'open': this.send({ t: 'open', v: d.v === '1' }); break;
       case 'approve': this.send({ t: 'approve', p: d.p, ok: d.ok === '1' }); break;
+      case 'permrank': this.permRank = +d.r; this.renderPanel(true); break;
+      case 'perm': this.send({ t: 'perm', r: +d.r, k: d.k, on: d.on === '1' }); break;
       case 'fbperm': this.send({ t: 'fbperm', p: d.p, on: d.on === '1' }); break;
       case 'abdicate': if (confirm(`${d.n}님에게 황제 자리를 물려줄까요? 되돌릴 수 없어요.`)) this.send({ t: 'abdicate', p: d.p }); break;
       case 'enslaveform': this.enslaveFor = this.enslaveFor === d.p ? null : d.p; this.renderPanel(true); break;

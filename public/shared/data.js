@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-23d';
+export const VERSION = '2026-12-23e';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -176,7 +176,22 @@ export const NATION = {
     { min: 120, name: '기사' },
     { min: 300, name: '귀족' },
   ],
-  buildRankMin: 2,        // 기사 이상이 국가 건물 건설 가능 (황제는 항상)
+  // 직급별 권한. min = 처음에 그 직급(0 평민·1 시민·2 기사·3 귀족)부터 허용, 없으면 처음엔 황제만. 황제가 직급마다 켜고 끈다.
+  perms: [
+    { k: 'build',    name: '건물 짓기',     min: 2, desc: '나라 건물·항구 (국고 사용)' },
+    { k: 'upgrade',  name: '건물 올리기',   min: 2, desc: '나라 건물 업그레이드' },
+    { k: 'demolish', name: '건물 철거',     desc: '나라 건물 철거' },
+    { k: 'work',     name: '공장·꾸미기',   min: 2, desc: '나라 땅 기계·나무 철거·실내' },
+    { k: 'land',     name: '땅 사기',       min: 2, desc: '나라 땅 넓히기' },
+    { k: 'free',     name: '자유 건축',     desc: '블록 건축' },
+    { k: 'train',    name: '병사 훈련',     min: 2, desc: '국고 사용' },
+    { k: 'war',      name: '선전포고·평화', desc: '외교' },
+    { k: 'army',     name: '출격·지휘',     desc: '군대 보내기' },
+    { k: 'estate',   name: '분양·땅 팔기',  desc: '분양·경매·회수·팔기' },
+    { k: 'market',   name: '시장 관리',     desc: '나라 시장 값·매물·국고 진열' },
+    { k: 'treasury', name: '국고 사용',     desc: '국고에서 꺼내기·국고로 사기' },
+    { k: 'members',  name: '백성 관리',     desc: '합류 승인·낮은 직급 추방' },
+  ],
   donateFame: { wood: 1, stone: 1, coal: 1.5, ore: 2, fish: 1, plank: 3, iron: 6, parts: 15, wheat: 1, potato: 1, pumpkin: 3, bread: 5, gold: 0.1 },
 };
 

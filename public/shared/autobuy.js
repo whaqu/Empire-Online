@@ -1,6 +1,6 @@
 // 나라 땅에 지을 때 모자란 재료 자동 구매 (서버·브라우저 공통 계산). 나라 상점이 NATMARKET.autoRange 안에 있을 때.
 import { RES, NATMARKET } from './data.js';
-import { slotCenter } from './world.js';
+import { buildingDist } from './interior.js';
 
 // 내 위치 pos 에서 가까운, 다 지은 우리 나라 상점이 있는가
 export function shopNear(parcels, nid, pos, now, slack = 0) {
@@ -9,8 +9,7 @@ export function shopNear(parcels, nid, pos, now, slack = 0) {
     for (let s = 0; s < v.b.length; s++) {
       const b = v.b[s];
       if (!b || b.k !== 'shop' || b.done > now) continue;
-      const c = slotCenter(i, s);
-      if (Math.hypot(pos.x - c.x, pos.y - c.y) <= NATMARKET.autoRange + slack) return true;
+      if (buildingDist(i, s, b, pos) <= NATMARKET.autoRange + slack) return true;
     }
   }
   return false;

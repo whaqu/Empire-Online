@@ -1,6 +1,6 @@
 // 가게 화면: 어느 건물에서나 진열된 물건을 보고 사고, 내 물건(황제는 국고 물건)을 올린다. 판정은 서버.
 import { RES, RES_KEYS, STALL, BUILDINGS } from '../shared/data.js';
-import { S } from './state.js';
+import { myCan, S } from './state.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ico = (k) => `<i class="ri ri-${k}"></i>`;
@@ -40,7 +40,7 @@ export function stallPanel(arg, st) {
   const sl = b.sl || [];
   const canSell = canStallHere(v, b);
   const n = me.n && S.nations.get(me.n);
-  const emp = n && n.emp === S.you && v.o === 'n:' + n.id;
+  const emp = n && myCan('market') && v.o === 'n:' + n.id;
   const ownerCtl = b.own ? b.own === S.you : v.o === 'p:' + S.you || emp;
   let html = `<div class="desc">${def.name} · ${builderLine(v, b) || '주인 없음'}${v.o.startsWith('n:') && !emp ? ` · 수수료 ${Math.round(STALL.fee * 100)}%는 나라 국고로` : ''}</div>`;
   html += '<div class="list stall">';

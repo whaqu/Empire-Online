@@ -7,7 +7,7 @@ import { travelActions } from './travel-ui.js';
 import { powerReason, HAND, shieldReason, PLAYER, NODES, RES, RES_KEYS, CROPS, FACTORY, BUILDINGS, NATION, UNITS, UNIT_KEYS, WAR } from '../shared/data.js';
 import { parcelIndex, parcelInfo, parcelCenter, posAt, CENTER, TOWN_R, islandAt } from '../shared/world.js';
 import { fieldGrowth } from '../shared/factory.js';
-import { S, now, myNation, nodeAmount, onlineOf } from './state.js';
+import { myCan, S, now, myNation, nodeAmount, onlineOf } from './state.js';
 import { growOf } from './fxscene.js';
 import { fxStore } from './fxedit.js';
 
@@ -94,7 +94,7 @@ export function computeActions(ui) {
   } else if (mine) {
     if (!v.au) add('build', '🔨', '건설', () => ui.bm.open(i, null));
     if (!v.au && !v.b.some((b) => b && b.k === 'capital') && !n && S.parcels.size) add('found', '🏰', '나라 세우기', () => ui.open('found'));
-  } else if (v.o.startsWith('n:') && n && n.emp === S.you && n.wars && n.wars[v.o.slice(2)] !== undefined && !seaBlock(n, i) && !shieldNow(S.nations.get(v.o.slice(2)))) {
+  } else if (v.o.startsWith('n:') && n && myCan('army') && n.wars && n.wars[v.o.slice(2)] !== undefined && !seaBlock(n, i) && !shieldNow(S.nations.get(v.o.slice(2)))) {
     add('sortie', '⚔', '여기로 출격', () => ui.cmd.open(i));
   }
   return out.slice(0, 4);
@@ -176,7 +176,7 @@ export class Command {
     if (!this.active) return;
     const n = myNation(), nx = S.nx;
     if (!n) { this.close(); return; }
-    const emp = n.emp === S.you;
+    const emp = myCan('army');
     const mine = [...S.armies.values()].filter((a) => a.n === n.id);
     const st = (a) => ({ go: '가는 중', hold: a.cp ? `점령 ${Math.min(WAR.captureSec, Math.floor(a.cp + (performance.now() - (a.recv || 0)) / 1000))}/${WAR.captureSec}초` : '싸우는 중', back: '돌아오는 중', idle: '대기' }[a.st] || a.st);
     const size = (u) => UNIT_KEYS.reduce((s, k) => s + (u[k] || 0), 0);

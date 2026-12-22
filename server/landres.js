@@ -1,8 +1,6 @@
 // 자원 땅: 숲·광산 땅을 산 주인 쪽만 캐고, 나무·바위를 철거(다 베어 없애기)할 수 있다. Game 에 붙는다.
-import { PLANT, NODES, NATION } from '../public/shared/data.js';
+import { PLANT, NODES } from '../public/shared/data.js';
 import { nodeById, parcelIndex, parcelOrigin, posAt } from '../public/shared/world.js';
-
-const rankOf = (fame) => { let r = 0; NATION.ranks.forEach((x, k) => { if (fame >= x.min) r = k; }); return r; };
 
 export const landRes = {
   // 이 노드를 캘 수 있나: 주인 없는 땅이면 누구나, 개인 땅이면 주인, 나라 땅이면 그 나라 사람
@@ -18,7 +16,7 @@ export const landRes = {
     if (pc.o === 'p:' + p.id) return true;
     const n = p.nation && this.nations.get(p.nation);
     if (!n || pc.o !== 'n:' + n.id) return false;
-    return n.emperor === p.id || rankOf(p.fame) >= NATION.buildRankMin || (n.fbok || []).includes(p.id);
+    return this.can(p, n, 'work') || (n.fbok || []).includes(p.id);
   },
   nodeGone(id) { const st = this.nodes.get(id); return !!(st && st.g); },
 

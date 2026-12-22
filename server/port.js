@@ -11,7 +11,7 @@ export const port = {
     if (!h) return;
     const n = p.nation && this.nations.get(p.nation), pc = this.parcels.get(h.parcel);
     if (!n || !pc || pc.o !== 'n:' + n.id) return `${h.name} 항구 자리의 땅을 가진 나라만 지을 수 있어요.`;
-    if (!this.canWorkLand(p, pc)) return '항구는 황제·기사 이상이 지을 수 있어요.';
+    if (!this.can(p, n, 'build')) return this.noPerm('build');
     const pos = posAt(conn.att.mv, now);
     if (Math.hypot(pos.x - h.isle.x, pos.y - h.isle.y) > 10) return '항구 자리 가까이에서 지어요.';
     const lv = this.portLevel(m.k), def = PORT.levels[lv];

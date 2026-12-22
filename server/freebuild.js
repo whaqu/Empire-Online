@@ -7,7 +7,7 @@ import { parcelOrigin, slotCenter, tileAt, T } from '../public/shared/world.js';
 export const freeBuild = {
   // 이 땅에 자유 건축을 할 수 있는지 → { own: 개인 소유면 pid } 또는 { err }
   // 나라 땅(분양지 포함)의 자유 건축은 황제와 황제가 허락한 사람만. 나라 없는 개인 땅은 주인.
-  fbAllowed(p, n) { return !!n && (n.emperor === p.id || (n.fbok || []).includes(p.id)); },
+  fbAllowed(p, n) { return !!n && ((n.fbok || []).includes(p.id) || this.can(p, n, 'free')); },
   fbRights(p, pc) {
     const n = p.nation && this.nations.get(p.nation);
     if (pc.o === 'p:' + p.id) return n && !this.fbAllowed(p, n) ? { err: '자유 건축은 황제나 황제가 허락한 사람만 할 수 있어요.' } : { own: p.id };

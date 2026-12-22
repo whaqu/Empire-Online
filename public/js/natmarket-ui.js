@@ -1,7 +1,8 @@
 // 나라 시장(국고 판매·회원 매물)과 나라 땅 분양/경매/회수 화면. 판정은 서버.
+import { buildingDist } from '../shared/interior.js';
 import { RES, RES_KEYS, LAND, NATMARKET } from '../shared/data.js';
 import { slotCenter } from '../shared/world.js';
-import { S, myNation } from './state.js';
+import { myCan, S, myNation } from './state.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -17,8 +18,7 @@ export function nearNatShop(ui) {
     v.b.forEach((b, s) => {
       if (!b || b.k !== 'shop' || b.done > Date.now()) return;
       any = true;
-      const c = slotCenter(i, s);
-      if (Math.hypot(c.x - me.x, c.y - me.y) <= NATMARKET.shopRange) any = 'ok';
+      if (buildingDist(i, s, b, me) <= NATMARKET.shopRange) any = 'ok';
     });
     if (any === 'ok') return 'ok';
   }
@@ -28,7 +28,7 @@ export function nearNatShop(ui) {
 export function natMarketHtml(ui) {
   const n = myNation(), nx = S.nx, me = S.me;
   if (!n || !nx) return '<p class="desc">나라에 들어가면 나라 시장을 쓸 수 있어요.</p>';
-  const emp = n.emp === S.you;
+  const emp = myCan('market');
   const where = nearNatShop(ui);
   let h = '';
   if (where === 'none') h += '<p class="desc">나라에 <b>상점</b>을 지으면 나라 시장이 열려요. 국고 재료(건축 부자재)를 사고, 나라 사람끼리 물건을 사고팔 수 있어요.</p>';
@@ -64,11 +64,11 @@ export function natMarketHtml(ui) {
   const lands = [];
   for (const [i, v] of S.parcels) if (v.o === 'n:' + n.id && (v.ns || (v.au && v.au.nat))) lands.push([i, v]);
   h += '<h4>나라 땅 분양·경매</h4><div class="list">';
-  if (!lands.length) h += `<div class="item desc">분양 중인 땅이 없어요.${emp ? ' 나라 땅을 누르고 「분양」이나 「나라 경매」로 내놓을 수 있어요.' : ''}</div>`;
+  if (!lands.length) h += `<div class="item desc">분양 중인 땅이 없어요.${myCan('estate') ? ' 나라 땅을 누르고 「분양」이나 「나라 경매」로 내놓을 수 있어요.' : ''}</div>`;
   for (const [i, v] of lands) {
     const c = slotCenter(i, 0);
     h += `<div class="item"><div class="grow"><div class="name">땅 (${Math.round(c.x)}, ${Math.round(c.y)})</div><small>${v.ns ? `분양가 ${v.ns}골드` : `나라 경매 · ${v.au.by ? `현재 ${v.au.bid}골드` : `시작 ${v.au.st}골드`}`}</small></div>
-      ${v.ns && !emp ? `<button class="btn small primary" data-s="natbuyland" data-i="${i}" ${me.gold >= v.ns ? '' : 'disabled'}>분양받기</button>` : ''}
+      ${v.ns && n.emp !== S.you ? `<button class="btn small primary" data-s="natbuyland" data-i="${i}" ${me.gold >= v.ns ? '' : 'disabled'}>분양받기</button>` : ''}
       <button class="btn small" data-s="aucgo" data-i="${i}">보기</button></div>`;
   }
   return h + '</div>';
@@ -78,17 +78,17 @@ export function natMarketHtml(ui) {
 export function natLandHtml(v) {
   const n = myNation();
   if (!n || v.o !== 'n:' + n.id) return v.h ? `<div class="desc">🏡 ${esc(v.h.pn)}님의 땅 (나라 분양)</div>` : '';
-  const emp = n.emp === S.you;
+  const emp = n.emp === S.you, est = myCan('estate');
   let h = '';
   if (v.h) {
     h += `<div class="desc">🏡 ${v.h.p === S.you ? '<b>내가 분양받은 땅</b> · 집·상점·주점을 내 재료로 지을 수 있어요' : `${esc(v.h.pn)}님이 분양받은 땅`}</div>`;
-    if (emp && v.h.p !== S.you) h += `<div class="row"><button class="btn small danger" data-a="natreclaim">회수 (${v.h.pr || 0}골드 돌려줌)</button></div>`;
+    if (est && v.h.p !== S.you) h += `<div class="row"><button class="btn small danger" data-a="natreclaim">회수 (${v.h.pr || 0}골드 돌려줌)</button></div>`;
   } else if (v.ns) {
     h += `<div class="desc">🏷 분양 중 · ${v.ns}골드</div><div class="row">`;
     if (!emp) h += `<button class="btn small primary" data-a="natbuyland">분양받기</button>`;
-    else h += '<button class="btn small" data-a="natunlist">분양 취소</button>';
+    if (est) h += '<button class="btn small" data-a="natunlist">분양 취소</button>';
     h += '</div>';
-  } else if (emp && !v.au && !v.b.some((b) => b && b.k === 'capital')) {
+  } else if (est && !v.au && !v.b.some((b) => b && b.k === 'capital')) {
     h += `<div class="row"><button class="btn small" data-a="natlist">🏷 분양</button><button class="btn small" data-a="natauc">🔨 나라 경매</button></div>`;
   }
   return h;

@@ -1,4 +1,5 @@
 // 클라이언트 상태: 서버가 보낸 메시지를 반영한다. (판정은 모두 서버)
+import { hasPerm } from '../shared/perms.js';
 import { NODES, VERSION } from '../shared/data.js';
 import { nodeById, setNodeGone, setFortDown, parcelIndex, setMachineAt, parcelOrigin, addPlanted, removePlanted, plantedIds } from '../shared/world.js';
 
@@ -25,6 +26,8 @@ setMachineAt((x, y) => {
   const o = parcelOrigin(i), lx = Math.floor(x - o.x), ly = Math.floor(y - o.y);
   return v.fx.m.some((mm) => mm[0] === lx && mm[1] === ly && mm[2] !== 'field' && mm[2] !== 'rail');
 });
+// 내 직급으로 할 수 있는 일 (서버가 다시 판정)
+export const myCan = (k) => !!(S.me && !S.me.sl && hasPerm(myNation(), S.you, S.me.fame, k));
 export function myNation() { return S.me && S.me.n ? S.nations.get(S.me.n) : null; }
 // 그 나라 사람 중 지금 접속한 수 (AI 제외) — 접속자 목록은 서버가 보낸 것
 export function onlineOf(nid) { let k = 0; for (const p of S.players.values()) if (p.n === nid && !p.ai) k++; return k; }

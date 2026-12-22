@@ -1,11 +1,11 @@
 // 건설 모드: 종류별 건물 목록 → 고르면 땅 칸 위에 실제 모양이 반투명하게 → 칸을 누르고 「여기에 짓기」.
 // 판정은 서버(c_build). 여기서는 고르기·미리보기·명령만.
-import { FACTORY, BUILDINGS, FREEBUILD, WALKIN, NATION, RES, PLANT, PORT } from '../shared/data.js';
+import { FACTORY, BUILDINGS, FREEBUILD, WALKIN, RES, PLANT, PORT } from '../shared/data.js';
 import { parcelIndex, parcelOrigin, slotCenter } from '../shared/world.js';
 import { harborList } from '../shared/travel.js';
 import { walkinGeo } from '../shared/interior.js';
 import { regionSlots } from '../shared/freebuild.js';
-import { S, myNation, now } from './state.js';
+import { myCan, S, myNation, now } from './state.js';
 import { goalBtn } from './goal.js';
 import { autoPlan, shopNear } from '../shared/autobuy.js';
 
@@ -19,7 +19,6 @@ const CATS = [
   ['bp', '📜 설계도', []],
 ];
 const ICON = { house: '🏠', farm: '🌾', warehouse: '📦', sawmill: '🪵', smelter: '🔥', workshop: '⚙', mill: '🌬', shop: '🛒', tavern: '🍺', barracks: '🪖', tower: '🗼', cannon: '💣', guard: '🛡', wall: '🧱' };
-const rankOf = (fame) => { let r = 0; NATION.ranks.forEach((x, k) => { if (fame >= x.min) r = k; }); return r; };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export class BuildMode {
@@ -39,7 +38,7 @@ export class BuildMode {
     const held = v && v.h && v.h.p === S.you;
     const ours = n && v && v.o === 'n:' + n.id;
     const mine = v && v.o === 'p:' + S.you;
-    const canNation = ours && (n.emp === S.you || rankOf(S.me.fame) >= NATION.buildRankMin);
+    const canNation = ours && myCan('build');
     return { v, n, held, ours, mine, canNation };
   }
   allowed(k) {
@@ -168,7 +167,7 @@ export class BuildMode {
       const card = (kind, key, icon, name, sub) => { const c = S.me.bag[key] || 0; return `<button class="bcard ${c ? '' : 'locked'}" data-b="place" data-k="${kind}"><span class="bi">${icon}</span><b>${name}</b><small>${c ? `<i class="ri ri-${key}"></i>${c}개 · ${sub}` : '중앙 시장에서 사요'}</small></button>`; };
       cards = card('tree', 'sapling', '🌱', '묘목 심기', `${Math.round(PLANT.chance * 100)}% 확률`) + card('vein', 'prospector', '⛏', '광맥 탐사', '랜덤 광맥');
     } else if (this.cat === 'etc') {
-      const fbOk = !n || n.emp === S.you || (n.fbok || []).includes(S.you);
+      const fbOk = !n || myCan('free') || (n.fbok || []).includes(S.you);
       cards = `<button class="bcard" data-b="fx"><span class="bi">🏭</span><b>공장·농장·철도</b><small>채굴기·컨베이어·밭·선로·역</small></button>
         ${this.harbor() >= 0 ? `<button class="bcard" data-b="port"><span class="bi">⚓</span><b>항구</b><small>${PORT.levels[S.ports[this.harbor()] || 0] ? `${PORT.levels[S.ports[this.harbor()] || 0].name} · 항구 표지판 근처에서` : '가장 큰 항구예요'}</small></button>` : ''}
         ${fbOk ? '<button class="bcard" data-b="fb"><span class="bi">🧱</span><b>자유 건축</b><small>블록으로 원하는 모양</small></button>' : ''}`;
@@ -180,7 +179,7 @@ export class BuildMode {
         const enough = src && Object.entries(def.cost).every(([r, x]) => (box[r] || 0) >= x * mult);
         const cost = Object.entries(def.cost).map(([r, x]) => `<i class="ri ri-${r}"></i>${x * mult}`).join(' ');
         cards += `<button class="bcard ${this.k === k ? 'on' : ''} ${src ? (enough ? '' : 'poor') : 'locked'}" data-b="k" data-k="${k}" title="${esc(this.ui.kindDesc(k))}">
-          <span class="bi">${ICON[k] || '🏗'}</span><b>${def.name}</b><small>${src ? cost : '🔒 ' + (def.personal ? '내 땅' : '나라 땅·기사 이상')}</small></button>`;
+          <span class="bi">${ICON[k] || '🏗'}</span><b>${def.name}</b><small>${src ? cost : '🔒 ' + (def.personal ? '내 땅' : '나라 땅·건설 권한')}</small></button>`;
       }
     }
     const def = BUILDINGS[this.k], c = this.can();
