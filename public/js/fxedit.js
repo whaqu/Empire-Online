@@ -26,12 +26,12 @@ export function fxStore(i, v, sol) {
 // 금고에 모인 돈: 주인이 같은 땅들의 판매 예상치 합
 function vaultGold(v, scene) {
   let g = 0;
-  for (const [j, u] of S.parcels) if (u.o === v.o && u.fx && u.fx.m) g += fxStore(j, u, scene.fx.solOf(j, u)).gold || 0;
+  for (const [j, u] of S.parcels) if (u.o === v.o && u.fx && u.fx.m) g += fxStore(j, u, scene.fx.solOf(j)).gold || 0;
   return g;
 }
 export function fxSummary(i, v, scene) {
   if (!v.fx || !v.fx.m.length) return '';
-  const sol = scene.fx.solOf(i, v), st = fxStore(i, v, sol);
+  const sol = scene.fx.solOf(i), st = fxStore(i, v, sol);
   const items = Object.entries(st).filter(([, n]) => n >= 1).map(([k, n]) => (k === 'gold' ? `💰 ${Math.floor(n)}골드` : `${RES[k].name} ${Math.floor(n)}`));
   const flow = [...Object.entries(sol.store).map(([k, r]) => `${RES[k].name} ${fmtRate(r)}`), ...(sol.gold ? [`💰 ${fmtRate(sol.gold)}`] : [])];
   const fields = v.fx.m.filter((q) => q[2] === 'field');
@@ -76,6 +76,14 @@ export class FxEdit {
     document.body.classList.remove('fxmode');
     this.el.classList.add('hidden');
   }
+  // 옆에 있는 같은 주인 땅을 누르면 그 땅으로 편집을 옮긴다
+  hop(x, z) {
+    const j = parcelIndex(x, z), a = S.parcels.get(this.i), b = S.parcels.get(j);
+    if (j === this.i || !a || !b || a.o !== b.o) return;
+    this.i = j; this.sel = null; this.last = null;
+    this.scene.fx.edit = { i: j, ghost: null };
+    this.scene.fx.ver = -1;
+  }
   cellOf(x, z) {
     if (parcelIndex(x, z) !== this.i) return null;
     const o = parcelOrigin(this.i);
@@ -101,6 +109,7 @@ export class FxEdit {
   // 컨베이어 끌어서 깔기: 시작 칸 → 지나간 칸들 (대각선은 두 칸으로, 되돌아가면 지움)
   canDrag() { return this.active && this.tool === 'put' && this.k === 'belt'; }
   dragStart(x, z) {
+    this.hop(x, z); this.out = null;
     const c = this.cellOf(x, z);
     this.path = c ? [c] : null;
     return !!c;
@@ -108,7 +117,15 @@ export class FxEdit {
   dragTo(x, z) {
     if (this.moving) return this.carry(x, z);
     const c = this.cellOf(x, z), path = this.path;
-    if (!c || !path) return;
+    if (!path) return;
+    if (!c) {   // 땅 밖으로 나감 → 끝 칸이 그쪽을 보게 (옆 땅 컨베이어와 이어짐)
+      const last = path[path.length - 1], o = parcelOrigin(this.i), dx = x - (o.x + last.x + 0.5), dy = z - (o.y + last.y + 0.5);
+      const q = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 0 : 2) : (dy > 0 ? 1 : 3);
+      const nx = last.x + DIRS[q][0], ny = last.y + DIRS[q][1];
+      if (nx < 0 || ny < 0 || nx > 7 || ny > 7) this.out = q;
+      return;
+    }
+    this.out = null;
     for (let guard = 0; guard < 16; guard++) {
       const last = path[path.length - 1], dx = c.x - last.x, dy = c.y - last.y;
       if (!dx && !dy) break;
@@ -145,7 +162,7 @@ export class FxEdit {
     this.path = null;
     if (this.scene.fx.edit) this.scene.fx.edit.path = null;
     if (!path || path.length < 2) return false;
-    if (send) this.ui.send({ t: 'fxpath', i: this.i, path: path.map((c) => [c.x, c.y]) });
+    if (send) this.ui.send({ t: 'fxpath', i: this.i, path: path.map((c) => [c.x, c.y]), ...(this.out === null ? {} : { out: this.out }) });
     return true;
   }
   // 꾹 눌러 기계 들기 → 끌어서 옮기기. 놓은 뒤에는 방향 버튼이 뜬다
@@ -189,8 +206,9 @@ export class FxEdit {
     e.ghost = c && this.tool === 'put' && (!under || (onBelt && under[2] === 'belt')) ? { x: c.x, y: c.y, k: this.k, d: under ? under[3] : this.d, ok: this.canPut(c) } : null;
   }
   tap(x, z) {
+    this.hop(x, z);
     const c = this.cellOf(x, z);
-    if (!c) { this.ui.toast('이 땅 안의 칸을 눌러 주세요.', 'err'); return; }
+    if (!c) { this.ui.toast('이 땅이나 옆의 내 땅 칸을 눌러 주세요.', 'err'); return; }
     this.last = c;
     const mm = this.machineAt(c);
     if (this.tool === 'del') { if (mm) this.ui.send({ t: 'fxdel', i: this.i, x: c.x, y: c.y }); return; }

@@ -1,6 +1,6 @@
 // 공장 기계를 세상에 그린다: 기계(돌아가는 부품은 셰이더), 컨베이어 위로 움직이는 짐, 편집할 때 칸·미리보기.
 import { FACTORY } from '../shared/data.js';
-import { solve, DIRS, beltOuts, cellMap, onBeltLine } from '../shared/factory.js';
+import { solveGroup, factoryGroup, cellKey, DIRS, beltOuts, cellMap, onBeltLine } from '../shared/factory.js';
 import { parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
 import { machineModels, MACHINE_KEYS, CROP_KEYS, RAIL_KEYS } from './machines.js';
 import { railNet, trainAt } from '../shared/rail.js';
@@ -47,10 +47,27 @@ export class FxView {
     const o = parcelOrigin(i);
     return (x, y) => { const n = nodeAtTile(o.x + x, o.y + y); const st = n && S.nodes.get(n.id); return n && !(st && st.g) ? n.kind : null; };
   }
-  solOf(i, v) {
+  solOf(i) {
     let c = this.sols.get(i);
-    if (!c || c.v !== v.fx || c.nv !== S.nodeVer) { c = { v: v.fx, nv: S.nodeVer, s: solve(v.fx, this.nodeAtFn(i), { grow: growOf(v) }) }; this.sols.set(i, c); }
+    if (!c || c.pv !== S.parcelVer || c.nv !== S.nodeVer) {
+      const sols = solveGroup(factoryGroup(S.parcels, i).map((j) => { const u = S.parcels.get(j); return { i: j, fx: u.fx, nodeAt: this.nodeAtFn(j), grow: growOf(u) }; }));
+      for (const [j, s] of sols) this.sols.set(j, { pv: S.parcelVer, nv: S.nodeVer, s });
+      c = this.sols.get(i);
+    }
     return c.s;
+  }
+  // 그릴 때 보는 칸: 내 땅 + 이어진 옆 땅의 경계 칸 (꺾임·갈래가 땅을 넘어도 맞게)
+  viewOf(i, fx) {
+    const o = parcelOrigin(i), m = [...fx.m];
+    for (const j of factoryGroup(S.parcels, i)) {
+      if (j === i) continue;
+      const p = parcelOrigin(j);
+      for (const q of S.parcels.get(j).fx.m) {
+        const x = q[0] + p.x - o.x, y = q[1] + p.y - o.y;
+        if (x >= -2 && x <= 9 && y >= -2 && y <= 9) { const c = q.slice(); c[0] = x; c[1] = y; m.push(c); }
+      }
+    }
+    return { m };
   }
   update(t, inView) {
     const r = this.r, m = this.m;
@@ -72,7 +89,7 @@ export class FxView {
       const o = parcelOrigin(i);
       if (!inView(o.x + 4, o.y + 4)) continue;
       const fx = v.fx || { m: [] };
-      const sol = this.solOf(i, v), tc = col(i);
+      const sol = this.solOf(i), tc = col(i), view = this.viewOf(i, fx), map = cellMap(view);
       for (const mm of fx.m) {
         const [x, y, k, d] = mm, cx = o.x + x + 0.5, cz = o.y + y + 0.5, gy = groundH(cx, cz);
         if (k === 'rail' || k === 'station') {
@@ -90,12 +107,12 @@ export class FxView {
         const sp = run && SPIN[k] ? SPIN[k] : 0;
         const piv = k === 'lumber' ? [0.42, -0.05] : k === 'saw' ? [0.6, 0.12] : [0, 0];
         const line = onBeltLine(k);
-        const bend = line ? beltBend(fx, mm) : 0;
+        const bend = line ? beltBend(view, mm) : 0;
         const mk = bend ? (bend > 0 ? 'beltp' : 'beltm') : k;
         if (line) r.add(m[bend ? mk : 'belt'], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1);   // 밑의 컨베이어
         if (k !== 'belt') r.add(m[k], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1, sp, piv[0], piv[1]);
         else if (!line) r.add(m[mk], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1);
-        if (line) { const map = cellMap(fx); for (const q2 of beltOuts(map, mm)) if (q2 !== (d & 3) && map.has((y + DIRS[q2][1]) * 8 + x + DIRS[q2][0])) r.add(m.splitarm, cx, gy, cz, -q2 * Math.PI / 2, tc[0], tc[1], tc[2], 1); }
+        if (line) { for (const q2 of beltOuts(map, mm)) if (q2 !== (d & 3) && map.has(cellKey(x + DIRS[q2][0], y + DIRS[q2][1]))) r.add(m.splitarm, cx, gy, cz, -q2 * Math.PI / 2, tc[0], tc[1], tc[2], 1); }
         if (k === 'field' && mm[4]) {
           // 작물: 자동 밭은 늘 무르익은 모습이 오르내림, 손 밭은 심은 뒤 자란 만큼
           const g = st && st.auto ? 0.65 + 0.35 * Math.abs(Math.sin(t * 0.3 + x + y)) : fieldGrowth(mm, now(), growOf(v));

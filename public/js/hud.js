@@ -68,7 +68,7 @@ export function computeActions(ui) {
     const grow = growOf(v);
     const ripe = v.fx.m.filter((q) => q[2] === 'field' && q[4] && fieldGrowth(q, now(), grow) >= 1).length;
     if (ripe) add('harvest', '🌾', `거두기 ${ripe}칸`, () => ui.send({ t: 'harvest', i }));
-    const st = fxStore(i, v, ui.scene.fx.solOf(i, v));
+    const st = fxStore(i, v, ui.scene.fx.solOf(i));
     const have = Object.entries(st).filter(([, x]) => x >= 1);
     if (have.length) add('take', '📦', '창고 가져가기', () => ui.send({ t: 'fxtake', i }), have.slice(0, 2).map(([k, x]) => `${k === 'gold' ? '골드' : RES[k].name} ${Math.floor(x)}`).join(' · '));
   }

@@ -1,4 +1,6 @@
 import { test } from 'node:test';
+import { solveGroup, factoryGroup } from '../public/shared/factory.js';
+import { PARCELS_PER_ROW } from '../public/shared/world.js';
 import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
 import { FACTORY, NODES, RES } from '../public/shared/data.js';
@@ -198,4 +200,21 @@ test('가공기는 컨베이어 위에만 설치되고, 치우면 컨베이어�
 
 test('땅당 기계 수 제한이 없다 (옛 48개 상수 제거)', () => {
   assert.equal(FACTORY.maxPerParcel, undefined);
+});
+
+test('컨베이어는 맞붙은 같은 주인 땅으로 이어진다 (남의 땅은 끊김)', () => {
+  const P = PARCELS_PER_ROW, a = 10 * P + 10, b = a + 1;
+  const parcels = new Map([
+    [a, { o: 'p:x', b: [], fx: { m: [[6, 3, 'drill', 0], [7, 3, 'belt', 0]] } }],
+    [b, { o: 'p:x', b: [], fx: { m: [[0, 3, 'belt', 0], [1, 3, 'box', 0]] } }],
+  ]);
+  const run = () => solveGroup(factoryGroup(parcels, a).map((i) => ({ i, fx: parcels.get(i).fx, nodeAt: () => 'rock' })));
+  let r = run();
+  assert.ok(r.get(b).store.stone > 0, '옆 땅 상자에 들어감');
+  assert.ok(r.get(a).load.size === 1 && r.get(b).load.size === 1);
+  assert.ok(!r.get(a).store.stone);
+  parcels.get(b).o = 'p:y';
+  r = run();
+  assert.equal(r.size, 1);
+  assert.equal(r.get(a).load.size, 0, '남의 땅으로는 안 감');
 });

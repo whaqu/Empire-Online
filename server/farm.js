@@ -1,6 +1,6 @@
 // 농사: 밭에 씨 뿌리기·거두기. 밭 칸은 공장 칸(pc.fx.m)과 같고 [x, y, 'field', dir, 작물, 심은 시각].
 import { CROPS, FARM, RES } from '../public/shared/data.js';
-import { solve, fieldGrowth } from '../public/shared/factory.js';
+import { fieldGrowth } from '../public/shared/factory.js';
 
 const bagCount = (bag) => Object.keys(RES).reduce((s, k) => s + (bag[k] || 0), 0);
 
@@ -28,7 +28,7 @@ export const farm = {
     const fx = r.pc.fx;
     if (!fx) return;
     const grow = this.growOf(r.pc);
-    const sol = solve(fx, this.fxNodeAt(r.i), { grow });
+    const sol = this.fxSols(r.i).get(r.i);
     let room = this.capOf(p, now) - bagCount(p.bag), got = {}, n = 0;
     for (const q of fx.m) {
       if (q[2] !== 'field' || !CROPS[q[4]]) continue;
