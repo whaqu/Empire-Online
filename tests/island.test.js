@@ -86,3 +86,18 @@ test('섬을 메워도 항구는 새 바닷가에, 뱃길은 물 위', () => {
   });
   resetFilled();
 });
+
+test('서버를 켤 때: 정사각형 밖에 남은 편입 물가는 없애고, 건물 있는 곳은 둔다', () => {
+  resetFilled();
+  const { game } = setup();
+  const il = ISLANDS[0], { land, rest } = islandParcels(il), square = islandSquare(il);
+  const out = [];
+  for (let i = 0; out.length < 2; i++) if (!ISLANDS.some((x) => islandSquare(x).includes(i))) out.push(i);
+  for (const j of [...land, ...rest.filter((r) => square.includes(r)), out[0]]) game.parcels.set(j, { o: 'n:N3', b: [null, null, null, null], ann: 1 });
+  game.parcels.set(out[1], { o: 'n:N3', b: [{ k: 'house' }, null, null, null], ann: 1 });
+  game.initFill();
+  assert.ok(!game.parcels.has(out[0]), '빈 물가는 사라짐');
+  assert.ok(game.parcels.has(out[1]), '건물 있는 곳은 남음');
+  assert.deepEqual([...game.parcels.keys()].filter((i) => i !== out[1]).sort((a, b) => a - b), [...square].sort((a, b) => a - b));
+  resetFilled();
+});

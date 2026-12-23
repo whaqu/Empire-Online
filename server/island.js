@@ -24,6 +24,12 @@ export const island = {
     resetFilled();
     for (const [i, v] of this.parcels) if (v.fill) setFilled(i);
     let changed = false;
+    // 예전 방식으로 편입한 정사각형 밖 물가는 땅에서 뺀다 (건물·기계가 있으면 그대로)
+    const inside = new Set(ISLANDS.flatMap((il) => islandSquare(il)));
+    for (const [i, v] of this.parcels) {
+      if (!v.ann || inside.has(i) || v.fx || v.au || v.b.some(Boolean)) continue;
+      this.parcels.delete(i); this.mark('pc:' + i); changed = true;
+    }
     for (const il of ISLANDS) {
       const square = new Set(islandSquare(il));
       const old = [...this.parcels].filter(([i, v]) => v.ann && islandAt(parcelCenter(i).x, parcelCenter(i).y) === il);
