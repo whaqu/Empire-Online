@@ -63,6 +63,7 @@ export function mountAt(x, y) {
 
 export function tileAtRaw(x, y) {
   if (x < 0 || y < 0 || x >= S || y >= S) return T.WATER;
+  if (filled.size && filled.has(parcelIndex(x, y))) return T.GRASS;   // 메운 땅
   const dc = Math.hypot(x + 0.5 - CENTER.x, y + 0.5 - CENTER.y);
   if (dc < TOWN_R) return T.TOWN;
   const h = heightAt(x + 0.5, y + 0.5);
@@ -127,7 +128,8 @@ function chunkRow(job) {
     tiles[ly * C + lx] = t;
     const r = hash(x, y, seed + 7);
     let kind = -1;
-    if (t === T.FOREST && r < 0.32) kind = 0;
+    if (filled.size && filled.has(parcelIndex(x, y))) { /* 메운 땅엔 자연 나무·바위 없음 */ }
+    else if (t === T.FOREST && r < 0.32) kind = 0;
     else if (t === T.ROCKY && r < 0.2) {
       const r2 = hash(x, y, seed + 11);
       kind = r2 < 0.5 ? 1 : r2 < 0.8 ? 2 : 3;
@@ -169,6 +171,43 @@ export function chunk(cx, cy) {
   if (chunkCache.size > 96) chunkCache.delete(chunkCache.keys().next().value);
   chunkCache.set(key, ch);
   return ch;
+}
+
+// 🪨 메운 필지 (섬 편입·물 메우기): 땅 정보(pc.fill)를 보고 서버·브라우저가 똑같이 켠다
+const filled = new Set();
+export let fillVer = 0;   // 메운 땅이 바뀔 때마다 (해안선을 다시 계산)
+function dropTiles(i) {
+  const o = parcelOrigin(i), key = Math.floor(o.y / C) * CHUNKS_PER_ROW + Math.floor(o.x / C);
+  chunkCache.delete(key); chunkJobs.delete(key); parcelInfoCache.delete(i);
+}
+export function setFilled(i) {
+  if (filled.has(i)) return false;
+  filled.add(i); dropTiles(i); fillVer++;
+  return true;
+}
+export function resetFilled() { for (const i of filled) dropTiles(i); filled.clear(); fillVer++; }
+export function waterTiles(i) {
+  const o = parcelOrigin(i);
+  let n = 0;
+  for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) if (tileAt(o.x + x, o.y + y) === T.WATER) n++;
+  return n;
+}
+export const sideParcels = (i) => [i - 1, i + 1, i - PARCELS_PER_ROW, i + PARCELS_PER_ROW].filter((j) => j >= 0 && j < PARCELS_PER_ROW * PARCELS_PER_ROW && parcelsAdjacent(i, j));
+// 섬 편입 터: 섬의 살 수 있는 땅을 모두 덮는 정사각형 필지들
+const squareCache = new Map();
+export function islandSquare(il) {
+  let r = squareCache.get(il);
+  if (r) return r;
+  const xs = [], ys = [];
+  for (const i of islandParcels(il).land) { xs.push(i % PARCELS_PER_ROW); ys.push(Math.floor(i / PARCELS_PER_ROW)); }
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const side = Math.max(x1 - x0, y1 - y0) + 1;
+  const from = (a, b) => Math.max(0, Math.min(PARCELS_PER_ROW - side, Math.round((a + b + 1 - side) / 2)));
+  const sx = from(x0, x1), sy = from(y0, y1);
+  r = [];
+  for (let y = sy; y < sy + side; y++) for (let x = sx; x < sx + side; x++) r.push(y * PARCELS_PER_ROW + x);
+  squareCache.set(il, r);
+  return r;
 }
 
 export function tileAt(x, y) {

@@ -2,13 +2,9 @@
 import { rankPerms } from '../shared/perms.js';
 import { RideBar } from './travel-ui.js';
 import { PlantMode } from './plantmode.js';
-import { PALACE, powerReason, CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT,
-  WAR, levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, PLANT, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL,
-} from '../shared/data.js';
+import { PALACE, powerReason, CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT, WAR, levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, PLANT, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL, FILL } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
-import {
-  nodeById, islandAt, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs, chunk, CHUNKS_PER_ROW, PARCELS_PER_ROW,
-} from '../shared/world.js';
+import { nodeById, islandAt, posAt, parcelIndex, parcelInfo, parcelCenter, parcelOrigin, slotCenter, CENTER, TOWN_R, tileAt, T, forts as fortDefs, chunk, CHUNKS_PER_ROW, PARCELS_PER_ROW, waterTiles, sideParcels } from '../shared/world.js';
 import { portLandOf, MERCHANT } from '../shared/travel.js';
 import { armySize } from '../shared/combat.js';
 import { Goal, goalBtn } from './goal.js';
@@ -29,6 +25,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const bagCount = (bag) => RES_KEYS.reduce((s, k) => s + (bag[k] || 0), 0);
 // 점령 진행(초): 서버가 1초마다 보낸 값 + 받은 뒤 지난 시간
+const fillRow = () => `<div class="row"><button class="btn" data-a="fill">🪨 물 메우기 (국고 ${FILL.gold}골드 · 돌 ${FILL.stone})</button></div>`;
 const v0slot = (sel) => { const v = S.parcels.get(sel.i), b = v && v.b[sel.slot]; return b && b.k === 'part' ? b.ref : sel.slot; };
 export const armyCp = (a) => (a.st === 'hold' && a.cp ? Math.min(WAR.captureSec, Math.floor(a.cp + (performance.now() - (a.recv || 0)) / 1000)) : 0);
 // 화질: 기본은 부드럽게 (픽셀 배율 최대 1.5, 그림자 1536). '최고'면 기기 해상도 그대로
@@ -541,7 +538,8 @@ export class UI {
     const n = myNation();
     if (!v) {
       const kinds = { water: '물가 — 살 수 없어요', town: '중앙 마을' };
-      if (!info.buyable) return `<h3>${kinds[info.kind] ? kinds[info.kind].split(' — ')[0] : '땅'}</h3><div class="desc">${kinds[info.kind] || '살 수 없는 땅이에요.'}</div>`;
+      const shore = n && myCan('land') && info.kind !== 'town' && waterTiles(sel.i) && sideParcels(sel.i).some((j) => (S.parcels.get(j) || {}).o === 'n:' + n.id);
+      if (!info.buyable) return `${shore ? fillRow() : ''}<h3>${kinds[info.kind] ? kinds[info.kind].split(' — ')[0] : '땅'}</h3><div class="desc">${kinds[info.kind] || '살 수 없는 땅이에요.'}</div>`;
       const can = me.gold >= info.price;
       if (info.res) return `<h3>${info.kind === 'forest' ? '🌲 숲 땅' : '⛏ 광산 땅'} <span class="tag">${info.price}골드</span></h3>
         <div class="desc">사면 이 땅의 ${info.kind === 'forest' ? '나무' : '돌·석탄·철광석'}은 내 것. 철거하거나 🏭 채굴기·컨베이어로 자동 공장을 만들 수 있어요.</div>
@@ -572,6 +570,7 @@ export class UI {
       else head += `<div class="row"><button class="btn danger" data-a="sortie" ${ready ? '' : 'disabled'}>⚔ 여기로 출격${ready ? '' : ' (전쟁 준비 중)'}</button></div>`;
     }
     let body = natLandHtml(v);
+    if (isOurs && !v.fill && !v.au && myCan('land') && waterTiles(sel.i)) body += fillRow();
     // 공장: 기계·흐름·창고, 고칠 권한이 있으면 「공장 만들기」
     const canWork = isMine || (isOurs && (myCan('work') || (n.fbok || []).includes(S.you)));
     const fsum = fxSummary(sel.i, v, this.scene);
@@ -751,6 +750,7 @@ export class UI {
     if (a === 'rentoff') { this.send({ t: 'rentlist', i: sel.i, s: hs, off: true }); return; }
     if (a === 'rentform') { this.rentForm = !this.rentForm; this.ctxMore = !this.rentForm && this.ctxMore; this.lastCtx = ''; this.renderCtx(); return; }
     if (a === 'rentlist') { this.send({ t: 'rentlist', i: sel.i, s: hs, pr: Math.floor(+$('rlpr').value || 0), per: +$('rlper').value }); this.rentForm = false; this.lastCtx = ''; this.renderCtx(); return; }
+    if (a === 'fill') { this.send({ t: 'fill', i: sel.i }); return; }
     if (a === 'buyland') {
       const c = parcelCenter(sel.i);
       this.walkThen(c.x, c.y, WORLD.parcel - 1, () => this.send({ t: 'land', i: sel.i }));

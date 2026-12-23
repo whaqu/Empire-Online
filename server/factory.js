@@ -80,7 +80,6 @@ export const factory = {
       } else if (k === 0 && (def.on || def.recipe || def.field)) turn.push([u, dirs[0]]);   // 채굴기에서 끌면 그쪽을 보게
       else if (k !== last) return `${def.name}이(가) 있는 칸은 지나갈 수 없어요.`;
     }
-    if (fx.m.length + add.length > FACTORY.maxPerParcel) return `한 땅에 기계는 ${FACTORY.maxPerParcel}개까지예요.`;
     this.settleFx(i, pc, now);
     const bp = Math.min((p.bp && p.bp.belt) || 0, add.length), buy = add.length - bp;
     if (buy) {
@@ -137,7 +136,6 @@ export const factory = {
     const under = fx.m.find((mm) => mm[0] === x && mm[1] === y);
     if (def.onBelt) { if (!under || under[2] !== 'belt') return `${def.name}은(는) 컨베이어 위에 설치해요.`; }
     else if (under) return '이미 기계가 있는 칸이에요.';
-    else if (fx.m.length >= FACTORY.maxPerParcel) return `한 땅에 기계는 ${FACTORY.maxPerParcel}개까지예요.`;
     if (def.field && (pc.fx && pc.fx.m.filter((q) => q[2] === 'field').length >= 40)) return '밭은 한 땅에 40칸까지예요.';
     const o = parcelOrigin(i), wx = o.x + x + 0.5, wy = o.y + y + 0.5;
     if (tileAt(wx, wy) === T.WATER || tileAt(wx, wy) === T.MOUNT) return '물·산에는 놓을 수 없어요.';

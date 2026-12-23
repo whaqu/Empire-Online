@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-23m';
+export const VERSION = '2026-12-23n';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -88,7 +88,8 @@ export const LAND = {
   basePrice: 80,
   centerBonus: 120,   // 중심(시장)에 가까울수록 최대 이만큼 비쌈
   maxPerPlayer: 10,   // 무소속 개인 최대 필지
-  maxPerNationBase: 30,        // 나라 땅 최대 = 30 + 사람 수 × 10
+  maxPerNationBase: 30,        // 나라 땅 최대 = 30 + 사람 수 × 10 + (황제 레벨 - 1) × 10
+  maxPerNationPerLevel: 10,
   maxPerNationPerMember: 10,
   quickSellRate: 0.4,   // 바로 팔기: 시세(땅값)의 이 비율을 즉시 받음
   auction: {
@@ -110,7 +111,6 @@ export const LAND = {
 // 컨베이어는 받은 것을 앞으로 옮기고, 가공기는 재료가 모이면 만들고, 상자는 모으고, 판매대는 바로 골드로 판다.
 // 서버는 칸을 따라 '초당 흐름'만 계산해 두고(shared/factory.js solve), 볼 때·가져갈 때 시간만큼 한꺼번에 정산한다.
 export const FACTORY = {
-  maxPerParcel: 48,
   storeCap: 300,          // 상자 하나당 저장 한도 (자원 합)
   vaultCap: 1000,         // 금고 하나당 저장 한도
   beltRate: 2.0,          // 컨베이어 한 칸 최대 개/초
@@ -562,6 +562,8 @@ export const ISLANDS = [
   { name: '보물섬', x: 452, y: 474, r: 24 },
 ];
 // 섬 편입: 한 나라가 섬의 살 수 있는 땅(필지)의 annexRate 이상을 가지면, 그 섬의 나머지 필지(물가·바다 포함)가 그 나라 땅이 된다.
+// 🪨 물 메우기: 물가 땅 한 필지를 국고로 메워 평지로
+export const FILL = { gold: 100, stone: 40 };
 export const ISLAND_RULE = {
   annexRate: 2 / 3,
 };

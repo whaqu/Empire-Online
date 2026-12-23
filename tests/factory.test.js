@@ -195,3 +195,7 @@ test('가공기는 컨베이어 위에만 설치되고, 치우면 컨베이어�
   clock.advance(1100); a.send({ t: 'fxdel', i, x: 2, y: 2 });
   assert.deepEqual(game.parcels.get(i).fx.m, [[2, 2, 'belt', 1]]);
 });
+
+test('땅당 기계 수 제한이 없다 (옛 48개 상수 제거)', () => {
+  assert.equal(FACTORY.maxPerParcel, undefined);
+});

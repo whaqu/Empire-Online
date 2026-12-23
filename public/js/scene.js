@@ -1,5 +1,5 @@
 // 장면 구성: 서버 상태 → 인스턴스 목록 → 그림자 패스 + 본 패스
-import { NODES, FREEBUILD } from '../shared/data.js';
+import { NODES, FREEBUILD, WORLD } from '../shared/data.js';
 import { unpackBlock, regionOrigin, regionDims } from '../shared/freebuild.js';
 import { BLOCK_KEYS } from './blocks.js';
 import { isWalkin, walkinGeo } from '../shared/interior.js';
@@ -9,7 +9,7 @@ import { tileAt, T, buildingAt, builtAt, chunk, posAt, parcelOrigin, slotCenter,
 import { buildModels, hex } from './models.js';
 import { unclash } from './unclash.js';
 import { FORT_ROT } from '../shared/props.js';
-import { WATER_Y, ChunkJob, chunksAround, groundH } from './terrain.js';
+import { WATER_Y, ChunkJob, chunksAround, groundH, resetCorners } from './terrain.js';
 import { S, now, nodeAmount } from './state.js';
 import { FxView } from './fxscene.js';
 import { boatModels } from './boats.js';
@@ -159,6 +159,16 @@ export class Scene {
     const near = new Set(chunksAround(cam.tx, cam.tz, cam.fogR).map(([x, y]) => y * CHUNKS_PER_ROW + x));
     const t0 = performance.now();
     let built = 0;
+    if (S.dirtyTiles.length) {   // 메운 땅: 그 둘레 청크를 다시 만든다
+      resetCorners(); this.jobs.clear();
+      for (const i of S.dirtyTiles.splice(0)) {
+        const o = parcelOrigin(i), x = Math.floor(o.x / WORLD.chunk), y = Math.floor(o.y / WORLD.chunk);
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const k = (y + dy) * CHUNKS_PER_ROW + x + dx, ch = this.chunks.get(k);
+          if (ch) { this.r.free(ch.ground); if (ch.water) this.r.free(ch.water); this.chunks.delete(k); }
+        }
+      }
+    }
     want.sort((a, b) => (near.has(b[1] * CHUNKS_PER_ROW + b[0]) ? 1 : 0) - (near.has(a[1] * CHUNKS_PER_ROW + a[0]) ? 1 : 0));
     for (const [cx, cy] of want) {
       const k = cy * CHUNKS_PER_ROW + cx;

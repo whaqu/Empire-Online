@@ -25,6 +25,7 @@ function tileBase(x, y) {
 }
 
 const cache = new Map();
+export function resetCorners() { cache.clear(); }   // 땅을 메우면 높이·색을 다시
 function corner(ix, iy) {
   const k = iy * (S + 1) + ix;
   let v = cache.get(k);

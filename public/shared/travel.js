@@ -1,13 +1,14 @@
 // 🐎⛴ 교통 공용 규칙: 마차 상인 자리, 섬별 항구 자리, 말을 탈 수 있는 땅·속도·체력. 서버·브라우저가 같이 쓴다.
 import { ISLANDS, PLAYER, RIDE, HORSE, PORT } from './data.js';
-import { CENTER, tileAt, T, parcelIndex, parcelInfo, parcelCenter, islandAt, PARCELS_PER_ROW } from './world.js';
+import { CENTER, tileAt, T, parcelIndex, parcelInfo, fillVer, parcelCenter, islandAt, PARCELS_PER_ROW } from './world.js';
 
 export const MERCHANT = { x: CENTER.x + 9.8, y: CENTER.y + 1.7, r: 0.8 };
 
 // 섬 가운데에서 지도 가운데로 곧게 가며: 섬 끝(항구) → 바다 → 처음 닿는 육지(맞은편 항구). 뱃길은 모두 물 위.
-let harbors = null;
+let harbors = null, seenFill = -1;
 export function harborList() {
-  if (harbors) return harbors;
+  if (harbors && seenFill === fillVer) return harbors;
+  seenFill = fillVer;   // 메우면 항구는 새 바닷가로
   harbors = ISLANDS.map((il) => {
     const l = Math.hypot(CENTER.x - il.x, CENTER.y - il.y), ux = (CENTER.x - il.x) / l, uy = (CENTER.y - il.y) / l;
     const at = (d) => ({ x: il.x + ux * d, y: il.y + uy * d });

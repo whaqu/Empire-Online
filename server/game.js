@@ -5,6 +5,7 @@
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
 import { perms } from './perms.js';
+import { fill } from './fill.js';
 import { bmove } from './bmove.js';
 import { autoPlan, shopNear } from '../public/shared/autobuy.js';
 import { palace } from './palace.js';
@@ -90,6 +91,7 @@ export class Game {
     setNodeGone((id) => this.nodeGone(id));   // 철거한 나무·바위는 안 막음
     setMachineAt(machineCellFn(this.parcels));   // 공장 기계도 못 지나감
     this.purgeLegacy();
+    if (this.initFill()) this.flush();
     this.giveAllGifts();
     this.fitPalaces(Date.now());
   }
@@ -1184,7 +1186,7 @@ export class Game {
     if (p.nation) {
       const n = this.nations.get(p.nation);
       if (!this.can(p, n, 'land')) return this.noPerm('land');
-      const max = LAND.maxPerNationBase + LAND.maxPerNationPerMember * n.members.length;
+      const max = this.landMax(n);
       if (countOwned.length >= max) return `나라 땅은 최대 ${max}필지예요.`;
       // 섬은 바다 건너라 나라 땅과 안 이어짐: 그 섬에 첫 땅은 어디든 살 수 있고(교두보), 그다음부터는 그 섬 안의 나라 땅 근처만
       const ci = parcelCenter(i), isl = islandAt(ci.x, ci.y);
@@ -1214,6 +1216,7 @@ export class Game {
     if (!pc) return { err: '주인 없는 땅이에요.' };
     if (pc.au) return { err: '이미 경매 중인 땅이에요.' };
     if (pc.ann) return { err: '섬 편입 땅은 팔 수 없어요.' };
+    if (pc.fill) return { err: '메운 땅은 팔 수 없어요.' };
     const n = p.nation && this.nations.get(p.nation);
     let kind = null;
     if (pc.o === 'p:' + p.id) kind = 'p';
@@ -2026,4 +2029,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, perms, bmove, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port, palace);
+Object.assign(Game.prototype, perms, fill, bmove, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port, palace);
