@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RES, PLANT, PROSPECT, GIFTS, BAG_TIERS, bagCapFor } from '../public/shared/data.js';
-import { CENTER, nodeAtTile, nodeById, tileAt, T, resetPlanted, walkable, parcelIndex, parcelOrigin, parcelInfo } from '../public/shared/world.js';
+import { CENTER, nodeAtTile, nodeById, nodeIdAt, tileAt, T, resetPlanted, walkable, parcelIndex, parcelOrigin, parcelInfo } from '../public/shared/world.js';
 import { wetTile } from '../public/shared/plant.js';
 import { setup } from './helpers.js';
 
@@ -110,4 +110,20 @@ test('치토스 선물: 묘목·탐사기 빼고 자원 50개씩', () => {
   const { game, join } = setup(), a = join('치토스');
   assert.equal(a.p.bagLv, BAG_TIERS.length, '가방 최대');
   assert.ok(a.p.bag.iron >= 50 && game.capOf(a.p) >= bagCapFor(BAG_TIERS.length));
+});
+
+test('광맥 한도는 땅마다: 한 땅이 차도 다른 땅에는 놓을 수 있다', () => {
+  resetPlanted();
+  const { game, a, o, clock } = world('광맥왕');
+  a.p.bag.prospector = 2;
+  const fill = (ox, oy) => { for (let k = 0; k < PROSPECT.maxPerParcel; k++) game.nodes.set(nodeIdAt(ox + (k % 8), oy + 6 + Math.floor(k / 8)), { a: 1, t: 0, pl: 2, by: a.p.id }); };
+  fill(o.x + 64, o.y);   // 다른 땅의 광맥 12개는 이 땅에 영향 없음
+  game.rand = () => 0.1; clock.advance(1100);
+  a.send({ t: 'prospect', x: o.x + 3, y: o.y + 2 });
+  assert.equal(a.p.bag.prospector, 1, a.conn.errs().join('/'));
+  fill(o.x, o.y);
+  clock.advance(1100);
+  a.send({ t: 'prospect', x: o.x + 4, y: o.y + 2 });
+  assert.equal(a.p.bag.prospector, 1, '한 땅 12개를 넘으면 안 됨');
+  assert.ok(a.conn.errs().some((e) => e.includes('한 땅에 광맥')));
 });

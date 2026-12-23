@@ -319,6 +319,10 @@ export function islandAt(x, y) {
   return null;
 }
 
+export function nodeTile(id) {   // nodeIdAt 의 반대
+  const key = Math.floor(id / (C * C)), k = id % (C * C);
+  return { x: (key % CHUNKS_PER_ROW) * C + (k % C), y: Math.floor(key / CHUNKS_PER_ROW) * C + Math.floor(k / C) };
+}
 export function nodeById(id) {
   if (!Number.isInteger(id) || id < 0) return null;
   const key = Math.floor(id / (C * C));

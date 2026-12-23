@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-23o';
+export const VERSION = '2026-12-23p';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -66,7 +66,7 @@ export const PLANT = {
 // ⛏ 광맥 탐사기: 1회용. 랜덤 광맥(가중치 kinds)이 생긴다. 철거하면 남은 자원만 가방에.
 export const PROSPECT = {
   startAmt: 12,
-  maxPerPlayer: 12,
+  maxPerParcel: 12,   // 한 땅의 광맥 수 (전체 한도는 없음: 땅이 많으면 그만큼 더)
   kinds: { rock: 0.45, coal: 0.35, ore: 0.2 },
 };
 export const FARM = {
