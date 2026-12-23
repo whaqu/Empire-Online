@@ -64,7 +64,8 @@ export function solve(fx, nodeAt, opts = {}) {
 export function solveGroup(list) {
   const K = FACTORY.kinds;
   const cells = new Map(), home = new Map();   // 전체 좌표 칸 → 기계, 그 칸이 있는 땅
-  for (const g of list) {
+  // 어느 땅에서 계산을 시작해도 같은 결과가 나오게 늘 같은 순서로
+  for (const g of [...list].sort((a, b) => a.i - b.i)) {
     const ox = (g.i % PARCELS_PER_ROW) * 8, oy = Math.floor(g.i / PARCELS_PER_ROW) * 8;
     for (const q of (g.fx && g.fx.m) || []) {
       const mm = q.slice();
@@ -91,7 +92,7 @@ export function solveGroup(list) {
     // 흐름을 따라간다. (x,y)에 r 을 amt 만큼 넣고, 실제로 받아 준 양(r 기준)을 돌려준다
     const walk = (x, y, r, amt, path) => {
       const k = key(x, y), c = cells.get(k);
-      if (!c || path.has(k) || ++steps > 2000) return 0;   // 갈래가 너무 많으면 거기서 멈춤
+      if (!c || path.has(k) || ++steps > 6000) return 0;   // 갈래가 너무 많으면 거기서 멈춤
       if (onBeltLine(c[2])) {
         const L = load.get(k) || { n: 0, r: {}, o: {} };
         amt = Math.min(amt, FACTORY.beltRate - L.n);

@@ -218,3 +218,18 @@ test('컨베이어는 맞붙은 같은 주인 땅으로 이어진다 (남의 땅
   assert.equal(r.size, 1);
   assert.equal(r.get(a).load.size, 0, '남의 땅으로는 안 감');
 });
+
+test('이어진 땅은 어느 쪽에서 계산해도 같은 결과', () => {
+  const P = PARCELS_PER_ROW, a = 20 * P + 20, b = a + 1;
+  const line = (n) => Array.from({ length: 8 }, (_, x) => [x, n, 'belt', 0]);
+  const drills = (n) => Array.from({ length: 8 }, (_, x) => [x, n, 'drill', 1]);
+  const parcels = new Map([
+    [a, { o: 'p:x', fx: { m: [...drills(0), ...line(1)] } }],
+    [b, { o: 'p:x', fx: { m: [...drills(0), ...line(1).slice(0, 7), [7, 1, 'sell', 0]] } }],
+  ]);
+  const run = (i) => {
+    const r = solveGroup(factoryGroup(parcels, i).map((j) => ({ i: j, fx: parcels.get(j).fx, nodeAt: () => 'rock' })));
+    return [a, b].map((j) => [r.get(j).gold.toFixed(4), [...r.get(j).load].map(([k, L]) => k + ':' + L.n.toFixed(3)).sort()]);
+  };
+  assert.deepEqual(run(a), run(b));
+});
