@@ -223,8 +223,13 @@ export function fieldGrowth(mm, now, grow = 1) {
 // 상자·금고 수에 따른 저장 한도
 export function storeCap(fx) { return ((fx && fx.m) || []).reduce((n, mm) => n + (mm[2] === 'box' ? FACTORY.storeCap : mm[2] === 'vault' ? FACTORY.vaultCap : 0), 0); }
 
+// 그 땅 정산고의 골드 한도 (pc.gl = 업그레이드 단계)
+export const goldCapOf = (pc) => FACTORY.goldCaps[(pc && pc.gl) || 0];
+// 판매 골드 더하기: 한도까지만. 금고로 모아 이미 한도를 넘은 돈은 깎지 않는다
+export const addGold = (have, add, cap) => Math.max(have, Math.min(cap, have + add));
+
 // dt초 동안 쌓기 (st = { res: n, gold })
-export function accrue(fx, sol, dt) {
+export function accrue(fx, sol, dt, goldCap = FACTORY.goldCaps[0], goldRate = 1) {
   const st = fx.st || (fx.st = {});
   const cap = storeCap(fx);
   let used = Object.entries(st).reduce((s, [k, v]) => (k === 'gold' ? s : s + v), 0);
@@ -233,6 +238,6 @@ export function accrue(fx, sol, dt) {
     if (add <= 0) continue;
     st[r] = +((st[r] || 0) + add).toFixed(3); used += add;
   }
-  if (sol.gold > 0) st.gold = Math.min(FACTORY.goldCap, +((st.gold || 0) + sol.gold * dt).toFixed(3));
+  if (sol.gold > 0) st.gold = +addGold(st.gold || 0, sol.gold * dt * goldRate, goldCap).toFixed(3);
   return st;
 }

@@ -15,7 +15,7 @@ import { groundH } from './terrain.js';
 import { natMarketHtml, natLandHtml, natAction } from './natmarket-ui.js';
 import { fbSizesFor } from './fbedit.js';
 import { stallPanel, stallClick, builderLine, canStallHere } from './stall-ui.js';
-import { FxEdit, fxSummary } from './fxedit.js';
+import { FxEdit, fxSummary, siloRow } from './fxedit.js';
 import { BuildMode } from './buildmode.js';
 import { BMove } from './bmove.js';
 import { Hud, Command, setupModeBar, hubTabs, HUB_TABS, newsHtml } from './hud.js';
@@ -575,6 +575,7 @@ export class UI {
     const canWork = isMine || (isOurs && (myCan('work') || (n.fbok || []).includes(S.you)));
     const fsum = fxSummary(sel.i, v, this.scene);
     if (fsum) body += `<div class="desc">${fsum}</div>`;
+    if (canWork && !v.au) body += siloRow(v, !isOurs || myCan('upgrade'));
     if (canWork && !v.au) body += `<div class="row"><button class="btn ${fsum ? 'primary' : ''}" data-a="fxedit">🏭 공장 만들기</button>${fsum ? '<button class="btn small" data-a="fxtake">📦 가져가기</button>' : ''}</div>`;
     const nat = v.o.startsWith('n:') ? S.nations.get(v.o.slice(2)) : null;
     if (v.o === 'p:' + S.you || (nat && nat.emp === S.you)) {
@@ -734,6 +735,7 @@ export class UI {
     if (a === 'enter') { this.send({ t: 'enter', i: sel.i, s: sel.slot }); return; }
     if (a === 'stall') { this.open('stall', `${sel.i}:${sel.slot}`); return; }
     if (a === 'fxedit') { this.fxe.open(sel.i); this.closeCtx && this.closeCtx(); return; }
+    if (a === 'fxsilo') { this.send({ t: 'fxsilo', i: sel.i }); return; }
     if (a === 'fxtake') { this.send({ t: 'fxtake', i: sel.i }); return; }
     if (a === 'noride') { this.send({ t: 'noride', i: sel.i, on: +b.dataset.on }); return; }
     if (a === 'buildmode') { this.bm.open(sel.i, sel.slot); return; }

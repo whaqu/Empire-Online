@@ -175,6 +175,8 @@ export class Game {
     const sec = Math.floor(now / 1000);
     if (rl.s !== sec) { rl.s = sec; rl.n = 0; }
     if (++rl.n > USAGE.msgPerSecMax) return;
+    const who = conn.att && conn.att.pid && this.players.get(conn.att.pid);
+    if (who && now - (who.seen || 0) > 300000) { who.seen = now; this.mark('p:' + who.id); }
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m.t !== 'string' || (typeof raw === 'string' && raw.length > (m.t === 'furnish' || m.t === 'fbsave' ? 6000 : 2000))) return;
@@ -351,6 +353,7 @@ export class Game {
   enter(conn, p, now, fresh) {
     const pid = p.id;
     this.usageTick(now, 'conn');
+    this.salesOnEnter(p, now);
     this.restOnEnter(p, now);
     const old = this.online.get(pid);
     if (old && old !== conn) { this.holdGather(p, old, now); old.att = {}; old.close(4002, 'replaced'); }
@@ -359,6 +362,8 @@ export class Game {
     conn.att = { pid, mv: { fx: p.x, fy: p.y, tx: p.x, ty: p.y, t0: now, sp: PLAYER.speed }, g: null };
     conn.saveAtt();
     this.online.set(pid, conn);
+    p.onAt = p.seen = now;
+    this.mark('p:' + pid);
     conn.send(this.snapshot(p, now));
     // 침대에서 시작하거나, 실내에 있다가 잠깐 끊긴 경우 다시 안으로
     let inside = sp && sp.home ? { i: sp.home.i, s: sp.home.s, spawn: { x: sp.home.x, z: sp.home.z, fl: sp.home.fl } } : null;
@@ -369,6 +374,25 @@ export class Game {
     if (inside) this.goInside(p, conn, inside.i, inside.s, now, inside.spawn);
     else this.broadcast({ t: 'pl', p: this.pubPlayer(pid) }, pid);
     this.resumeGather(p, conn, now, fresh);
+  }
+
+  saleOwners(p) { return ['p:' + p.id, ...(p.nation ? ['n:' + p.nation] : [])]; }
+  othersOn(o, pid) {
+    const n = o.startsWith('n:') && this.nations.get(o.slice(2));
+    return !!n && n.members.some((id) => id !== pid && this.online.has(id));
+  }
+  // 들어오기 직전: 비어 있던 동안은 낮은 비율로. 종료 알림 없이 끊겼으면(배포 등) 마지막으로 본 때까지는 접속으로 친다
+  salesOnEnter(p, now) {
+    if (this.online.has(p.id)) return;
+    for (const o of this.saleOwners(p)) {
+      if (this.ownerOn(o)) continue;
+      if (p.seen && (p.off || 0) < (p.onAt || 0)) {
+        this.online.set(p.id, { send() {} });
+        this.settleSales(o, Math.min(now, p.seen));
+        this.online.delete(p.id);
+      }
+      this.settleSales(o, now);
+    }
   }
 
   // 연결이 끊길 때: 지금까지 캔 것은 바로 주고, 캐던 곳을 적어 둔다
@@ -407,6 +431,7 @@ export class Game {
     const pos = posAt(conn.att.mv, now);
     p.x = pos.x; p.y = pos.y;
     p.off = now;   // 쉬는 시간 재기 (쉬고 온 보너스)·접속자 수 유예
+    for (const o of this.saleOwners(p)) if (!this.othersOn(o, pid)) this.settleSales(o, now);
     this.mark('p:' + pid);
     this.online.delete(pid);
     this.broadcast({ t: 'bye', id: pid });

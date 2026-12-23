@@ -1,7 +1,7 @@
 // 공장 자동화 명령: 기계 놓기·돌리기·치우기·창고 가져가기. Game 에 붙는다.
 // 흐름은 shared/factory.js solve 로 계산하고, 바뀔 때·가져갈 때만 시간만큼 정산한다 (주기 저장 없음 → 행 쓰기 절약).
 import { FACTORY, RES, NODES } from '../public/shared/data.js';
-import { solveGroup, factoryGroup, accrue, storeCap, DIRS, onBeltLine } from '../public/shared/factory.js';
+import { solveGroup, factoryGroup, accrue, storeCap, DIRS, onBeltLine, goldCapOf } from '../public/shared/factory.js';
 import { parcelOrigin, parcelCenter, nodeAtTile, tileAt, T, buildingAt, setMachineAt, parcelIndex } from '../public/shared/world.js';
 
 const clampInt = (v, lo, hi) => (Number.isInteger(v) ? Math.max(lo, Math.min(hi, v)) : null);
@@ -36,14 +36,51 @@ export const factory = {
   settleFx(i, pc, now) {
     const sols = this.fxSols(i);
     for (const [j, sol] of sols) {
-      const fx = this.parcels.get(j).fx;
+      const at = this.parcels.get(j), fx = at.fx;
       if (!fx) continue;
       const dt = Math.min(FACTORY.maxCatchSec, Math.max(0, (now - (fx.t || now)) / 1000));
-      if (dt > 0) accrue(fx, sol, dt);
-      fx.t = now;
+      if (dt > 0) accrue(fx, sol, dt, goldCapOf(at), this.ownerOn(at.o) ? 1 : FACTORY.offlineRate);
+      fx.t = Math.max(fx.t || now, now);
       if (j !== i) { this.mark('pc:' + j); this.sendParcel(j); }
     }
     return pc.fx ? sols.get(i) : null;
+  },
+  // 주인이 접속 중인가 (나라 땅은 백성 누구라도)
+  ownerOn(o) {
+    if (o.startsWith('p:')) return this.online.has(o.slice(2));
+    const n = this.nations.get(o.slice(2));
+    return !!n && n.members.some((id) => this.online.has(id));
+  },
+  // 접속·종료로 '접속 중' 여부가 바뀌기 직전에 판매대 땅을 정산한다 (그때까지는 지금 비율)
+  settleSales(owner, at) {
+    for (const [i, v] of this.parcels) {
+      if (v.o !== owner || !v.fx || !v.fx.m.some((q) => q[2] === 'sell') || (v.fx.t || 0) >= at) continue;
+      this.settleFx(i, v, at);
+      this.mark('pc:' + i);
+      this.sendParcel(i);
+    }
+  },
+  // 🏦 정산고 업그레이드: 판매대 골드 한도를 올린다
+  c_fxsilo(p, m, now) {
+    const r = this.fxCheck(p, m, now);
+    if (r.err) return r.err;
+    const { pc, i } = r;
+    if (!pc.fx || !pc.fx.m.some((q) => q[2] === 'sell')) return '자동 판매대가 있는 땅에서 올릴 수 있어요.';
+    const lv = pc.gl || 0, cost = FACTORY.goldUpCost[lv];
+    if (!cost) return '정산고가 이미 가장 커요.';
+    const n = pc.o.startsWith('n:') ? this.nations.get(pc.o.slice(2)) : null;
+    if (n) {
+      if (!this.can(p, n, 'upgrade')) return this.noPerm('upgrade');
+      this.settleNation(n, now);
+      if (n.gold < cost) return `국고 골드가 부족해요 (${cost}).`;
+    } else if (p.gold < cost) return `골드가 부족해요 (${cost}).`;
+    this.settleFx(i, pc, now);   // 지금까지는 옛 한도로
+    if (n) { n.gold -= cost; this.mark('n:' + n.id); this.sendNation(n, now); }
+    else { p.gold -= cost; this.mark('p:' + p.id); this.sendTo(p.id, this.me(p)); }
+    pc.gl = lv + 1;
+    this.mark('pc:' + i);
+    this.sendParcel(i);
+    this.toast(p.id, `🏦 정산고 ${lv + 2}단계! 이 땅에 ${FACTORY.goldCaps[lv + 1]}골드까지 쌓여요.`);
   },
   fxCheck(p, m, now) {
     const i = m.i, pc = this.parcels.get(i);

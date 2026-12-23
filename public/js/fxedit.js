@@ -1,7 +1,7 @@
 // 공장 만들기 화면: 땅 위 칸을 눌러 기계를 놓고, 같은 칸을 다시 누르면 방향을 돌리고, 치우기 도구로 치운다.
 // 판정은 서버(server/factory.js). 여기서는 미리보기(놓을 수 있나)와 명령만.
 import { FACTORY, RES, NODES, CROPS } from '../shared/data.js';
-import { solve, storeCap, fieldGrowth, DIRS, factoryGroup } from '../shared/factory.js';
+import { solve, storeCap, fieldGrowth, DIRS, factoryGroup, goldCapOf, addGold } from '../shared/factory.js';
 import { growOf } from './fxscene.js';
 import { parcelIndex, parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
 import { S, now, myNation } from './state.js';
@@ -20,7 +20,7 @@ export function fxStore(i, v, sol) {
   const cap = storeCap(fx);
   let used = Object.entries(st).reduce((s, [k, x]) => (k === 'gold' ? s : s + x), 0);
   for (const [r, rate] of Object.entries(sol.store)) { const add = Math.min(rate * dt, Math.max(0, cap - used)); st[r] = (st[r] || 0) + add; used += add; }
-  if (sol.gold) st.gold = Math.min(FACTORY.goldCap, (st.gold || 0) + sol.gold * dt);
+  if (sol.gold) st.gold = addGold(st.gold || 0, sol.gold * dt, goldCapOf(v));
   return st;
 }
 // 금고에 모인 돈: 주인이 같은 땅들의 판매 예상치 합
@@ -28,6 +28,13 @@ function vaultGold(v, scene) {
   let g = 0;
   for (const [j, u] of S.parcels) if (u.o === v.o && u.fx && u.fx.m) g += fxStore(j, u, scene.fx.solOf(j)).gold || 0;
   return g;
+}
+// 🏦 정산고: 판매대가 있는 땅의 골드 한도와 업그레이드 버튼
+export function siloRow(v, canUp) {
+  if (!v.fx || !v.fx.m.some((q) => q[2] === 'sell')) return '';
+  const lv = v.gl || 0, cost = FACTORY.goldUpCost[lv], won = (x) => x.toLocaleString();
+  const btn = cost && canUp ? `<div class="row"><button class="btn small" data-a="fxsilo">⬆ 정산고 업그레이드 (${v.o.startsWith('n:') ? '국고' : '내 골드'} ${won(cost)} → 한도 ${won(FACTORY.goldCaps[lv + 1])})</button></div>` : '';
+  return `<div class="desc">🏦 정산고 ${lv + 1}단계 · 최대 ${won(goldCapOf(v))}골드 · 접속 안 하면 수익 ${FACTORY.offlineRate * 100}%</div>${btn}`;
 }
 export function fxSummary(i, v, scene) {
   if (!v.fx || !v.fx.m.length) return '';
