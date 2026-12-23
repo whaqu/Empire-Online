@@ -166,6 +166,9 @@ export const factory = {
     for (const rk of Object.keys(st)) if (st[rk] < 1e-6) delete st[rk];
     this.mark('pc:' + r.i);
     this.sendParcel(r.i);
+    // 자리가 없어 남긴 것은 무엇이 왜 남았는지 알려 준다
+    const left = Object.keys(st).filter((rk) => rk !== 'gold' && st[rk] >= 1).map((rk) => `${RES[rk].name} ${Math.floor(st[rk])}`);
+    if (got.length && left.length) this.toast(p.id, `${toNation ? '국고' : '가방'}이 가득 차서 ${left.join(', ')}은(는) 남겨 뒀어요.`);
     this.toast(p.id, got.length ? `📦 ${got.join(', ')} ${toNation ? '→ 국고' : '가져왔어요'}` : (toNation ? '국고가 가득 찼거나 ' : '가방이 가득 찼거나 ') + '가져올 게 없어요.');
   },
 };
