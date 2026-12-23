@@ -1,7 +1,7 @@
 // 공장 만들기 화면: 땅 위 칸을 눌러 기계를 놓고, 같은 칸을 다시 누르면 방향을 돌리고, 치우기 도구로 치운다.
 // 판정은 서버(server/factory.js). 여기서는 미리보기(놓을 수 있나)와 명령만.
 import { FACTORY, RES, NODES, CROPS } from '../shared/data.js';
-import { solve, storeCap, fieldGrowth } from '../shared/factory.js';
+import { solve, storeCap, fieldGrowth, DIRS } from '../shared/factory.js';
 import { growOf } from './fxscene.js';
 import { parcelIndex, parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
 import { S, now, myNation } from './state.js';
@@ -56,7 +56,7 @@ export class FxEdit {
       if (k === 'r') { this.d = (this.d + 1) & 3; this.refreshGhost(); this.render(true); }
       else if (k === 'escape') this.close();
       else if (k === 'x') { this.tool = 'del'; this.render(true); }
-      else if (/^[0-9]$/.test(k)) { this.k = Object.keys(FACTORY.kinds)[(+k + 9) % 10]; this.tool = 'put'; this.refreshGhost(); this.render(true); }
+      else if (/^[0-9]$/.test(k)) { this.k = Object.keys(FACTORY.kinds).filter((q) => !FACTORY.kinds[q].hidden)[(+k + 9) % 10]; this.tool = 'put'; this.refreshGhost(); this.render(true); }
     });
   }
   open(i) {
@@ -66,7 +66,7 @@ export class FxEdit {
     document.body.classList.add('fxmode');
     this.el.classList.remove('hidden');
     this.render(true);
-    this.ui.toast('칸을 눌러 기계를 놓아요 · 같은 칸을 다시 누르면 방향 돌리기 · R 회전', 'ok');
+    this.ui.toast('컨베이어는 손가락으로 끌어서 깔아요 · 옆으로 뻗으면 갈라지고, 다른 줄에 닿으면 합쳐져요', 'ok');
   }
   close() {
     this.active = false;
@@ -95,6 +95,44 @@ export class FxEdit {
     const plan = autoPlan(def.cost, 'bag', { bag: S.me.bag, stock: nx ? nx.stock : {}, price: (r) => (nx && nx.mk ? nx.mk[r] || 0 : 0), gold: S.me.gold });
     plan.auto = !!(n && nx && v && v.o === 'n:' + n.id && shopNear(S.parcels, n.id, this.ui.myPos(), now()));
     return plan;
+  }
+  // 컨베이어 끌어서 깔기: 시작 칸 → 지나간 칸들 (대각선은 두 칸으로, 되돌아가면 지움)
+  canDrag() { return this.active && this.tool === 'put' && this.k === 'belt'; }
+  dragStart(x, z) {
+    const c = this.cellOf(x, z);
+    this.path = c ? [c] : null;
+    return !!c;
+  }
+  dragTo(x, z) {
+    const c = this.cellOf(x, z), path = this.path;
+    if (!c || !path) return;
+    for (let guard = 0; guard < 16; guard++) {
+      const last = path[path.length - 1], dx = c.x - last.x, dy = c.y - last.y;
+      if (!dx && !dy) break;
+      const next = Math.abs(dx) >= Math.abs(dy) ? { x: last.x + Math.sign(dx), y: last.y } : { x: last.x, y: last.y + Math.sign(dy) };
+      const at = path.findIndex((q) => q.x === next.x && q.y === next.y);
+      if (at >= 0) path.length = at + 1; else path.push(next);
+    }
+    this.showPath();
+  }
+  showPath() {
+    const e = this.scene.fx.edit, path = this.path;
+    if (!e) return;
+    if (!path || path.length < 2) { e.path = null; return; }
+    e.ghost = null;
+    e.path = path.map((c, n) => {
+      const a = path[Math.min(n, path.length - 2)], b = path[Math.min(n, path.length - 2) + 1];
+      return { x: c.x, y: c.y, d: DIRS.findIndex(([dx, dy]) => dx === b.x - a.x && dy === b.y - a.y), ok: !!this.machineAt(c) || this.canPut(c) };
+    });
+  }
+  // 손을 뗌 → 두 칸 이상 끌었으면 서버에 보낸다 (true)
+  dragEnd(send) {
+    const path = this.path;
+    this.path = null;
+    if (this.scene.fx.edit) this.scene.fx.edit.path = null;
+    if (!path || path.length < 2) return false;
+    if (send) this.ui.send({ t: 'fxpath', i: this.i, path: path.map((c) => [c.x, c.y]) });
+    return true;
   }
   hover(x, z) {
     if (!this.active) return;
@@ -160,7 +198,7 @@ export class FxEdit {
     if (!v) { this.close(); return; }
     const bag = S.me.bag;
     const arrows = ['→', '↓', '←', '↑'];
-    const tools = Object.entries(FACTORY.kinds).map(([k, d], n) => {
+    const tools = Object.entries(FACTORY.kinds).filter(([k, d]) => !d.hidden || (S.me.bp || {})[k] > 0).map(([k, d], n) => {
       const bp = (S.me.bp || {})[k] || 0;
       const pl = this.plan(d);
       const can = bp > 0 || !pl.short || (pl.auto && pl.ok);

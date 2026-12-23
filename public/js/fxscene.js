@@ -1,6 +1,6 @@
 // 공장 기계를 세상에 그린다: 기계(돌아가는 부품은 셰이더), 컨베이어 위로 움직이는 짐, 편집할 때 칸·미리보기.
 import { FACTORY } from '../shared/data.js';
-import { solve, DIRS, splitOuts, cellMap, onBeltLine } from '../shared/factory.js';
+import { solve, DIRS, beltOuts, cellMap, onBeltLine } from '../shared/factory.js';
 import { parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
 import { machineModels, MACHINE_KEYS, CROP_KEYS, RAIL_KEYS } from './machines.js';
 import { railNet, trainAt } from '../shared/rail.js';
@@ -26,7 +26,7 @@ const FEEDS = new Set(['belt', 'woodp', 'orep', 'ironp', 'split', 'drill', 'lumb
 export function beltBend(fx, mm) {
   const [x, y, , d] = mm;
   const feeds = (q) => fx.m.some((o) => FEEDS.has(o[2]) && o[0] === x + DIRS[q][0] && o[1] === y + DIRS[q][1] && (((o[3] + 2) & 3) === q
-    || (o[2] === 'split' && splitOuts(cells, o).includes((q + 2) & 3))));
+    || (onBeltLine(o[2]) && beltOuts(cells, o).includes((q + 2) & 3))));
   const cells = cellMap(fx);
   if (feeds((d + 2) & 3)) return 0;
   const a = feeds((d + 1) & 3), b = feeds((d + 3) & 3);
@@ -95,7 +95,7 @@ export class FxView {
         if (line) r.add(m[bend ? mk : 'belt'], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1);   // 밑의 컨베이어
         if (k !== 'belt') r.add(m[k], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1, sp, piv[0], piv[1]);
         else if (!line) r.add(m[mk], cx, gy, cz, -d * Math.PI / 2, tc[0], tc[1], tc[2], 1);
-        if (k === 'split') for (const q2 of splitOuts(cellMap(fx), mm)) if (q2 !== (d & 3)) r.add(m.splitarm, cx, gy, cz, -q2 * Math.PI / 2, tc[0], tc[1], tc[2], 1);
+        if (line) { const map = cellMap(fx); for (const q2 of beltOuts(map, mm)) if (q2 !== (d & 3) && map.has((y + DIRS[q2][1]) * 8 + x + DIRS[q2][0])) r.add(m.splitarm, cx, gy, cz, -q2 * Math.PI / 2, tc[0], tc[1], tc[2], 1); }
         if (k === 'field' && mm[4]) {
           // 작물: 자동 밭은 늘 무르익은 모습이 오르내림, 손 밭은 심은 뒤 자란 만큼
           const g = st && st.auto ? 0.65 + 0.35 * Math.abs(Math.sin(t * 0.3 + x + y)) : fieldGrowth(mm, now(), growOf(v));
@@ -146,6 +146,10 @@ export class FxView {
         const blocked = buildingAt(cx, cz) || tileAt(cx, cz) === T.WATER;
         const c = used ? [0.95, 0.75, 0.3] : blocked ? [0.8, 0.25, 0.2] : [0.85, 0.92, 1];
         m.fxcell.count < 99999 && r.add(m.fxcell, cx, groundH(cx, cz) + 0.02, cz, 0, c[0] * 0.5, c[1] * 0.5, c[2] * 0.5, 1);
+      }
+      for (const c of e.path || []) {   // 끌어서 까는 길 미리보기
+        const cx = o.x + c.x + 0.5, cz = o.y + c.y + 0.5, col3 = c.ok ? [0.45, 1, 0.55] : [1, 0.35, 0.3];
+        r.add(m.belt, cx, groundH(cx, cz) + 0.08, cz, -c.d * Math.PI / 2, col3[0], col3[1], col3[2], 1);
       }
       if (e.sel) { const cx = o.x + e.sel.x + 0.5, cz = o.y + e.sel.y + 0.5; r.add(m.fxcell, cx, groundH(cx, cz) + 0.05, cz, 0, 1, 0.95, 0.45, 1); }
       const gh = e.ghost;

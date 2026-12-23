@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
-import { FACTORY, NODES } from '../public/shared/data.js';
+import { FACTORY, NODES, RES } from '../public/shared/data.js';
 import { solve, storeCap } from '../public/shared/factory.js';
 import { setup } from './helpers.js';
 
@@ -112,6 +112,44 @@ test('금고는 4방향에서 받고, 분배기는 뒤쪽으로도 내보낸다'
     [4, 3, 'sell', 0], [3, 2, 'vault', 0]] }, ore(3, 5));
   assert.ok(Math.abs(s.store.ore - rate * 2 / 3) < 1e-9, `${s.store.ore}`);
   assert.ok(s.gold > 0);
+});
+
+test('분배기 없이 컨베이어만으로 갈라지고 합쳐진다, 여러 자원이 한 줄로', () => {
+  const rate = NODES.ore.rate * FACTORY.kinds.drill.mult;
+  // 채굴기 → 컨베이어에서 두 갈래 (앞: 금고 / 아래: 철광석 가공기 → 금고)
+  const s = solve({ m: [[0, 0, 'drill', 0], [1, 0, 'belt', 0], [2, 0, 'belt', 0], [3, 0, 'vault', 0],
+    [1, 1, 'belt', 1], [1, 2, 'orep', 0], [2, 2, 'belt', 0], [3, 2, 'vault', 0]] }, (x, y) => (x === 0 && y === 0 ? 'ore' : null));
+  assert.ok(Math.abs(s.store.ore - rate / 2) < 1e-9, `광석 ${s.store.ore}`);
+  assert.ok(Math.abs(s.store.iron - rate / 4) < 1e-9, `철 ${s.store.iron}`);
+  // 광석 줄과 나무 줄이 한 줄로 합쳐 금고로. 나란한 남의 줄로는 새지 않음
+  const w = solve({ m: [[0, 0, 'drill', 0], [1, 0, 'belt', 0], [2, 0, 'belt', 0], [3, 0, 'vault', 0],
+    [0, 1, 'lumber', 0], [1, 1, 'belt', 0], [2, 1, 'belt', 3],
+    [0, 2, 'drill', 0], [1, 2, 'belt', 0], [2, 2, 'sell', 0]] }, (x, y) => (x === 0 ? (y === 1 ? 'tree' : 'ore') : null));
+  assert.ok(Math.abs(w.store.ore - rate) < 1e-9, `${w.store.ore}`);
+  assert.ok(Math.abs(w.store.wood - NODES.tree.rate * FACTORY.kinds.lumber.mult) < 1e-9);
+  assert.ok(Math.abs(w.gold - rate * RES.ore.sell * FACTORY.sellMult) < 1e-9);
+});
+
+test('컨베이어 끌어서 깔기: 채굴기 방향, 길, 합치기, 재료', () => {
+  const t = setup(), { game, join, teleport, clock } = t;
+  const a = join('끌기');
+  const plain = (i) => { const o = W.parcelOrigin(i); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const k = W.tileAt(o.x + x, o.y + y); if (k === W.T.WATER || k === W.T.MOUNT || W.nodeAtTile(o.x + x, o.y + y)) return false; } return true; };
+  let i = 0; while (!plain(i)) i++;
+  game.parcels.set(i, { o: 'p:' + a.p.id, b: [null, null, null, null], fx: { m: [[0, 0, 'drill', 0], [3, 3, 'vault', 0]], st: {}, t: clock.now } });
+  const c = W.parcelCenter(i); teleport(a, c.x, c.y);
+  a.p.bag = { plank: 100, iron: 100 };
+  const drag = (path) => { clock.advance(1100); a.send({ t: 'fxpath', i, path }); };
+  drag([[0, 0], [0, 1], [0, 2], [0, 3], [1, 3], [2, 3], [3, 3]]);
+  const at = (x, y) => game.parcels.get(i).fx.m.find((q) => q[0] === x && q[1] === y);
+  assert.equal(at(0, 0)[3], 1, a.conn.errs().join('/'));
+  assert.deepEqual([at(0, 3)[3], at(2, 3)[3], at(3, 3)[2]], [0, 0, 'vault']);
+  assert.equal(a.p.bag.iron, 95);
+  drag([[5, 1], [4, 1], [3, 1], [3, 2], [3, 3]]);
+  assert.equal(at(3, 2)[3], 1);
+  drag([[1, 1], [2, 1], [3, 1]]);
+  assert.equal(at(3, 1)[3], 1, '끝 칸은 그대로 (합치기)');
+  drag([[6, 6], [6, 7], [5, 5]]);
+  assert.ok(!at(6, 6), '끊긴 길은 안 됨');
 });
 
 test('가공기는 컨베이어 위에만 설치되고, 치우면 컨베이어가 남는다', () => {

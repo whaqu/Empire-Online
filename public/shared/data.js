@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-23i';
+export const VERSION = '2026-12-23j';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -121,12 +121,12 @@ export const FACTORY = {
   kinds: {
     drill:  { name: '광석 채굴기', icon: '⛏', cost: { stone: 20, plank: 10, iron: 8 }, on: ['rock', 'coal', 'ore'], mult: 0.22, desc: '바위·광맥 위에 놓으면 돌·석탄·철광석을 계속 캐요' },
     lumber: { name: '벌목기',      icon: '🪚', cost: { stone: 10, plank: 6, iron: 4 },  on: ['tree'], mult: 0.2, desc: '나무 위에 놓으면 나무를 계속 베요' },
-    belt:   { name: '컨베이어',    icon: '➡', cost: { plank: 1, iron: 1 }, desc: '받은 것을 화살표 쪽으로 옮겨요' },
+    belt:   { name: '컨베이어',    icon: '➡', cost: { plank: 1, iron: 1 }, desc: '끌어서 길 깔기 · 옆으로 뻗은 줄이 있으면 저절로 나뉘고, 다른 줄에 닿으면 합쳐져요' },
     // onBelt: 깔린 컨베이어 위에 얹는다 (치우면 컨베이어는 남음). conv: 지나가는 per개를 1개로 바꿈, 다른 물건은 그냥 통과
     woodp:  { name: '나무 가공기',   icon: '🪓', cost: { stone: 10, plank: 6, iron: 6 }, onBelt: true, conv: { from: 'wood', to: 'plank', per: 2 }, desc: '컨베이어 위에 설치 · 나무 2 → 목재 1' },
     orep:   { name: '철광석 가공기', icon: '♨', cost: { stone: 30, iron: 8 }, onBelt: true, conv: { from: 'ore', to: 'iron', per: 2 }, desc: '컨베이어 위에 설치 · 철광석 2 → 철 1 (석탄 필요 없음)' },
     ironp:  { name: '철 가공기',     icon: '🔩', cost: { plank: 10, iron: 20 }, onBelt: true, conv: { from: 'iron', to: 'parts', per: 2 }, desc: '컨베이어 위에 설치 · 철 2 → 부품 1' },
-    split:  { name: '분배기',        icon: '🔀', cost: { plank: 4, iron: 4 }, onBelt: true, split: true, desc: '컨베이어 위에 설치 · 들어오는 쪽만 빼고, 4방향 중 이어진 곳으로 똑같이 나눠 보내요' },
+    split:  { name: '분배기',        icon: '🔀', cost: { plank: 4, iron: 4 }, onBelt: true, split: true, hidden: true, desc: '이제는 컨베이어만 이어도 저절로 갈라져요 · 옆에 붙은 상자·판매대·가공기에도 나눠 줘요' },
     saw:    { name: '자동 제재기', icon: '🪵', cost: { stone: 20, plank: 10, iron: 10 }, recipe: { in: { wood: 2 }, out: { plank: 1 }, cycle: 3 }, desc: '나무 2 → 목재 1' },
     smelt:  { name: '자동 제련기', icon: '🔥', cost: { stone: 40, iron: 12 }, recipe: { in: { ore: 2, coal: 1 }, out: { iron: 1 }, cycle: 5 }, desc: '철광석 2 + 석탄 1 → 철 1' },
     asm:    { name: '자동 조립기', icon: '⚙', cost: { plank: 20, iron: 25 }, recipe: { in: { iron: 2, plank: 1 }, out: { parts: 1 }, cycle: 8 }, desc: '철 2 + 목재 1 → 부품 1' },

@@ -9,24 +9,29 @@ const inside = (x, y) => x >= 0 && y >= 0 && x <= 7 && y <= 7;
 // 컨베이어이거나 컨베이어 위에 얹은 것
 export const onBeltLine = (k) => k === 'belt' || !!(FACTORY.kinds[k] && FACTORY.kinds[k].onBelt);
 
-// 분배기가 내보내는 방향들: 4방향 중 '밖으로 가져가는' 쪽 (분배기로 들어오는 쪽만 빼고)
-export function splitOuts(cells, mm) {
-  const [x, y, , d] = mm, out = [];
+// 짐을 내보내는 기계인가 (컨베이어·채굴기·벌목기·가공기·밭)
+const feeder = (k) => onBeltLine(k) || !!(FACTORY.kinds[k] && (FACTORY.kinds[k].on || FACTORY.kinds[k].recipe || FACTORY.kinds[k].field));
+// 컨베이어 칸이 내보내는 방향들. 앞은 늘, 옆·뒤는 '여기서 뻗어 나가는 줄'이면 → 따로 분배기 없이 갈라진다.
+//  · 뻗어 나가는 줄: 반대쪽(바깥)을 가리키거나, 꺾였는데 다른 데서 들어오는 것이 없는 컨베이어
+//  · 옛 분배기(split)는 옆에 붙은 상자·판매대·가공기에도 나눠 준다
+export function beltOuts(cells, mm) {
+  const [x, y, k, d] = mm, out = [];
+  const split = !!FACTORY.kinds[k]?.split;
   for (const q of [d & 3, (d + 1) & 3, (d + 3) & 3, (d + 2) & 3]) {
     const nx = x + DIRS[q][0], ny = y + DIRS[q][1];
     const c = inside(nx, ny) && cells.get(key(nx, ny));
-    if (!c) continue;
+    const fwd = q === (d & 3);
+    if (!c) { if (fwd) out.push(q); continue; }
     const def = FACTORY.kinds[c[2]];
     if (!def || def.on || def.field || def.rail) continue;   // 채굴기·밭·선로는 받지 않음
-    if (def.recipe && (c[3] & 3) === ((q + 2) & 3)) continue; // 분배기로 만들어 보내는 기계
+    const toward = (c[3] & 3) === ((q + 2) & 3);
     if (onBeltLine(c[2])) {
-      if ((c[3] & 3) === ((q + 2) & 3)) continue;            // 분배기 쪽으로 오는 줄
-      if (q !== (d & 3) && (c[3] & 3) !== q) {               // 옆에서 꺾이는 줄: 뒤에서 다른 것이 밀어주면 남의 줄
-        const bx = nx - DIRS[c[3] & 3][0], by = ny - DIRS[c[3] & 3][1];
-        const b = inside(bx, by) && cells.get(key(bx, by));
-        if (b && (onBeltLine(b[2]) || FACTORY.kinds[b[2]].on) && (b[3] & 3) === (c[3] & 3)) continue;
-      }
-    }
+      if (toward) continue;                                  // 이 칸으로 들어오는 줄
+      if (!fwd && (c[3] & 3) !== q && DIRS.some(([dx, dy], to) => {   // 옆에서 꺾이는 줄: 다른 것이 넣고 있으면 남의 줄
+        const bx = nx + dx, by = ny + dy, b = inside(bx, by) && !(bx === x && by === y) && cells.get(key(bx, by));
+        return !!b && feeder(b[2]) && (b[3] & 3) === ((to + 2) & 3);
+      })) continue;
+    } else if (!fwd && (!split || (def.recipe && toward))) continue;
     out.push(q);
   }
   return out;
@@ -41,7 +46,8 @@ export function solve(fx, nodeAt, opts = {}) {
   for (const mm of (fx && fx.m) || []) cells.set(key(mm[0], mm[1]), mm);
   const procs = [...cells.values()].filter((mm) => K[mm[2]] && K[mm[2]].recipe);
   let procOut = new Map();     // 가공기 key → { res, rate }
-  let res;
+  let res, steps = 0;
+  const memo = new Map(), outsOf = (k, c) => memo.get(k) || memo.set(k, beltOuts(cells, c)).get(k);
   // 금고는 4방향: 앞으로 못 간 짐은 옆에 붙은 금고로
   const byVault = (x, y) => DIRS.some(([dx, dy]) => inside(x + dx, y + dy) && cells.get(key(x + dx, y + dy))?.[2] === 'vault');
   for (let pass = 0; pass < 8; pass++) {
@@ -53,7 +59,7 @@ export function solve(fx, nodeAt, opts = {}) {
     const walk = (x, y, r, amt, path) => {
       if (!inside(x, y)) return 0;
       const k = key(x, y), c = cells.get(k);
-      if (!c || path.has(k)) return 0;
+      if (!c || path.has(k) || ++steps > 2000) return 0;   // 갈래가 너무 많으면 거기서 멈춤
       if (onBeltLine(c[2])) {
         const L = load.get(k) || { n: 0, r: {}, o: {} };
         amt = Math.min(amt, FACTORY.beltRate - L.n);
@@ -65,23 +71,29 @@ export function solve(fx, nodeAt, opts = {}) {
         path.add(k);
         const go = (q, v) => walk(x + DIRS[q][0], y + DIRS[q][1], or, v, path);
         let got = 0;
-        if (d.split) {
-          let open = splitOuts(cells, c);
-          // 똑같이 나누고, 못 받은 몫은 받을 수 있는 쪽에 다시 나눈다
-          while (open.length && out - got > 1e-9) {
-            const left = out - got, more = [];
-            let rest = left;
-            open.forEach((q, n) => {
-              const share = rest / (open.length - n), g = go(q, share);
-              rest -= g; got += g;
-              if (g >= share - 1e-9) more.push(q);
-            });
-            if (more.length === open.length) break;
-            open = more;
-          }
-        } else got = go(c[3] & 3, out);
+        let open = outsOf(k, c);
+        // 똑같이 나누고, 못 받은 몫은 받을 수 있는 쪽에 다시 나눈다
+        while (open.length && out - got > 1e-9) {
+          const more = [];
+          let rest = out - got;
+          open.forEach((q, n) => {
+            const share = rest / (open.length - n), g = go(q, share);
+            rest -= g; got += g;
+            if (g >= share - 1e-9) more.push(q);
+          });
+          if (more.length === open.length) break;
+          open = more;
+        }
         if (out - got > 1e-9 && byVault(x, y)) { store[or] = (store[or] || 0) + out - got; got = out; }
         path.delete(k);
+        const stuck = out - got;   // 못 간 몫은 컨베이어 자리를 차지하지 않는다
+        if (stuck > 1e-9) {
+          const back = cv ? stuck * cv.per : stuck;
+          L.n -= back; L.r[r] -= back; L.o[or] -= stuck;
+          if (L.r[r] <= 1e-9) delete L.r[r];
+          if (L.o[or] <= 1e-9) delete L.o[or];
+          if (L.n <= 1e-9) load.delete(k);
+        }
         if (cv) { const M = mach.get(k) || { ok: false, rate: 0, res: or, why: '내보낼 곳 없음' }; if (got > 1e-9) { M.ok = true; M.rate += got; M.why = ''; } mach.set(k, M); }
         return cv ? got * cv.per : got;
       }
@@ -92,6 +104,7 @@ export function solve(fx, nodeAt, opts = {}) {
       return 0;   // 받아 줄 곳 없음 → 막힘
     };
     const emit = (mm, r, rate) => {
+      steps = 0;
       const got = walk(mm[0] + DIRS[mm[3] & 3][0], mm[1] + DIRS[mm[3] & 3][1], r, rate, new Set());
       if (mm[2] === 'field' || rate - got <= 1e-9 || !byVault(mm[0], mm[1])) return got;
       store[r] = (store[r] || 0) + rate - got;
@@ -134,7 +147,7 @@ export function solve(fx, nodeAt, opts = {}) {
     }
     for (const mm of cells.values()) {
       const d = K[mm[2]], k = key(mm[0], mm[1]);
-      if (d && d.onBelt && !mach.has(k)) mach.set(k, d.split ? { ok: load.has(k) && splitOuts(cells, mm).length > 0, why: '' } : { ok: false, why: '재료 기다리는 중' });
+      if (d && d.onBelt && !mach.has(k)) mach.set(k, d.split ? { ok: load.has(k), why: '' } : { ok: false, why: '재료 기다리는 중' });
     }
     res = { store, gold, load, mach };
     if (!changed && pass > 0) break;

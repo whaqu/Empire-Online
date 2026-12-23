@@ -134,7 +134,9 @@ canvas.addEventListener('pointerdown', (e) => {
   if (busy()) return;
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size === 1) { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false }; startHold(e); }
+  if (pointers.size === 1) { drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false }; startHold(e);
+    if (!fp.on && ui.fxe.canDrag()) { const p = groundPick(e.clientX, e.clientY); drag.belt = ui.fxe.dragStart(p.x, p.z); } }
+  else if (drag && drag.belt) { ui.fxe.dragEnd(false); drag.belt = false; }   // 두 손가락이면 깔기 취소
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), zoom: cam.zoom };
@@ -158,6 +160,10 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   if (!drag) return;
+  if (drag.belt) {   // 컨베이어 끌어서 깔기: 화면은 그대로
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { drag.moved = true; const p = groundPick(e.clientX, e.clientY); ui.fxe.dragTo(p.x, p.z); }
+    return;
+  }
   if (drag.lifted) {   // 든 채로 끌기: 화면은 그대로, 놓을 자리만 따라온다
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { const p = groundPick(e.clientX, e.clientY); ui.mover.aim(p.x, p.z); }
     return;
@@ -179,6 +185,8 @@ canvas.addEventListener('pointermove', (e) => {
 const endPointer = (e) => {
   if (!pointers.has(e.pointerId)) return;
   clearTimeout(hold);
+  // 한 칸에서 떼면 그냥 누르기로 처리
+  if (drag && drag.belt) { const laid = ui.fxe.dragEnd(e.type === 'pointerup'); if (!laid && e.type === 'pointerup') drag.moved = false; drag.belt = false; }
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
   if (drag && !drag.moved && !drag.lifted && e.type === 'pointerup' && S.you && document.pointerLockElement !== canvas) {

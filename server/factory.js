@@ -1,7 +1,7 @@
 // 공장 자동화 명령: 기계 놓기·돌리기·치우기·창고 가져가기. Game 에 붙는다.
 // 흐름은 shared/factory.js solve 로 계산하고, 바뀔 때·가져갈 때만 시간만큼 정산한다 (주기 저장 없음 → 행 쓰기 절약).
 import { FACTORY, RES, NODES } from '../public/shared/data.js';
-import { solve, accrue, storeCap } from '../public/shared/factory.js';
+import { solve, accrue, storeCap, DIRS, onBeltLine } from '../public/shared/factory.js';
 import { parcelOrigin, parcelCenter, nodeAtTile, tileAt, T, buildingAt, setMachineAt, parcelIndex } from '../public/shared/world.js';
 
 const clampInt = (v, lo, hi) => (Number.isInteger(v) ? Math.max(lo, Math.min(hi, v)) : null);
@@ -43,6 +43,59 @@ export const factory = {
     return { pc, i };
   },
 
+  // 컨베이어 끌어서 깔기. path = [[x,y], ...] 이웃한 칸들
+  c_fxpath(p, m, now) {
+    const r = this.fxCheck(p, m, now);
+    if (r.err) return r.err;
+    const { pc, i } = r, path = m.path;
+    const ok = (c) => Array.isArray(c) && c.length === 2 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 7);
+    if (!Array.isArray(path) || path.length < 2 || path.length > 64 || !path.every(ok) || new Set(path.map(String)).size !== path.length) return;
+    const dirs = [];
+    for (let k = 1; k < path.length; k++) {
+      const q = DIRS.findIndex(([dx, dy]) => path[k][0] - path[k - 1][0] === dx && path[k][1] - path[k - 1][1] === dy);
+      if (q < 0) return;
+      dirs.push(q);
+    }
+    dirs.push(dirs[dirs.length - 1]);
+    const fx = pc.fx || { m: [], st: {}, t: now }, o = parcelOrigin(i), last = path.length - 1;
+    const at = (x, y) => fx.m.find((mm) => mm[0] === x && mm[1] === y);
+    const add = [], turn = [];
+    for (let k = 0; k <= last; k++) {
+      const [x, y] = path[k], u = at(x, y);
+      if (!u) {
+        const wx = o.x + x + 0.5, wy = o.y + y + 0.5;
+        if (tileAt(wx, wy) === T.WATER || tileAt(wx, wy) === T.MOUNT) return '물·산에는 놓을 수 없어요.';
+        for (const [ax, ay] of [[0, 0], [-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]]) if (buildingAt(wx + ax, wy + ay)) return '건물이 있는 자리예요.';
+        const n = nodeAtTile(o.x + x, o.y + y);
+        if (n && !this.nodeGone(n.id)) return `${NODES[n.kind].name}을(를) 먼저 철거하세요.`;
+        add.push([x, y, 'belt', dirs[k]]);
+        continue;
+      }
+      const def = FACTORY.kinds[u[2]];
+      if (onBeltLine(u[2])) {
+        // 지나가는 칸은 새 방향으로. 시작 칸은 앞이 비어 있을 때(줄 끝)만 돌리고, 끝 칸은 그대로(합치기)
+        if (k === last) continue;
+        if (k === 0 && at(x + DIRS[u[3] & 3][0], y + DIRS[u[3] & 3][1])) continue;
+        turn.push([u, dirs[k]]);
+      } else if (k === 0 && (def.on || def.recipe || def.field)) turn.push([u, dirs[0]]);   // 채굴기에서 끌면 그쪽을 보게
+      else if (k !== last) return `${def.name}이(가) 있는 칸은 지나갈 수 없어요.`;
+    }
+    if (fx.m.length + add.length > FACTORY.maxPerParcel) return `한 땅에 기계는 ${FACTORY.maxPerParcel}개까지예요.`;
+    this.settleFx(i, pc, now);
+    const bp = Math.min((p.bp && p.bp.belt) || 0, add.length), buy = add.length - bp;
+    if (buy) {
+      const cost = Object.fromEntries(Object.entries(FACTORY.kinds.belt.cost).map(([k, v]) => [k, v * buy]));
+      const err = this.payBuild(p, p.nation && this.nations.get(p.nation), pc, cost, 'bag', `컨베이어 ${buy}칸`, now);
+      if (err) return err;
+    }
+    if (bp) { p.bp.belt -= bp; if (!p.bp.belt) delete p.bp.belt; }
+    for (const [u, d] of turn) u[3] = d;
+    fx.m.push(...add);
+    pc.fx = fx;
+    this.mark('pc:' + i); this.mark('p:' + p.id);
+    this.sendTo(p.id, this.me(p));
+    this.sendParcel(i);
+  },
   c_fxput(p, m, now) {
     const r = this.fxCheck(p, m, now);
     if (r.err) return r.err;
