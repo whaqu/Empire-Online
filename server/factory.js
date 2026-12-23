@@ -59,7 +59,7 @@ export const factory = {
     dirs.push(dirs[dirs.length - 1]);
     const fx = pc.fx || { m: [], st: {}, t: now }, o = parcelOrigin(i), last = path.length - 1;
     const at = (x, y) => fx.m.find((mm) => mm[0] === x && mm[1] === y);
-    const add = [], turn = [];
+    const add = [], turn = [], link = [];
     for (let k = 0; k <= last; k++) {
       const [x, y] = path[k], u = at(x, y);
       if (!u) {
@@ -73,10 +73,10 @@ export const factory = {
       }
       const def = FACTORY.kinds[u[2]];
       if (onBeltLine(u[2])) {
-        // 지나가는 칸은 새 방향으로. 시작 칸은 앞이 비어 있을 때(줄 끝)만 돌리고, 끝 칸은 그대로(합치기)
-        if (k === last) continue;
-        if (k === 0 && at(x + DIRS[u[3] & 3][0], y + DIRS[u[3] & 3][1])) continue;
-        turn.push([u, dirs[k]]);
+        // 이미 있는 줄은 끊지 않는다: 앞이 비어 있으면(줄 끝) 돌리고, 아니면 나가는 길을 하나 더한다. 끝 칸은 그대로(합치기)
+        if (k === last || (u[3] & 3) === dirs[k]) continue;
+        const fx2 = x + DIRS[u[3] & 3][0], fy2 = y + DIRS[u[3] & 3][1];
+        if (at(fx2, fy2) || path.some((c) => c[0] === fx2 && c[1] === fy2)) link.push([u, dirs[k]]); else turn.push([u, dirs[k]]);
       } else if (k === 0 && (def.on || def.recipe || def.field)) turn.push([u, dirs[0]]);   // 채굴기에서 끌면 그쪽을 보게
       else if (k !== last) return `${def.name}이(가) 있는 칸은 지나갈 수 없어요.`;
     }
@@ -90,6 +90,7 @@ export const factory = {
     }
     if (bp) { p.bp.belt -= bp; if (!p.bp.belt) delete p.bp.belt; }
     for (const [u, d] of turn) u[3] = d;
+    for (const [u, d] of link) u[4] = (u[4] || 0) | (1 << d);
     fx.m.push(...add);
     pc.fx = fx;
     this.mark('pc:' + i); this.mark('p:' + p.id);
@@ -139,6 +140,7 @@ export const factory = {
     if (!mm) return;
     this.settleFx(r.i, r.pc, now);
     mm[3] = (Number.isInteger(m.d) ? m.d : mm[3] + 1) & 3;
+    if (onBeltLine(mm[2])) mm.length = 4;   // 돌리면 끌어서 이은 갈래는 지움
     this.mark('pc:' + r.i);
     this.sendParcel(r.i);
   },

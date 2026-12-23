@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
 import { FACTORY, NODES, RES } from '../public/shared/data.js';
-import { solve, storeCap } from '../public/shared/factory.js';
+import { solve, storeCap, beltOuts, cellMap } from '../public/shared/factory.js';
 import { setup } from './helpers.js';
 
 test('흐름 계산: 벌목기 → 컨베이어 → 제재기 → 상자, 판매대, 막힘', () => {
@@ -148,6 +148,13 @@ test('컨베이어 끌어서 깔기: 채굴기 방향, 길, 합치기, 재료', 
   assert.equal(at(3, 2)[3], 1);
   drag([[1, 1], [2, 1], [3, 1]]);
   assert.equal(at(3, 1)[3], 1, '끝 칸은 그대로 (합치기)');
+  // 돌아가는 줄 가운데에서 옆 상자로 끌면: 원래 줄은 그대로, 갈래가 생긴다
+  game.parcels.get(i).fx.m.push([1, 4, 'box', 0]);
+  drag([[1, 3], [1, 4]]);
+  assert.equal(at(1, 3)[3], 0);
+  assert.deepEqual(beltOuts(cellMap(game.parcels.get(i).fx), at(1, 3)).sort(), [0, 1]);
+  clock.advance(1100); a.send({ t: 'fxrot', i, x: 1, y: 3, d: 0 });
+  assert.deepEqual(beltOuts(cellMap(game.parcels.get(i).fx), at(1, 3)), [0]);
   drag([[6, 6], [6, 7], [5, 5]]);
   assert.ok(!at(6, 6), '끊긴 길은 안 됨');
 });

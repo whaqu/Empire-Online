@@ -25,8 +25,9 @@ export function beltOuts(cells, mm) {
     const def = FACTORY.kinds[c[2]];
     if (!def || def.on || def.field || def.rail) continue;   // 채굴기·밭·선로는 받지 않음
     const toward = (c[3] & 3) === ((q + 2) & 3);
+    if (onBeltLine(c[2]) && toward) continue;                // 이 칸으로 들어오는 줄
+    if (onBeltLine(k) && ((mm[4] || 0) >> q) & 1) { out.push(q); continue; }   // 손으로 끌어서 이은 길
     if (onBeltLine(c[2])) {
-      if (toward) continue;                                  // 이 칸으로 들어오는 줄
       if (!fwd && (c[3] & 3) !== q && DIRS.some(([dx, dy], to) => {   // 옆에서 꺾이는 줄: 다른 것이 넣고 있으면 남의 줄
         const bx = nx + dx, by = ny + dy, b = inside(bx, by) && !(bx === x && by === y) && cells.get(key(bx, by));
         return !!b && feeder(b[2]) && (b[3] & 3) === ((to + 2) & 3);
