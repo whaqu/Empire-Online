@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-23r';
+export const VERSION = '2026-12-23s';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -113,7 +113,6 @@ export const LAND = {
 export const FACTORY = {
   storeCap: 300,          // 상자 하나당 저장 한도 (자원 합)
   vaultCap: 1000,         // 금고 하나당 저장 한도
-  beltRate: 2.0,          // 컨베이어 한 칸 최대 개/초
   sellMult: 0.85,         // 자동 판매대: 시장 파는 값 × 이 비율
   goldCap: 20000,
   refund: 0.5,

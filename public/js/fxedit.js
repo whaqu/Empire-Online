@@ -35,23 +35,20 @@ export function fxSummary(i, v, scene) {
   const items = Object.entries(st).filter(([, n]) => n >= 1).map(([k, n]) => (k === 'gold' ? `💰 ${Math.floor(n)}골드` : `${RES[k].name} ${Math.floor(n)}`));
   // 이어진 땅은 모두 합친 속도를 보여 준다
   const group = factoryGroup(S.parcels, i), sum = { store: {}, gold: 0 };
-  let full = false;
   for (const j of group) {
     const s = scene.fx.solOf(j);
     for (const [k, r] of Object.entries(s.store)) sum.store[k] = (sum.store[k] || 0) + r;
     sum.gold += s.gold;
-    for (const L of s.load.values()) if (L.n >= FACTORY.beltRate - 0.01) full = true;
   }
   const flow = [...Object.entries(sum.store).map(([k, r]) => `${RES[k].name} ${fmtRate(r)}`), ...(sum.gold ? [`💰 ${fmtRate(sum.gold)}`] : [])];
   const joined = group.length > 1 ? ` · 🔗 이어진 땅 ${group.length}곳 합계` : '';
-  const jam = full ? `<br>⚠ 꽉 찬 컨베이어가 있어요 (한 줄 최대 1분 ${FACTORY.beltRate * 60}개). 줄을 나눠 판매대·상자에 따로 넣어 보세요.` : '';
   const fields = v.fx.m.filter((q) => q[2] === 'field');
   const ripe = fields.filter((q) => q[4] && !(sol.mach.get(q[1] * 8 + q[0]) || {}).auto && fieldGrowth(q, now(), growOf(v)) >= 1).length;
   const rails = v.fx.m.filter((q) => q[2] === 'rail' || q[2] === 'station');
   const railTxt = rails.length ? ` · 🛤 선로 ${rails.length}칸${rails.some((q) => q[2] === 'station') ? ` (역 ${rails.filter((q) => q[2] === 'station').map((q) => (q[4] === 'unload' ? '받기' : '보내기')).join('·')})` : ''}` : '';
   const vault = v.fx.m.some((q) => q[2] === 'vault') ? ` · 🏦 금고 💰 ${Math.floor(vaultGold(v, scene))}골드` : '';
   const farmTxt = fields.length ? ` · 🌾 밭 ${fields.length}칸${ripe ? ` (다 자람 ${ripe})` : ''}` : '';
-  return `🏭 기계 ${v.fx.m.length - fields.length - rails.length}개${vault}${farmTxt}${railTxt}${joined}${flow.length ? ' · ' + flow.join(', ') : ''}${jam}${items.length ? `<br>📦 ${items.join(', ')}` : ''}`;
+  return `🏭 기계 ${v.fx.m.length - fields.length - rails.length}개${vault}${farmTxt}${railTxt}${joined}${flow.length ? ' · ' + flow.join(', ') : ''}${items.length ? `<br>📦 ${items.join(', ')}` : ''}`;
 }
 
 export class FxEdit {

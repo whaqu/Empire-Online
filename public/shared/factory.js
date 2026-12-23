@@ -95,7 +95,6 @@ export function solveGroup(list) {
       if (!c || path.has(k) || ++steps > 6000) return 0;   // 갈래가 너무 많으면 거기서 멈춤
       if (onBeltLine(c[2])) {
         const L = load.get(k) || { n: 0, r: {}, o: {} };
-        amt = Math.min(amt, FACTORY.beltRate - L.n);
         if (amt <= 1e-9) return 0;
         L.n += amt; L.r[r] = (L.r[r] || 0) + amt; load.set(k, L);
         const d = K[c[2]], cv = d.conv && d.conv.from === r ? d.conv : null;

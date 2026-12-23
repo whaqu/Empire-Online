@@ -233,3 +233,13 @@ test('이어진 땅은 어느 쪽에서 계산해도 같은 결과', () => {
   };
   assert.deepEqual(run(a), run(b));
 });
+
+test('컨베이어 한 줄에 상한이 없다: 채굴기를 많이 합쳐도 모두 들어간다', () => {
+  const m = [];
+  for (let y = 0; y < 3; y++) for (let x = 0; x < 7; x++) m.push([x, y * 2, 'drill', 1]);
+  for (let y = 0; y < 3; y++) for (let x = 0; x < 8; x++) m.push([x, y * 2 + 1, 'belt', x === 7 ? 1 : 0]);
+  m.push([7, 2, 'belt', 1], [7, 4, 'belt', 1], [7, 6, 'box', 0]);
+  const sol = solve({ m }, () => 'rock');
+  const each = NODES.rock.rate * FACTORY.kinds.drill.mult;
+  assert.ok(21 * each > 6 && Math.abs(sol.store.stone - 21 * each) < 1e-6, String(sol.store.stone));
+});
