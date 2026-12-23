@@ -50,10 +50,10 @@ test('공장: 숲 땅에 벌목기·컨베이어·상자 놓고 시간 지나면
   a.send({ t: 'fxtake', i: pi });
   const expect = Math.floor(NODES.tree.rate * FACTORY.kinds.lumber.mult * 101);
   assert.ok(Math.abs((a.p.bag.wood || 0) - expect) <= 2, `나무 ${a.p.bag.wood} ≈ ${expect}`);
-  // 치우면 반 돌려받음
+  // 치우면 설계도가 남음
   clock.advance(1100);
   a.send({ t: 'fxdel', i: pi, x: tx + 2, y: ty });
-  assert.equal(a.p.bag.plank, Math.floor(FACTORY.kinds.box.cost.plank * FACTORY.refund));
+  assert.equal(a.p.bp.box, 1);
   assert.equal(game.parcels.get(pi).fx.m.length, 2);
 });
 
@@ -157,6 +157,26 @@ test('컨베이어 끌어서 깔기: 채굴기 방향, 길, 합치기, 재료', 
   assert.deepEqual(beltOuts(cellMap(game.parcels.get(i).fx), at(1, 3)), [0]);
   drag([[6, 6], [6, 7], [5, 5]]);
   assert.ok(!at(6, 6), '끊긴 길은 안 됨');
+});
+
+test('채굴기는 옆으로 뻗은 컨베이어로도 내보낸다 · 기계 옮기기', () => {
+  const rate = NODES.ore.rate * FACTORY.kinds.drill.mult;
+  const s = solve({ m: [[1, 1, 'drill', 0], [1, 2, 'belt', 1], [1, 3, 'box', 0]] }, (x, y) => (x === 1 && y === 1 ? 'ore' : null));
+  assert.ok(Math.abs(s.store.ore - rate) < 1e-9);
+  const t = setup(), { game, join, teleport, clock } = t;
+  const a = join('옮김');
+  const plain = (i) => { const o = W.parcelOrigin(i); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const k = W.tileAt(o.x + x, o.y + y); if (k === W.T.WATER || k === W.T.MOUNT || W.nodeAtTile(o.x + x, o.y + y)) return false; } return true; };
+  let i = 0; while (!plain(i)) i++;
+  game.parcels.set(i, { o: 'p:' + a.p.id, b: [null, null, null, null], fx: { m: [[0, 0, 'box', 0], [2, 2, 'orep', 1], [3, 3, 'belt', 0]], st: {}, t: clock.now } });
+  const c = W.parcelCenter(i); teleport(a, c.x, c.y);
+  const move = (x, y, tx, ty) => { clock.advance(1100); a.send({ t: 'fxmove', i, x, y, tx, ty }); };
+  const at = (x, y) => game.parcels.get(i).fx.m.find((q) => q[0] === x && q[1] === y);
+  move(0, 0, 5, 5);
+  assert.equal(at(5, 5)[2], 'box', a.conn.errs().join('/'));
+  move(2, 2, 3, 3);
+  assert.deepEqual([at(2, 2)[2], at(3, 3)[2], at(3, 3)[3]], ['belt', 'orep', 0]);
+  move(5, 5, 3, 3);
+  assert.equal(at(5, 5)[2], 'box', '있는 칸에는 못 옮김');
 });
 
 test('가공기는 컨베이어 위에만 설치되고, 치우면 컨베이어가 남는다', () => {

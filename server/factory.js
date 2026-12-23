@@ -97,6 +97,35 @@ export const factory = {
     this.sendTo(p.id, this.me(p));
     this.sendParcel(i);
   },
+  // 꾹 눌러 옮기기: (x,y) → (tx,ty). 컨베이어 위 가공기를 빈 컨베이어로 옮기면 가공기만 옮겨 간다
+  c_fxmove(p, m, now) {
+    const r = this.fxCheck(p, m, now);
+    if (r.err) return r.err;
+    const { pc, i } = r, fx = pc.fx, { tx, ty } = m;
+    if (![tx, ty].every((v) => Number.isInteger(v) && v >= 0 && v <= 7) || !fx) return;
+    const mm = fx.m.find((q) => q[0] === m.x && q[1] === m.y);
+    if (!mm || (mm[0] === tx && mm[1] === ty)) return;
+    const def = FACTORY.kinds[mm[2]], to = fx.m.find((q) => q[0] === tx && q[1] === ty);
+    const swap = !!(def.onBelt && to && to[2] === 'belt');
+    if (to && !swap) return '이미 기계가 있는 칸이에요.';
+    if (!to) {
+      const o = parcelOrigin(i), wx = o.x + tx + 0.5, wy = o.y + ty + 0.5;
+      if (tileAt(wx, wy) === T.WATER || tileAt(wx, wy) === T.MOUNT) return '물·산에는 놓을 수 없어요.';
+      for (const [ax, ay] of [[0, 0], [-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]]) if (buildingAt(wx + ax, wy + ay)) return '건물이 있는 자리예요.';
+      const n = nodeAtTile(o.x + tx, o.y + ty), live = n && !this.nodeGone(n.id) ? n : null;
+      if (def.on) { if (!live || !def.on.includes(live.kind)) return `${def.name}은(는) ${def.on.map((k) => NODES[k].name).join('·')} 위에 놓아야 해요.`; }
+      else if (live) return `${NODES[live.kind].name}을(를) 먼저 철거하세요.`;
+    }
+    if (def.rail) this.railSettle(now);
+    this.settleFx(i, pc, now);
+    if (swap) { to[2] = mm[2]; mm[2] = 'belt'; }
+    else {
+      mm[0] = tx; mm[1] = ty;
+      if (onBeltLine(mm[2])) mm.length = 4;   // 끌어서 이은 갈래는 자리가 바뀌면 지움
+    }
+    this.mark('pc:' + i);
+    this.sendParcel(i);
+  },
   c_fxput(p, m, now) {
     const r = this.fxCheck(p, m, now);
     if (r.err) return r.err;
@@ -144,10 +173,9 @@ export const factory = {
     this.mark('pc:' + r.i);
     this.sendParcel(r.i);
   },
-  // 🗑 치우기: 재료 절반 환급 / 📥 보관(c_fxstore): 환급 없이 설계도 한 장
-  c_fxstore(p, m, now) { return this.c_fxdel(p, m, now, true); },
-  c_fxdel(p, m, now, conn) {
-    const keep = conn === true;
+  // 🗑 치우기: 설계도 한 장이 남는다 (다시 놓을 때 재료 대신 씀)
+  c_fxstore(p, m, now) { return this.c_fxdel(p, m, now); },
+  c_fxdel(p, m, now) {
     const r = this.fxCheck(p, m, now);
     if (r.err) return r.err;
     const fx = r.pc.fx, k = fx ? fx.m.findIndex((q) => q[0] === m.x && q[1] === m.y) : -1;
@@ -155,8 +183,7 @@ export const factory = {
     if (fx.m.some((q) => q[2] === 'station' || q[2] === 'rail')) this.railSettle(now);
     this.settleFx(r.i, r.pc, now);
     const def = FACTORY.kinds[fx.m[k][2]];
-    if (keep) { p.bp = p.bp || {}; p.bp[fx.m[k][2]] = (p.bp[fx.m[k][2]] || 0) + 1; }
-    else for (const [rk, v] of Object.entries(def.cost)) { const back = Math.floor(v * FACTORY.refund); if (back) p.bag[rk] = (p.bag[rk] || 0) + back; }
+    p.bp = p.bp || {}; p.bp[fx.m[k][2]] = (p.bp[fx.m[k][2]] || 0) + 1;
     if (def.onBelt) fx.m[k][2] = 'belt';   // 얹은 것만 떼고 컨베이어는 남긴다
     else fx.m.splice(k, 1);
     // 상자가 줄면 넘치는 건 버린다

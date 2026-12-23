@@ -106,7 +106,23 @@ export function solve(fx, nodeAt, opts = {}) {
     };
     const emit = (mm, r, rate) => {
       steps = 0;
-      const got = walk(mm[0] + DIRS[mm[3] & 3][0], mm[1] + DIRS[mm[3] & 3][1], r, rate, new Set());
+      // 채굴기·벌목기·가공기: 화살표 앞 + 여기서 뻗어 나가는 컨베이어 (밭은 앞으로만)
+      let open = [mm[3] & 3], got = 0;
+      if (mm[2] !== 'field') DIRS.forEach(([dx, dy], q) => {
+        const c = inside(mm[0] + dx, mm[1] + dy) && cells.get(key(mm[0] + dx, mm[1] + dy));
+        if (q !== (mm[3] & 3) && c && onBeltLine(c[2]) && (c[3] & 3) === q) open.push(q);
+      });
+      while (open.length && rate - got > 1e-9) {
+        const more = [];
+        let rest = rate - got;
+        open.forEach((q, n) => {
+          const share = rest / (open.length - n), g = walk(mm[0] + DIRS[q][0], mm[1] + DIRS[q][1], r, share, new Set([key(mm[0], mm[1])]));
+          rest -= g; got += g;
+          if (g >= share - 1e-9) more.push(q);
+        });
+        if (more.length === open.length) break;
+        open = more;
+      }
       if (mm[2] === 'field' || rate - got <= 1e-9 || !byVault(mm[0], mm[1])) return got;
       store[r] = (store[r] || 0) + rate - got;
       return rate;

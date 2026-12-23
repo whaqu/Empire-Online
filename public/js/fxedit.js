@@ -106,6 +106,7 @@ export class FxEdit {
     return !!c;
   }
   dragTo(x, z) {
+    if (this.moving) return this.carry(x, z);
     const c = this.cellOf(x, z), path = this.path;
     if (!c || !path) return;
     for (let guard = 0; guard < 16; guard++) {
@@ -129,12 +130,50 @@ export class FxEdit {
   }
   // 손을 뗌 → 두 칸 이상 끌었으면 서버에 보낸다 (true)
   dragEnd(send) {
+    const m = this.moving;
+    if (m) {
+      const go = send && (m.to.x !== m.from.x || m.to.y !== m.from.y) && this.canMove(m.to);
+      this.moving = null;
+      if (go) {
+        this.ui.send({ t: 'fxmove', i: this.i, x: m.from.x, y: m.from.y, tx: m.to.x, ty: m.to.y });
+        this.sel = { x: m.to.x, y: m.to.y };
+      }
+      this.refreshGhost(); this.render(true);
+      return true;
+    }
     const path = this.path;
     this.path = null;
     if (this.scene.fx.edit) this.scene.fx.edit.path = null;
     if (!path || path.length < 2) return false;
     if (send) this.ui.send({ t: 'fxpath', i: this.i, path: path.map((c) => [c.x, c.y]) });
     return true;
+  }
+  // 꾹 눌러 기계 들기 → 끌어서 옮기기. 놓은 뒤에는 방향 버튼이 뜬다
+  lift(x, z) {
+    const c = this.cellOf(x, z), mm = c && this.machineAt(c);
+    if (!mm || this.tool === 'del') return false;
+    this.path = null;
+    this.moving = { from: c, to: c, k: mm[2], d: mm[3] & 3 };
+    this.sel = { x: c.x, y: c.y };
+    navigator.vibrate?.(30);
+    this.carry(x, z); this.render(true);
+    return true;
+  }
+  canMove(c) {
+    const m = this.moving, under = this.machineAt(c);
+    if (c.x === m.from.x && c.y === m.from.y) return true;
+    if (under) return !!FACTORY.kinds[m.k].onBelt && under[2] === 'belt';
+    const k = this.k; this.k = FACTORY.kinds[m.k].onBelt ? 'belt' : m.k;
+    const ok = this.canPut(c);
+    this.k = k;
+    return ok;
+  }
+  carry(x, z) {
+    const c = this.cellOf(x, z), e = this.scene.fx.edit, m = this.moving;
+    if (!c || !e) return;
+    m.to = c;
+    e.path = null; e.sel = this.sel;
+    e.ghost = { x: c.x, y: c.y, k: m.k, d: m.d, ok: this.canMove(c) };
   }
   hover(x, z) {
     if (!this.active) return;
@@ -218,7 +257,7 @@ export class FxEdit {
     if (this.sel && !sm) this.sel = null;
     const picked = sm ? `<div class="fxrow"><b>${FACTORY.kinds[sm[2]].icon} ${FACTORY.kinds[sm[2]].name}</b>
       ${arrows.map((a, d) => `<button class="btn small ${(sm[3] & 3) === d ? 'primary' : ''}" data-f="dir" data-d="${d}">${a}</button>`).join('')}
-      <button class="btn small" data-f="store">📥 보관 (설계도)</button><button class="btn small" data-f="unsel">✖</button></div>` : '';
+      <button class="btn small" data-f="store">🗑 치우기 (설계도)</button><button class="btn small" data-f="unsel">✖</button></div>` : '';
     const html = `<div class="fxhead"><b>🏭 공장 만들기</b><span class="fxsum">${sum}</span>
       <button class="btn small" data-f="take">📦 가져가기</button><button class="btn small primary" data-f="done">완료</button></div>
       ${picked}<div class="fxtools">${tools}</div>

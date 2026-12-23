@@ -124,9 +124,14 @@ function groundPick(cx, cy) {
 // 상점·군사 건물을 꾹 누르면 들어 올린다
 function startHold(e) {
   clearTimeout(hold);
-  if (fp.on || ui.pm.active || ui.fxe.active || ui.bm.active || ui.cmd.active) return;
+  if (fp.on || ui.pm.active || ui.bm.active || ui.cmd.active) return;
   const d = drag;
   hold = setTimeout(() => {
+    if (drag !== d || d.moved || pointers.size !== 1) return;
+    // 공장 기계를 꾹 누르면 들어서 옮긴다 (공장 화면 밖에서는 화면부터 연다)
+    const p = groundPick(e.clientX, e.clientY);
+    if ((ui.fxe.active || (!ui.mover.active && ui.tapMachine(p.x, p.z))) && ui.fxe.lift(p.x, p.z)) { d.belt = true; d.moved = d.carry = true; return; }
+    if (ui.fxe.active) return;
     if (drag === d && !d.moved && pointers.size === 1 && ui.mover.lift(e.clientX, e.clientY, cam, canvas.clientWidth, canvas.clientHeight)) d.lifted = true;
   }, BUILD_MOVE.holdMs);
 }
@@ -186,7 +191,7 @@ const endPointer = (e) => {
   if (!pointers.has(e.pointerId)) return;
   clearTimeout(hold);
   // 한 칸에서 떼면 그냥 누르기로 처리
-  if (drag && drag.belt) { const laid = ui.fxe.dragEnd(e.type === 'pointerup'); if (!laid && e.type === 'pointerup') drag.moved = false; drag.belt = false; }
+  if (drag && drag.belt) { const laid = ui.fxe.dragEnd(e.type === 'pointerup'); if (!laid && !drag.carry && e.type === 'pointerup') drag.moved = false; drag.belt = false; }
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
   if (drag && !drag.moved && !drag.lifted && e.type === 'pointerup' && S.you && document.pointerLockElement !== canvas) {
