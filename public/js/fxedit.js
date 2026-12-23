@@ -7,6 +7,7 @@ import { parcelIndex, parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '..
 import { S, now, myNation } from './state.js';
 import { autoPlan, shopNear } from '../shared/autobuy.js';
 import { goalBtn } from './goal.js';
+import { fxTips } from './fxtips.js';
 
 const ico = (k) => `<i class="ri ri-${k}"></i>`;
 const fmtRate = (r) => (r >= 1 ? r.toFixed(1) : (r * 60).toFixed(0) + '/분').replace(/\.0$/, '') + (r >= 1 ? '/초' : '');
@@ -49,6 +50,7 @@ export class FxEdit {
     this.el = document.createElement('div');
     this.el.id = 'fxbar'; this.el.className = 'hidden';
     document.body.appendChild(this.el);
+    this.hideTip = fxTips(this.el);   // 누르기보다 먼저 붙인다 (꾹 누름은 누르기가 아님)
     this.el.addEventListener('click', (e) => this.click(e));
     window.addEventListener('keydown', (e) => {
       if (!this.active || e.target.tagName === 'INPUT') return;
@@ -69,7 +71,7 @@ export class FxEdit {
     this.ui.toast('컨베이어는 손가락으로 끌어서 깔아요 · 옆으로 뻗으면 갈라지고, 다른 줄에 닿으면 합쳐져요', 'ok');
   }
   close() {
-    this.active = false;
+    this.active = false; this.hideTip();
     this.scene.fx.edit = null; this.scene.fx.ver = -1;
     document.body.classList.remove('fxmode');
     this.el.classList.add('hidden');
@@ -203,7 +205,7 @@ export class FxEdit {
       const pl = this.plan(d);
       const can = bp > 0 || !pl.short || (pl.auto && pl.ok);
       const cost = bp ? `📜 설계도 ${bp}장` : Object.entries(d.cost).map(([r, x]) => `${ico(r)}${x}`).join(' ');
-      return `<button class="fxk ${this.tool === 'put' && this.k === k ? 'on' : ''} ${can ? '' : 'poor'}" data-f="k" data-k="${k}" title="${d.desc} (${n + 1})"><span class="fi">${d.icon}</span><b>${d.name}</b><small>${cost}</small></button>`;
+      return `<button class="fxk ${this.tool === 'put' && this.k === k ? 'on' : ''} ${can ? '' : 'poor'}" data-f="k" data-k="${k}" aria-label="${d.desc} (${n + 1})"><span class="fi">${d.icon}</span><b>${d.name}</b><small>${cost}</small></button>`;
     }).join('');
     const cur = FACTORY.kinds[this.k], cp = this.plan(cur);
     let supply = '';

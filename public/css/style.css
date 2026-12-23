@@ -559,3 +559,9 @@ body.lite #goal { background-color: rgba(24, 20, 17, .92); }
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--ui-line); background: rgba(24,20,16,.92); color: var(--ui-txt); }
 #movebar.hidden { display: none; }
 #movebar .mh { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
+/* 공장 설명 풍선 */
+#fxtip { position: fixed; z-index: 60; width: max-content; max-width: min(260px, calc(100vw - 16px)); box-sizing: border-box; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--ui-line); background: rgba(20,16,12,.97); color: var(--ui-txt); font-size: 12px; line-height: 1.4; pointer-events: none; }
+#fxtip.hidden { display: none; }
+#fxtip p { margin: 3px 0 0; }
+#fxtip em { font-style: normal; color: #ffd36b; margin-right: 4px; }
+#fxbar button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
