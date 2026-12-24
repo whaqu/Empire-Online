@@ -1,6 +1,6 @@
 // 화면 UI (한국어). 판정은 서버가 하고, 여기서는 보여주고 명령만 보낸다.
 import { rankPerms } from '../shared/perms.js';
-import { RideBar } from './travel-ui.js';
+import { RideBar, excTap } from './travel-ui.js';
 import { PlantMode } from './plantmode.js';
 import { PALACE, powerReason, CATCHUP, gatherAmount, gatherSecs, shieldReason, ISLANDS, BOAT, WAR, levelCost, FREEBUILD, WALKIN, WORLD, PLAYER, PLANT, LAND, BAG_TIERS, bagCapFor, RENT, RES, RES_KEYS, NODES, NATION, BUILDINGS, BUILD_KEYS, UNITS, UNIT_KEYS, LEVEL_COST_MULT, NPC, QUESTS, LEVEL, FILL } from '../shared/data.js';
 import { sfx, confetti, banner, coinsFly, floatAt, shake, setMuted, isMuted } from './fx.js';
@@ -299,6 +299,7 @@ export class UI {
 
   // ---------- 탭 선택 ----------
   tap(wx, wy) {
+    if (this.excArm) { excTap(this, wx, wy); return; }
     if (this.mover.active) { this.mover.aim(wx, wy); return; }
     if (this.pm.active) { this.pm.tap(wx, wy); return; }
     if (this.fxe.active) { this.fxe.tap(wx, wy); return; }

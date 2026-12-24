@@ -501,7 +501,7 @@ function perfCheck(dt) {
 // ---------- 루프 ----------
 let last = performance.now();
 let uiTimer = 0, miniTimer = 0, uiStep = 0;
-const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.pm.render(), () => ui.ride.render(), () => ui.bm.render(false), () => ui.hud.tick(), () => { scene.excList = ui.excArm ? ui.excArm.list : null; }, () => trainTick(ui), () => ui.cmd.render(false), () => ui.goal.render()];
+const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.pm.render(), () => ui.ride.render(), () => ui.bm.render(false), () => ui.hud.tick(), () => { scene.excList = ui.excArm && ui.excArm.list.length ? ui.excArm.list : null; }, () => trainTick(ui), () => ui.cmd.render(false), () => ui.goal.render()];
 function loop(ts) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (ts - last) / 1000);

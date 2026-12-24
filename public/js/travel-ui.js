@@ -1,37 +1,46 @@
 // 🐎⛴ 교통 화면: 행동 바(마차 상인·항구), 말 타기/먹이 버튼, 배 도착 알리기. 판정은 서버(ride.js·port.js).
 import { RIDE, HORSE, PORT, RES, PLAYER, EXCAVATOR } from '../shared/data.js';
-import { excPlan } from '../shared/excavator.js';
-import { posAt, parcelIndex } from '../shared/world.js';
+import { excSum, needsClear } from '../shared/excavator.js';
+import { posAt, parcelIndex, parcelCenter } from '../shared/world.js';
 import { MERCHANT, harborList, restedStamina } from '../shared/travel.js';
 import { S, now, myNation, myCan } from './state.js';
 
-// 🚜 서 있는 땅에서 굴착기를 쓰면 치워질 것
-function planHere(p) {
-  const n = myNation(), mine = (v) => v.o === 'p:' + S.you || (!!n && v.o === 'n:' + n.id && myCan('land'));
-  return excPlan(S.parcels, parcelIndex(p.x, p.y), mine, (id) => !!(S.nodes.get(id) || {}).g);
+// 🚜 굴착기: 「쓰기」를 누르면 지도에서 내 땅을 하나씩 눌러 고른다 (ui.excArm = 고르는 중)
+const myLand = (v) => { const n = myNation(); return !!v && (v.o === 'p:' + S.you || (!!n && v.o === 'n:' + n.id && myCan('land'))); };
+const gone = (id) => !!(S.nodes.get(id) || {}).g;
+export function excTap(ui, wx, wy) {
+  const list = ui.excArm.list, i = parcelIndex(wx, wy), v = S.parcels.get(i), k = list.indexOf(i);
+  if (k >= 0) { list.splice(k, 1); return; }   // 다시 누르면 빼기
+  if (!myLand(v)) return ui.toast('내 땅(나라 땅은 땅 권한 필요)만 고를 수 있어요.', 'err');
+  if (!needsClear(i, v, gone)) return ui.toast('이미 다 민 땅이에요.', 'err');
+  const p = ui.myPos(), c = parcelCenter(i);
+  if (Math.hypot(p.x - c.x, p.y - c.y) > EXCAVATOR.reach) return ui.toast('너무 먼 땅이에요. 가까이 가서 골라 주세요.', 'err');
+  if (list.length >= EXCAVATOR.parcels) return ui.toast(`한 대로 ${EXCAVATOR.parcels}곳까지예요. 빼려면 고른 땅을 다시 누르세요.`, 'err');
+  list.push(i);
+}
+// 고르는 중이면 true (다른 행동은 숨김)
+export function excPicking(ui, add) {
+  if (!ui.excArm) return false;
+  if (!S.me.exc) { ui.excArm = null; return false; }
+  const list = ui.excArm.list;
+  if (list.length) {
+    const s = excSum(S.parcels, list, gone);
+    add('excgo', '✅', `땅 ${list.length}곳 밀기`, () => { ui.send({ t: 'excuse', list: [...list] }); ui.excArm = null; }, `나무 ${s.tree} · 바위 ${s.rock} · 광맥 ${s.vein} · 되돌릴 수 없어요`);
+  }
+  add('excno', '✖', '취소', () => { ui.excArm = null; }, list.length ? `${list.length}/${EXCAVATOR.parcels}곳 고름` : `밀 땅을 눌러 고르세요 (최대 ${EXCAVATOR.parcels}곳)`);
+  return true;
 }
 function excActions(add, ui, p) {
-  if (!S.me.exc) { ui.excArm = null; return; }
-  const here = parcelIndex(p.x, p.y), plan = planHere(p);
-  if (ui.excArm && (ui.excArm.i !== here || !plan.ids.length)) ui.excArm = null;   // 자리를 옮기면 취소
-  if (!plan.ids.length) return;
-  const sub = `땅 ${plan.list.length}곳 · 나무 ${plan.tree} · 바위 ${plan.rock}`;
-  if (!ui.excArm) add('exc', '🚜', '굴착기 쓰기', () => { ui.excArm = { i: here, list: plan.list }; }, sub);
-  else {
-    ui.excArm.list = plan.list;
-    add('excgo', '✅', '빨간 테두리 안 치우기', () => { ui.send({ t: 'excuse', i: here }); ui.excArm = null; }, sub + ' · 되돌릴 수 없어요');
-    add('excno', '✖', '취소', () => { ui.excArm = null; });
-  }
+  if (S.me.exc && myLand(S.parcels.get(parcelIndex(p.x, p.y)))) add('exc', '🚜', '굴착기 쓰기', () => { ui.select(null); ui.excArm = { list: [] }; }, `남은 ${S.me.exc}대 · 밀 땅 고르기`);
 }
-
-const cost = (def) => [`국고 ${def.gold}골드`, ...Object.entries(def.res).map(([k, v]) => `${RES[k].name} ${v}`)].join(' · ');
 
 export function travelActions(add, ui, p) {
   const rd = S.me.rd;
   if (Math.hypot(p.x - MERCHANT.x, p.y - MERCHANT.y) <= PLAYER.interactRange) {
     if (!rd) add('horse', '🐎', '말 사기', () => ui.send({ t: 'horsebuy', k: 'horse' }), `마차 상인 · ${RIDE.horse.cost}골드`);
     else if (rd.k === 'horse') add('cart', '🛞', '마차 사기', () => ui.send({ t: 'horsebuy', k: 'cart' }), `마차 상인 · ${RIDE.cart.cost}골드 · 더 멀리`);
-    if (!S.me.exc) add('excbuy', '🚜', '굴착기 빌리기', () => ui.send({ t: 'excbuy' }), `1회용 · ${EXCAVATOR.cost}골드 · 땅 ${EXCAVATOR.parcels}곳 나무·바위 치움`);
+    const have = S.me.exc || 0;
+    for (const k of [1, 5]) if (have + k <= EXCAVATOR.max) add('excbuy' + k, '🚜', `굴착기 ${k}대 빌리기`, () => ui.send({ t: 'excbuy', n: k }), `${EXCAVATOR.cost * k}골드 · 1대 = 땅 ${EXCAVATOR.parcels}곳${have ? ` · 지금 ${have}대` : ''}`);
   }
   excActions(add, ui, p);
   harborList().forEach((h, k) => {

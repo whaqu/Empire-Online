@@ -5,7 +5,7 @@ import { BLOCK_KEYS } from './blocks.js';
 import { isWalkin, walkinGeo } from '../shared/interior.js';
 import { coverOf } from '../shared/palace.js';
 import { shellGeo, shellChimney, millHub } from './furniture.js';
-import { tileAt, T, buildingAt, builtAt, chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
+import { tileAt, T, buildingAt, builtAt, parcelIndex, chunk, posAt, parcelOrigin, slotCenter, parcelCenter, CENTER, CHUNKS_PER_ROW } from '../shared/world.js';
 import { buildModels, hex } from './models.js';
 import { unclash } from './unclash.js';
 import { FORT_ROT } from '../shared/props.js';
@@ -19,6 +19,9 @@ import { defenseModels } from './defmodels.js';
 
 const GRAY = hex('#9a927f');
 const DECOR = ['grass0', 'grass1', 'grassF', 'wild', 'flowerW', 'flowerY', 'flowerR', 'flowerP', 'dandelion', 'clover', 'fern', 'bush', 'bush2', 'pebbles', 'reeds', 'mushroom'];
+// 🚜 굴착기로 민 땅: 덤불·자갈·버섯·고사리는 없다 (짧은 풀과 꽃만)
+const BULKY = new Set(['bush', 'bush2', 'pebbles', 'mushroom', 'fern', 'wild', 'reeds']);
+const bulldozed = (kind, x, y) => BULKY.has(kind) && !!(S.parcels.get(parcelIndex(x, y)) || {}).clr;
 const SOFT = ['grass0', 'grass1', 'grassF', 'wild', 'flowerW', 'flowerY', 'flowerR', 'flowerP', 'dandelion', 'clover', 'fern', 'reeds'];
 const TREES = ['pine0', 'pine1', 'pine2', 'oak0', 'oak1', 'oak2', 'oak3', 'birch', 'stump'];
 const ROCKS = ['rock', 'rockMoss', 'coal', 'ore'];
@@ -212,7 +215,7 @@ export class Scene {
         // 건물 안(바닥·벽)으로 풀·나무가 뚫고 나오지 않게
         // 1인칭: 풀·꽃은 가까운 것만 (멀리 있는 건 안개 속이라 안 보임)
         const dR = cam.decorR ? cam.decorR * cam.decorR : 0;
-        for (const [kind, x, y, rot, s] of ch.decor) if ((!dR || (x - cam.tx) ** 2 + (y - cam.tz) ** 2 < dR) && inPoly(vp, x, y) && !builtAt(x, y)) r.add(m[kind], x, groundH(x, y) - 0.02, y, rot, 1, 1, 1, s);
+        for (const [kind, x, y, rot, s] of ch.decor) if ((!dR || (x - cam.tx) ** 2 + (y - cam.tz) ** 2 < dR) && inPoly(vp, x, y) && !builtAt(x, y) && !bulldozed(kind, x, y)) r.add(m[kind], x, groundH(x, y) - 0.02, y, rot, 1, 1, 1, s);
       }
       for (const d of DECOR) r.upload(m[d]);
       this.nodeVer = -1;

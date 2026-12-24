@@ -4,7 +4,7 @@
 //  - 지휘 모드: 내 군대 목록, 땅을 눌러 목표 → 출격·이리로·돌아오기
 //  - 메뉴 허브: 탭 하나짜리 창 (나·가방·나라·군사·시장·지도·접속자·대화·소식)
 import { trainActions } from './trainride.js';
-import { travelActions } from './travel-ui.js';
+import { travelActions, excPicking } from './travel-ui.js';
 import { powerReason, HAND, shieldReason, PLAYER, NODES, RES, RES_KEYS, CROPS, FACTORY, BUILDINGS, NATION, UNITS, UNIT_KEYS, WAR } from '../shared/data.js';
 import { parcelIndex, parcelInfo, parcelCenter, posAt, CENTER, TOWN_R, islandAt } from '../shared/world.js';
 import { fieldGrowth } from '../shared/factory.js';
@@ -39,6 +39,7 @@ export function computeActions(ui) {
   const p = ui.myPos(), n = myNation();
   const add = (id, icon, label, run, sub = '') => out.push({ id, icon, label, sub, run });
   if (trainActions(ui, add)) return out;   // 기차 타는 중엔 내리기만
+  if (excPicking(ui, add)) return out;   // 🚜 밀 땅 고르는 중
   // 손 방어: 맨 앞 (E)
   const foe = n && raider(n, p);
   if (foe) add('strike', '⚔', '적 물리치기', () => ui.send({ t: 'strike', id: foe.id }), `${foe.nm || ''} ${Object.values(foe.u).reduce((s, v) => s + (v || 0), 0)}명 · 연타`);

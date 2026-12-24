@@ -100,8 +100,7 @@ export function apply(m) {
     case 'clear':   // 🚜 굴착기: 심은 것은 치우고, 자연 나무·바위는 없어진 것으로
       for (const id of m.rm) { removePlanted(id); S.placed.delete(id); S.nodes.delete(id); }
       for (const id of m.gone) S.nodes.set(id, { a: 0, t: m.at, g: 1 });
-      if (m.rm.length) S.plantVer++;
-      S.nodeVer++; break;
+      S.plantVer++; S.nodeVer++; break;   // 보이는 목록을 다시 만든다 (안 그러면 그루터기가 남음)
     case 'mr': S.marches.set(m.m.id, m.m); break;
     case 'mrdel': S.marches.delete(m.id); break;
     case 'ar': { const o = S.armies.get(m.a.id); if (o) { m.a.sx = o.sx; m.a.sy = o.sy; m.a.prevU = o.u; } m.a.recv = performance.now(); S.armies.set(m.a.id, m.a); break; }
