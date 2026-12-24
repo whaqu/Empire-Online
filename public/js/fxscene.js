@@ -3,7 +3,8 @@ import { FACTORY } from '../shared/data.js';
 import { solveGroup, factoryGroup, cellKey, DIRS, beltOuts, cellMap, onBeltLine } from '../shared/factory.js';
 import { parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
 import { machineModels, MACHINE_KEYS, CROP_KEYS, RAIL_KEYS } from './machines.js';
-import { railNet, trainAt } from '../shared/rail.js';
+import { trainAt, carAt, lineWith, CAR_BACK } from '../shared/rail.js';
+import { lines } from './trainride.js';
 import { fieldGrowth } from '../shared/factory.js';
 import { FARM } from '../shared/data.js';
 import { now } from './state.js';
@@ -73,7 +74,7 @@ export class FxView {
     const r = this.r, m = this.m;
     if (this.ver !== S.parcelVer) {
       this.ver = S.parcelVer;
-      this.lines = railNet(S.parcels).filter((l) => l.T);
+      this.lines = lines();
       this.railCells = new Set();
       for (const [i, v] of S.parcels) if (v.fx) { const o = parcelOrigin(i); for (const q of v.fx.m) if (q[2] === 'rail' || q[2] === 'station') this.railCells.add((o.y + q[1]) * 4096 + o.x + q[0]); }
       this.list = [];
@@ -137,21 +138,22 @@ export class FxView {
         }
       }
     }
-    // 기차: 노선마다 한 대 (기관차 + 화차 둘). 위치는 시각으로 정해짐 → 모두에게 같게 보임
+    // 기차: 노선마다 한 대 (기관차 + 객차 + 화차). 위치는 시각으로 정해짐 → 모두에게 같게 보임
     this.smoke = [];
+    const meNow = S.players.get(S.you), mine = meNow && meNow.tr;
     for (const line of this.lines || []) {
-      const tr = trainAt(line, Date.now() / 1000);
-      if (!tr || !inView(tr.x, tr.y)) continue;
-      const P = line.path, n = P.length;
-      // 경로 위 s 위치 → 점 (고리 모양으로 감김)
-      const sOf = tr.k + (tr.stop ? 0 : Math.hypot(tr.x - P[tr.k][0], tr.y - P[tr.k][1]));
-      const at = (sv) => { sv = ((sv % (n - 1)) + (n - 1)) % (n - 1); const k = Math.floor(sv), f = sv - k, a = P[k], b = P[Math.min(n - 1, k + 1)]; return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, ang: Math.atan2(b[0] - a[0], b[1] - a[1]) }; };
-      const v0 = S.parcels.get(line.stations[0].st.i), tc = col(line.stations[0].st.i);
-      const loc = at(sOf), lgy = groundH(loc.x, loc.y);
-      r.add(m.loco, loc.x, lgy + 0.06, loc.y, loc.ang, tc[0], tc[1], tc[2], 1);
-      for (let w = 1; w <= 2; w++) { const q = at(sOf - w * 1.45); r.add(m.wagon, q.x, groundH(q.x, q.y) + 0.06, q.y, q.ang, tc[0], tc[1], tc[2], 1); }
-      this.smoke.push([loc.x + Math.sin(loc.ang) * 0.65, lgy + 1.35, loc.y + Math.cos(loc.ang) * 0.65, tr.stop ? 0.4 : 0.7, 1.4]);
-      void v0;
+      const tr = trainAt(line, now() / 1000);
+      if (!tr) continue;
+      const coach = carAt(line, tr, CAR_BACK.coach);
+      // 내가 탄 기차는 어느 쪽을 보든 늘 그린다
+      if (!(mine && lineWith([line], mine)) && !inView(tr.x, tr.y) && !inView(coach.x, coach.y)) continue;
+      const tc = col(line.stations[0].st.i), lgy = groundH(tr.x, tr.y), loc = carAt(line, tr, 0);
+      const ang = tr.stop ? tr.ang : loc.ang;
+      r.add(m.loco, tr.x, lgy + 0.06, tr.y, ang, tc[0], tc[1], tc[2], 1);
+      r.add(m.coach, coach.x, groundH(coach.x, coach.y) + 0.06, coach.y, coach.ang, tc[0], tc[1], tc[2], 1);
+      const w = carAt(line, tr, CAR_BACK.wagon);
+      r.add(m.wagon, w.x, groundH(w.x, w.y) + 0.06, w.y, w.ang, tc[0], tc[1], tc[2], 1);
+      this.smoke.push([tr.x + Math.sin(ang) * 0.65, lgy + 1.35, tr.y + Math.cos(ang) * 0.65, tr.stop ? 0.4 : 0.7, 1.4]);
     }
     // 편집: 칸 표시와 미리보기
     const e = this.edit;

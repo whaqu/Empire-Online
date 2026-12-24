@@ -1,4 +1,5 @@
 // Empire Online 클라이언트 진입점
+import { rideView, trainTick } from './trainride.js';
 import './nozoom.js';
 import { layoutUI, overlaps } from './layout.js';
 import { WORLD, PLAYER, USAGE, BUILD_MOVE } from '../shared/data.js';
@@ -254,6 +255,7 @@ function steer(t) {
   if (!me || !me.mv) return;
   let d = wantedDir();
   const tn = now();
+  if (me.tr) { self = null; sentDir = null; S.self = null; return; }   // 기차 타는 중
   if (me.mv.sh && posAt(me.mv, tn).moving) { self = null; sentDir = null; S.self = null; return; }   // 배 타고 가는 중
   if (self && me.mv !== self.mv) self = null;   // 서버가 자리를 바로잡았거나 순간이동 → 거기서부터
   const p = self || posAt(me.mv, tn);
@@ -349,7 +351,7 @@ ui.goIn = goIn;   // 들어가기는 행동 바(E)가 맡음
 const eyeBtn = document.createElement('button');
 eyeBtn.id = 'eyebtn'; eyeBtn.className = 'btn'; eyeBtn.textContent = '👁'; eyeBtn.title = '1인칭 보기 (V)';
 document.body.appendChild(eyeBtn);
-const toggleFp = () => { fp.manual = !fp.manual; if (fp.manual) { fp.on = true; requestLock(); } eyeBtn.classList.toggle('on', fp.manual); ui.toast(fp.manual ? '1인칭 보기 (V로 되돌리기)' : '쿼터뷰로 돌아왔어요'); };
+const toggleFp = () => { const p = S.players.get(S.you); if (p && p.tr) { fp.trainOut = !fp.trainOut; fp.head = null; ui.toast(fp.trainOut ? '밖에서 보기 (👁 로 객차 안)' : '객차 안'); return; } fp.manual = !fp.manual; if (fp.manual) { fp.on = true; requestLock(); } eyeBtn.classList.toggle('on', fp.manual); ui.toast(fp.manual ? '1인칭 보기 (V로 되돌리기)' : '쿼터뷰로 돌아왔어요'); };
 eyeBtn.addEventListener('click', toggleFp);
 window.addEventListener('keydown', (e) => { if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.metaKey && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && !(inter && inter.active) && !fb.active) toggleFp(); });
 function doorPrompt() {
@@ -427,7 +429,10 @@ function underRoof(x, y) {
 function fpFrame(dt, ts) {
   const me = S.players.get(S.you);
   if (!me || me.sx === undefined) { fp.on = false; fp.k = 0; return false; }
-  const want = fp.manual || underRoof(me.sx, me.sy);
+  // 기차에 타면 객차 안에 앉은 1인칭 (👁 로 밖에서 보기)
+  const ride = me.tr ? rideView(me.tr) : null;
+  if (!me.tr) { fp.trainOut = false; fp.head = null; }
+  const want = ride ? !fp.trainOut : fp.manual || underRoof(me.sx, me.sy);
   if (want && !fp.on && fp.k === 0) {
     // 들어온 방향을 바라보며 시작
     const dx = me.mv.tx - me.mv.fx, dz = me.mv.ty - me.mv.fy;
@@ -439,9 +444,17 @@ function fpFrame(dt, ts) {
   scene.hideMe = fp.k > 0.6 || (inter && inter.active);
   if (fp.k === 0) return false;
   const e = fp.k * fp.k * (3 - 2 * fp.k);
-  const gy = groundH(me.sx, me.sy), eyeY = gy + 1.62 * WALKIN.scale;
+  let px = me.sx, pz = me.sy, eyeY = groundH(px, pz) + 1.62 * WALKIN.scale;
+  if (ride) {
+    const h = Math.PI - ride.ang;   // 가는 방향. 모퉁이에선 부드럽게 함께 돈다
+    if (fp.head === null || fp.head === undefined) { fp.head = h; fp.yaw = h; fp.pitch = -0.14; }
+    const turn = Math.atan2(Math.sin(h - fp.head), Math.cos(h - fp.head)) * Math.min(1, dt * 5);
+    fp.head += turn; fp.yaw += turn;
+    px = ride.x - Math.sin(fp.head) * 0.78; pz = ride.y + Math.cos(fp.head) * 0.78;
+    eyeY = groundH(ride.x, ride.y) + 0.06 + 1.02;
+  }
   const cp = Math.cos(fp.pitch);
-  const fe = [me.sx, eyeY, me.sy], ft = [me.sx + Math.sin(fp.yaw) * cp, eyeY + Math.sin(fp.pitch), me.sy - Math.cos(fp.yaw) * cp];
+  const fe = [px, eyeY, pz], ft = [px + Math.sin(fp.yaw) * cp, eyeY + Math.sin(fp.pitch), pz - Math.cos(fp.yaw) * cp];
   const d = cam.dir(), D0 = 70, it = [cam.tx, cam.ty || 0, cam.tz];
   const ie = [it[0] + d[0] * D0, it[1] + d[1] * D0, it[2] + d[2] * D0], ifov = 2 * Math.atan(cam.zoom / D0);
   const L = (a, b) => [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e];
@@ -480,7 +493,7 @@ function perfCheck(dt) {
 // ---------- 루프 ----------
 let last = performance.now();
 let uiTimer = 0, miniTimer = 0, uiStep = 0;
-const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.pm.render(), () => ui.ride.render(), () => ui.bm.render(false), () => ui.hud.tick(), () => ui.cmd.render(false), () => ui.goal.render()];
+const UI_STEPS = [() => ui.updateHud(), () => layoutUI(), () => ui.renderCtx(), () => { if (ui.panel) ui.renderPanel(false); }, () => ui.fxe.render(false), () => ui.pm.render(), () => ui.ride.render(), () => ui.bm.render(false), () => ui.hud.tick(), () => trainTick(ui), () => ui.cmd.render(false), () => ui.goal.render()];
 function loop(ts) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (ts - last) / 1000);

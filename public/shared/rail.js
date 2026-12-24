@@ -73,3 +73,33 @@ export function trainAt(line, t) {
   const L = P[P.length - 1];
   return { x: L[0], y: L[1], ang: 0, stop: true, k: P.length - 1 };
 }
+
+// ---------- 사람 타기 ----------
+export const CAR_BACK = { coach: 2.1, wagon: 3.9 };   // 기관차에서 뒤로 몇 칸
+// 그 역(세상 칸 {x,y})이 있는, 기차가 다니는 노선
+export const lineWith = (lines, st) => lines.find((l) => l.T && l.stations.some((s) => s.x === st.x && s.y === st.y));
+// 기관차가 back 칸 앞서 갈 때 그 뒤 칸(객차·화차)의 자리와 방향. tr = trainAt 결과
+export function carAt(line, tr, back) {
+  const P = line.path, n = P.length - 1;
+  let s = tr.k + (tr.stop ? 0 : Math.hypot(tr.x - P[tr.k][0], tr.y - P[tr.k][1])) - back;
+  s = ((s % n) + n) % n;
+  const k = Math.floor(s), f = s - k, a = P[k], b = P[k + 1];
+  return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, ang: Math.atan2(b[0] - a[0], b[1] - a[1]) };
+}
+// 지금(±1초) 기차가 서 있는 역
+export function stopStation(line, t) {
+  for (const d of [0, -1, 1]) {
+    const tr = trainAt(line, t + d);
+    const s = tr && tr.stop && line.stations.find((q) => q.x + 0.5 === tr.x && q.y + 0.5 === tr.y);
+    if (s) return { x: s.x, y: s.y };
+  }
+  return null;
+}
+// 그 역에 기차가 서기까지 남은 초 (서 있으면 0)
+export function arriveIn(line, st, t) {
+  for (let d = 0; d <= line.T + 1; d += 0.5) {
+    const tr = trainAt(line, t + d);
+    if (tr && tr.stop && tr.x === st.x + 0.5 && tr.y === st.y + 0.5) return d;
+  }
+  return line.T;
+}

@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-23t';
+export const VERSION = '2026-12-24a';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -144,7 +144,7 @@ export const FACTORY = {
 // 철도: 선로(rail)·역(station)은 공장 칸. 여러 땅(내 땅·우리 나라 땅)에 걸쳐 이어질 수 있다.
 // 이어진 선로에 역이 2개 이상이면 기차 한 대가 역을 차례로 왕복한다.
 // '보내기' 역은 그 땅 창고 물건을 싣고, '받기' 역은 내려서 그 땅 창고에 넣는다 (초당 cap/한 바퀴 시간).
-export const RAIL = { speed: 3.2, dwell: 4, cap: 60, stationCap: 200 };
+export const RAIL = { speed: 3.2, dwell: 8, cap: 60, stationCap: 200, reach: 3.5 };   // reach: 역에서 이만큼 가까우면 탈 수 있음
 
 // 나무·바위는 지나갈 수 없다 (몸통 반지름, 타일)
 export const NODE_BLOCK = { tree: 0.3, rock: 0.42, coal: 0.42, ore: 0.42 };

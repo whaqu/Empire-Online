@@ -10,6 +10,7 @@ import { buildModels, hex } from './models.js';
 import { unclash } from './unclash.js';
 import { FORT_ROT } from '../shared/props.js';
 import { WATER_Y, ChunkJob, chunksAround, groundH, resetCorners } from './terrain.js';
+import { rideView } from './trainride.js';
 import { S, now, nodeAmount } from './state.js';
 import { FxView } from './fxscene.js';
 import { boatModels } from './boats.js';
@@ -367,6 +368,7 @@ export class Scene {
       p.rot = (p.rot || 0) + dr * Math.min(1, dt * 12);
       p.wy = groundH(p.sx, p.sy);
       if (p.in) continue;   // 건물 안에 있는 사람은 밖에서 보이지 않는다
+      if (p.tr) { const v = rideView(p.tr); if (v) { p.sx = v.x; p.sy = v.y; p.wy = groundH(v.x, v.y); continue; } }   // 객차 안
       if (this.view && !inPoly(this.view, p.sx, p.sy)) continue;
       const col = p.n ? this.colorOf(p.n) : hex('#8f7f62');
       // 물 위 = 배를 탄 사람: 배가 물결에 흔들리고, 사람은 앉아 있다 (1인칭이어도 내 배는 보인다)

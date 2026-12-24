@@ -50,6 +50,7 @@ export const ride = {
     this.toast(p.id, `${m.k === 'cart' ? '🛞' : '🐎'} ${def.name}을(를) 샀어요! 「타기」를 눌러 보세요.`);
   },
   c_mount(p, m, now, conn) {
+    if (conn.att.tr) return '기차에서 내린 뒤에 할 수 있어요.';
     if (!p.ride) return '말이 없어요. 마을 동쪽 마차 상인에게서 살 수 있어요.';
     if (!m.on) { this.dismount(p, now); return; }
     if (p.mount) return;

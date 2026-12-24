@@ -424,6 +424,7 @@ export class Game {
     const p = this.players.get(pid);
     for (const [id, t] of this.trades) if (t.from === pid || t.to === pid) this.trades.delete(id);
     this.settleSail(p, conn, now, true);
+    this.leaveTrain(p, conn, now, true);
     this.dismount(p, now);
     p.lastIn = conn.att.in ? { i: conn.att.in.i, s: conn.att.in.s } : null;
     this.leaveBuilding(p, conn);
@@ -448,7 +449,7 @@ export class Game {
   pubPlayer(pid) {
     const p = this.players.get(pid);
     const c = this.online.get(pid);
-    return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in), ...(p.mount ? { rk: p.ride } : {}), ...(p.ai ? { ai: 1 } : {}) };
+    return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in), tr: (c && c.att.tr) || null, ...(p.mount ? { rk: p.ride } : {}), ...(p.ai ? { ai: 1 } : {}) };
   }
   me(p) {
     return { t: 'me', bp: p.bp || {}, id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null, sl: this.slaveOf(p), rest: Math.round(p.rest || 0), rd: this.rideInfo(p, this.now || Date.now()), nor: p.noRide ? 1 : 0 };
@@ -557,6 +558,7 @@ export class Game {
     conn.lastMove = now;
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) return;
     if (!this.settleSail(p, conn, now)) return;   // 배를 타는 중엔 못 움직인다
+    if (conn.att.tr) { if (!this.lineNow(conn.att.tr)) this.leaveTrain(p, conn, now, true); return; }   // 기차 타는 중
     this.settleGather(p, conn, now);
     let pos = posAt(conn.att.mv, now);
     // 브라우저가 알려 준 현재 위치(px,py)를 검증해서 받아들인다. 한도를 넘으면 서버 위치로 되돌린다.
@@ -612,11 +614,13 @@ export class Game {
     }
     this.settleGather(p, conn, now);
     conn.tpAt = now;
-    conn.att.sail = null; conn.att.rp = [best.x, best.y];
+    const rode = conn.att.tr;
+    conn.att.sail = null; conn.att.tr = null; conn.att.rp = [best.x, best.y];
     conn.att.mv = { fx: best.x, fy: best.y, tx: best.x, ty: best.y, t0: now, sp: PLAYER.speed };
     conn.saveAtt();
     conn.send({ t: 'fix', tp: 1, mv: conn.att.mv });
     this.broadcast({ t: 'mv', id: p.id, mv: conn.att.mv, tp: 1 }, p.id);
+    if (rode) this.broadcast({ t: 'pl', p: this.pubPlayer(p.id) });
   }
 
   // ---------- 채집 ----------
@@ -631,6 +635,7 @@ export class Game {
   }
 
   c_gather(p, m, now, conn) {
+    if (conn.att.tr) return '기차에서 내린 뒤에 할 수 있어요.';
     if (conn.att.in) return '건물 안에서는 채집할 수 없어요.';
     const id = m.node;
     const nd = nodeById(id);
@@ -764,6 +769,7 @@ export class Game {
   }
 
   c_enter(p, m, now, conn) {
+    if (conn.att.tr) return '기차에서 내린 뒤에 할 수 있어요.';
     const pc = this.parcels.get(m.i), b = pc && pc.b[m.s];
     if (!b) return;
     if (!this.canEnter(p, pc, b, now)) return '들어갈 수 없는 건물이에요.';

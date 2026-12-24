@@ -1,13 +1,58 @@
 // 철도 화물: '보내기' 역 땅 창고 → '받기' 역 땅 창고. 기차 한 바퀴(T초)에 RAIL.cap 개씩.
 // 주기 저장 없음: 철도에 걸린 땅을 누가 건드릴 때(railSettle) 지난 시간만큼 한꺼번에 옮긴다.
-import { RAIL, RES } from '../public/shared/data.js';
-import { railNet } from '../public/shared/rail.js';
+import { RAIL, RES, PLAYER } from '../public/shared/data.js';
+import { railNet, trainAt, lineWith, stopStation } from '../public/shared/rail.js';
+import { posAt, freeNear } from '../public/shared/world.js';
 import { storeCap } from '../public/shared/factory.js';
 
 export const rail = {
   railNetCached() {
     if (this.railVer !== this.parcelEpoch || !this.railLines) { this.railLines = railNet(this.parcels); this.railVer = this.parcelEpoch; }
     return this.railLines;
+  },
+  // 🚂 기차 타기: 역 곁에서, 기차가 서 있을 때. 누구나 무료. 타는 동안 conn.att.tr = 탄 역
+  lineNow(st) {
+    this.parcelEpoch = (this.parcelEpoch || 0) + 1;
+    return lineWith(this.railNetCached(), st);
+  },
+  c_board(p, m, now, conn) {
+    if (conn.att.in || conn.att.sail || conn.att.tr) return;
+    if (!Number.isInteger(m.x) || !Number.isInteger(m.y)) return;
+    const st = { x: m.x, y: m.y }, line = this.lineNow(st);
+    if (!line) return '기차가 다니지 않는 역이에요. 같은 선로에 역이 둘 이상이어야 해요.';
+    const pos = posAt(conn.att.mv, now);
+    if (Math.hypot(pos.x - st.x - 0.5, pos.y - st.y - 0.5) > RAIL.reach) return '역에 더 가까이 가야 탈 수 있어요.';
+    const at = stopStation(line, now / 1000);
+    if (!at || at.x !== st.x || at.y !== st.y) return '기차가 아직 안 왔어요.';
+    this.settleGather(p, conn, now);
+    this.dismount(p, now);
+    conn.att.tr = st;
+    conn.saveAtt();
+    this.broadcast({ t: 'pl', p: this.pubPlayer(p.id) });
+  },
+  c_alight(p, m, now, conn) {
+    if (!this.leaveTrain(p, conn, now)) return '기차가 역에 섰을 때 내릴 수 있어요.';
+  },
+  // 내려놓기. force(접속 끊김·선로 없어짐)면 달리는 중에도 가장 가까운 역에
+  leaveTrain(p, conn, now, force = false) {
+    const tr = conn.att && conn.att.tr;
+    if (!tr) return true;
+    const line = this.lineNow(tr);
+    let at = line && stopStation(line, now / 1000);
+    if (!at && line && !force) return false;
+    if (!at && line) {
+      const q = trainAt(line, now / 1000), d = (s) => Math.hypot(s.x - q.x, s.y - q.y);
+      at = line.stations.reduce((a, b) => (d(b) < d(a) ? b : a));
+    }
+    at = at || tr;
+    const q = freeNear(at.x + 0.5, at.y + 0.5);
+    conn.att.tr = null;
+    conn.att.mv = { fx: q.x, fy: q.y, tx: q.x, ty: q.y, t0: now, sp: PLAYER.speed };
+    conn.att.rp = [q.x, q.y];
+    conn.saveAtt();
+    conn.send({ t: 'fix', tp: 1, mv: conn.att.mv });
+    this.broadcast({ t: 'pl', p: this.pubPlayer(p.id) });
+    return true;
   },
   // 역 보내기/받기 바꾸기
   c_stmode(p, m, now) {

@@ -29,6 +29,7 @@ export const port = {
     if (lv === 0 && islandAt(c.x, c.y) === ISLANDS[m.k]) this.toast(p.id, `⚓ 이제 바다 건너 육지 항구 근처(${PORT.landR}칸 안)에도 나라 땅을 살 수 있어요.`);
   },
   c_sail(p, m, now, conn) {
+    if (conn.att.tr) return '기차에서 내린 뒤에 할 수 있어요.';
     const h = harborList()[m.k];
     if (!h || conn.att.in || conn.att.sail) return;
     const lv = this.portLevel(m.k);

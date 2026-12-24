@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
 import { RAIL } from '../public/shared/data.js';
-import { railNet } from '../public/shared/rail.js';
+import { railNet, lineWith, stopStation } from '../public/shared/rail.js';
 import { setup } from './helpers.js';
 
 test('철도: 선로·역 두 개면 기차가 다니고, 보내기 역 창고 → 받기 역 창고', () => {
@@ -49,4 +49,44 @@ test('철도 화물: 다른 땅으로 실어 나름', () => {
   a.send({ t: 'fxtake', i: pi + 1 });
   assert.ok(Math.abs((a.p.bag.wood || 0) - RAIL.cap) <= 1, `한 바퀴에 ${RAIL.cap}개 → ${a.p.bag.wood}`);
   assert.ok(game.parcels.get(pi).fx.st.wood <= 100 - RAIL.cap + 1);
+});
+
+test('기차 타기: 역에 섰을 때 타고 내린다, 타는 중엔 못 걷고, 끊기면 역에 내려 준다', () => {
+  const t = setup(); const { game, join, teleport, clock } = t;
+  const a = join('승객');
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res) || game.parcels.has(pi)) pi++;
+  const o = W.parcelOrigin(pi);
+  let row = -1;
+  for (let y = 0; y < 8 && row < 0; y++) { let ok = true; for (let x = 0; x < 8; x++) if (!W.walkable(o.x + x + 0.5, o.y + y + 0.5)) ok = false; if (ok) row = y; }
+  game.parcels.set(pi, { o: 'p:' + a.p.id, b: [null, null, null, null], fx: { m: [[0, row, 'station', 0, 'load', clock.now], ...[1, 2, 3, 4, 5, 6].map((x) => [x, row, 'rail', 0]), [7, row, 'station', 0, 'unload', clock.now]], st: {}, t: clock.now } });
+  const line = lineWith(railNet(game.parcels), { x: o.x, y: o.y + row });
+  assert.ok(line);
+  const st = { x: o.x, y: o.y + row }, far = { x: o.x + 7, y: o.y + row };
+  const waitFor = (s) => { let n = 0; while (!(stopStation(line, clock.now / 1000)?.x === s.x) && n++ < 400) clock.advance(500); };
+  const gone = () => { let n = 0; while (stopStation(line, clock.now / 1000) && n++ < 400) clock.advance(500); };
+  teleport(a, st.x + 0.5, st.y + 0.5);
+  gone();
+  a.send({ t: 'board', x: st.x, y: st.y });
+  assert.match(a.conn.errs().at(-1), /아직/);
+  waitFor(st);
+  a.send({ t: 'board', x: st.x, y: st.y });
+  assert.deepEqual(a.conn.att.tr, st, a.conn.errs().join('/'));
+  assert.deepEqual(a.conn.last('pl').p.tr, st);
+  const mv = JSON.stringify(a.conn.att.mv);
+  a.send({ t: 'move', x: st.x + 3, y: st.y + 0.5, tx: st.x + 3, ty: st.y + 0.5 });
+  assert.equal(JSON.stringify(a.conn.att.mv), mv, '타는 중엔 안 움직임');
+  gone(); clock.advance(1500);
+  if (!stopStation(line, clock.now / 1000)) { a.send({ t: 'alight' }); assert.ok(a.conn.att.tr, '달리는 중엔 못 내림'); }
+  waitFor(far);
+  a.send({ t: 'alight' });
+  assert.equal(a.conn.att.tr, null);
+  assert.ok(Math.hypot(a.conn.att.mv.fx - far.x - 0.5, a.conn.att.mv.fy - far.y - 0.5) < 4, '건너편 역에 내림');
+  // 타고 있다가 접속이 끊기면 가까운 역에 내려 저장
+  waitFor(far);
+  a.send({ t: 'board', x: far.x, y: far.y });
+  gone();
+  const p = a.p;
+  game.close(a.conn, clock.now);
+  assert.equal(a.conn.att.tr, null);
+  assert.ok([st, far].some((s) => Math.hypot(p.x - s.x - 0.5, p.y - s.y - 0.5) < 4));
 });
