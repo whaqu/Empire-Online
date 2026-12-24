@@ -332,8 +332,8 @@ export function machineModels() {
   {
     const b = new B();
     const BLK = hex('#25272b'), IRON = hex('#a52a24'), PANEL = hex('#6b3f22'), PANEL2 = hex('#8a5a33'), VELVET = hex('#9c2f36'), VELVET2 = hex('#7a232a'), CEIL = hex('#efe4c8'), LAMP = hex('#ffe3a0');
-    const W = 0.46, H = 1.05, LOW = 0.3;   // 반폭, 앞뒤 반길이, 바닥
-    for (const z of [-0.72, 0.72]) { b.box(0, 0.12, z, 0.7, 0.08, 0.46, BLK); for (const dz of [-0.14, 0.14]) for (const sx of [-1, 1]) b.hcyl(sx * 0.33, 0.14, z + dz, 0.11, 0.05, IRON, 0, 12).hcyl(sx * 0.36, 0.14, z + dz, 0.035, 0.03, STEELL, 0, 6); }
+    const W = 0.46, H = 1.5, LOW = 0.3;   // 반폭, 앞뒤 반길이, 바닥
+    for (const z of [-1.05, 1.05]) { b.box(0, 0.12, z, 0.7, 0.08, 0.46, BLK); for (const dz of [-0.14, 0.14]) for (const sx of [-1, 1]) b.hcyl(sx * 0.33, 0.14, z + dz, 0.11, 0.05, IRON, 0, 12).hcyl(sx * 0.36, 0.14, z + dz, 0.035, 0.03, STEELL, 0, 6); }
     b.box(0, 0.2, 0, 0.9, 0.08, H * 2 + 0.06, BLK);
     for (let k = 0; k < 8; k++) b.box(-W + 0.0575 + k * 0.115, 0.28, 0, 0.11, 0.02, H * 2, k % 2 ? WOOD : WOODL);   // 마루
     b.box(0, 0.301, 0, 0.26, 0.004, H * 2 - 0.1, VELVET2).box(0, 0.303, 0, 0.2, 0.004, H * 2 - 0.14, VELVET);   // 통로 깔개
@@ -342,12 +342,12 @@ export function machineModels() {
       b.box(sx * W, LOW, 0, 0.05, 0.42, H * 2, PANEL).box(sx * (W + 0.028), 0.56, 0, 0.008, 0.09, H * 2 - 0.02, TEAM).box(sx * (W + 0.03), 0.66, 0, 0.008, 0.02, H * 2 - 0.04, BRASS);
       b.box(sx * (W - 0.02), 0.72, 0, 0.07, 0.035, H * 2, WOODL);
       b.box(sx * W, 1.34, 0, 0.05, 0.16, H * 2, PANEL).box(sx * (W - 0.028), 1.37, 0, 0.008, 0.025, H * 2 - 0.02, BRASS);
-      for (const z of [-H + 0.04, -0.52, 0, 0.52, H - 0.04]) b.box(sx * W, 0.72, z, 0.055, 0.64, 0.07, PANEL2).box(sx * (W - 0.03), 0.72, z, 0.008, 0.62, 0.016, BRASS);
-      for (const z of [-0.78, -0.26, 0.26, 0.78]) for (const e of [-1, 1]) b.box(sx * (W - 0.035), 0.98, z + e * 0.19, 0.02, 0.36, 0.06, VELVET).box(sx * (W - 0.035), 1.12, z + e * 0.19, 0.028, 0.03, 0.07, BRASS);
+      for (const z of [-H + 0.04, -0.9, -0.3, 0.3, 0.9, H - 0.04]) b.box(sx * W, 0.72, z, 0.055, 0.64, 0.07, PANEL2).box(sx * (W - 0.03), 0.72, z, 0.008, 0.62, 0.016, BRASS);
+      for (const z of [-1.18, -0.6, 0, 0.6, 1.18]) for (const e of [-1, 1]) b.box(sx * (W - 0.035), 0.98, z + e * 0.2, 0.02, 0.36, 0.06, VELVET).box(sx * (W - 0.035), 1.12, z + e * 0.2, 0.028, 0.03, 0.07, BRASS);
       // 긴 의자 (창을 등지고 마주 앉음)
       b.box(sx * 0.33, LOW, 0, 0.18, 0.12, H * 1.7, WOODD).box(sx * 0.32, 0.42, 0, 0.21, 0.06, H * 1.7, VELVET).box(sx * 0.415, 0.48, 0, 0.045, 0.22, H * 1.7, VELVET2);
-      for (let z = -0.75; z <= 0.76; z += 0.25) b.box(sx * 0.39, 0.57, z, 0.012, 0.022, 0.022, BRASS);
-      for (const z of [-0.9, -0.3, 0.3, 0.9]) b.box(sx * 0.32, 0.48, z, 0.22, 0.07, 0.03, WOOD);   // 팔걸이
+      for (let z = -1.2; z <= 1.21; z += 0.3) b.box(sx * 0.39, 0.57, z, 0.012, 0.022, 0.022, BRASS);
+      for (const z of [-1.2, -0.6, 0, 0.6, 1.2]) b.box(sx * 0.32, 0.48, z, 0.22, 0.07, 0.03, WOOD);   // 팔걸이
       b.box(sx * 0.3, 1.27, 0, 0.14, 0.018, H * 1.7, BRASS);   // 선반
     }
     b.box(-0.3, 1.288, -0.35, 0.12, 0.05, 0.2, WOODL).box(0.3, 1.288, 0.42, 0.11, 0.06, 0.16, PANEL2);   // 선반 위 짐
@@ -359,7 +359,7 @@ export function machineModels() {
     }
     b.box(0, 1.5, 0, 0.94, 0.03, H * 2, CEIL);   // 천장
     for (const x of [-0.3, 0, 0.3]) b.box(x, 1.492, 0, 0.025, 0.012, H * 2, WOODL);
-    for (const z of [-0.55, 0.15, 0.75]) { b.box(0, 1.47, z, 0.12, 0.025, 0.12, BRASS); b.P(8).box(0, 1.44, z, 0.075, 0.035, 0.075, LAMP).P(0); }
+    for (const z of [-0.9, 0, 0.9]) { b.box(0, 1.47, z, 0.12, 0.025, 0.12, BRASS); b.P(8).box(0, 1.44, z, 0.075, 0.035, 0.075, LAMP).P(0); }
     b.box(0, 1.53, 0, 1.02, 0.06, H * 2 + 0.14, BLK).box(0, 1.59, 0, 0.8, 0.06, H * 2 + 0.08, BLK).box(0, 1.65, 0, 0.46, 0.05, H * 2, STEELD);   // 지붕
     M.coach = b.done();
   }

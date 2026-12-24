@@ -3,7 +3,7 @@ import { FACTORY } from '../shared/data.js';
 import { solveGroup, factoryGroup, cellKey, DIRS, beltOuts, cellMap, onBeltLine } from '../shared/factory.js';
 import { parcelOrigin, nodeAtTile, buildingAt, tileAt, T } from '../shared/world.js';
 import { machineModels, MACHINE_KEYS, CROP_KEYS, RAIL_KEYS } from './machines.js';
-import { trainAt, carAt, lineWith, CAR_BACK } from '../shared/rail.js';
+import { trainAt, carAt, coachAt, lineWith, CAR_BACK } from '../shared/rail.js';
 import { lines } from './trainride.js';
 import { fieldGrowth } from '../shared/factory.js';
 import { FARM } from '../shared/data.js';
@@ -144,7 +144,7 @@ export class FxView {
     for (const line of this.lines || []) {
       const tr = trainAt(line, now() / 1000);
       if (!tr) continue;
-      const coach = carAt(line, tr, CAR_BACK.coach);
+      const coach = coachAt(line, tr);
       // 내가 탄 기차는 어느 쪽을 보든 늘 그린다
       if (!(mine && lineWith([line], mine)) && !inView(tr.x, tr.y) && !inView(coach.x, coach.y)) continue;
       const tc = col(line.stations[0].st.i), lgy = groundH(tr.x, tr.y), loc = carAt(line, tr, 0);

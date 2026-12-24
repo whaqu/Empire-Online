@@ -1,7 +1,7 @@
 // 철도 화물: '보내기' 역 땅 창고 → '받기' 역 땅 창고. 기차 한 바퀴(T초)에 RAIL.cap 개씩.
 // 주기 저장 없음: 철도에 걸린 땅을 누가 건드릴 때(railSettle) 지난 시간만큼 한꺼번에 옮긴다.
 import { RAIL, RES, PLAYER } from '../public/shared/data.js';
-import { railNet, trainAt, lineWith, stopStation } from '../public/shared/rail.js';
+import { railNet, trainAt, lineWith, stopStation, SEATS } from '../public/shared/rail.js';
 import { posAt, freeNear } from '../public/shared/world.js';
 import { storeCap } from '../public/shared/factory.js';
 
@@ -27,11 +27,28 @@ export const rail = {
     this.settleGather(p, conn, now);
     this.dismount(p, now);
     conn.att.tr = st;
+    conn.att.seat = null;
     conn.saveAtt();
     this.broadcast({ t: 'pl', p: this.pubPlayer(p.id) });
   },
   c_alight(p, m, now, conn) {
     if (!this.leaveTrain(p, conn, now)) return '기차가 역에 섰을 때 내릴 수 있어요.';
+  },
+  // 자리에 앉기(k = 자리 번호) / 일어서기(k = null). 걸어 다니는 것은 화면에서만
+  c_seat(p, m, now, conn) {
+    const tr = conn.att.tr;
+    if (!tr) return;
+    const k = m.k === null ? null : m.k;
+    if (k !== null && !(Number.isInteger(k) && SEATS[k])) return;
+    if ((conn.att.seat ?? null) === k) return;
+    if (k !== null) {
+      const line = this.lineNow(tr);
+      if (!line) return;
+      for (const [pid, c] of this.online) if (pid !== p.id && c.att.tr && c.att.seat === k && lineWith(this.railLines, c.att.tr) === line) return '다른 사람이 앉은 자리예요.';
+    }
+    conn.att.seat = k;
+    conn.saveAtt();
+    this.broadcast({ t: 'pl', p: this.pubPlayer(p.id) });
   },
   // 내려놓기. force(접속 끊김·선로 없어짐)면 달리는 중에도 가장 가까운 역에
   leaveTrain(p, conn, now, force = false) {
@@ -47,6 +64,7 @@ export const rail = {
     at = at || tr;
     const q = freeNear(at.x + 0.5, at.y + 0.5);
     conn.att.tr = null;
+    conn.att.seat = null;
     conn.att.mv = { fx: q.x, fy: q.y, tx: q.x, ty: q.y, t0: now, sp: PLAYER.speed };
     conn.att.rp = [q.x, q.y];
     conn.saveAtt();

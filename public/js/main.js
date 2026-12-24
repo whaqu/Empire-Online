@@ -1,5 +1,6 @@
 // Empire Online 클라이언트 진입점
-import { rideView, trainTick } from './trainride.js';
+import { rideView, riderSpot, walkCar, trainTick, inCar } from './trainride.js';
+import { SEATS } from '../shared/rail.js';
 import './nozoom.js';
 import { layoutUI, overlaps } from './layout.js';
 import { WORLD, PLAYER, USAGE, BUILD_MOVE } from '../shared/data.js';
@@ -255,7 +256,7 @@ function steer(t) {
   if (!me || !me.mv) return;
   let d = wantedDir();
   const tn = now();
-  if (me.tr) { self = null; sentDir = null; S.self = null; return; }   // 기차 타는 중
+  if (me.tr) { self = null; sentDir = null; S.self = null; walkCar(ui, d === null ? null : dirVec(d), dt); return; }   // 기차 타는 중: 객차 안에서 걷기
   if (me.mv.sh && posAt(me.mv, tn).moving) { self = null; sentDir = null; S.self = null; return; }   // 배 타고 가는 중
   if (self && me.mv !== self.mv) self = null;   // 서버가 자리를 바로잡았거나 순간이동 → 거기서부터
   const p = self || posAt(me.mv, tn);
@@ -446,12 +447,19 @@ function fpFrame(dt, ts) {
   const e = fp.k * fp.k * (3 - 2 * fp.k);
   let px = me.sx, pz = me.sy, eyeY = groundH(px, pz) + 1.62 * WALKIN.scale;
   if (ride) {
-    const h = Math.PI - ride.ang;   // 가는 방향. 모퉁이에선 부드럽게 함께 돈다
-    if (fp.head === null || fp.head === undefined) { fp.head = h; fp.yaw = h; fp.pitch = -0.14; }
-    const turn = Math.atan2(Math.sin(h - fp.head), Math.cos(h - fp.head)) * Math.min(1, dt * 5);
-    fp.head += turn; fp.yaw += turn;
-    px = ride.x - Math.sin(fp.head) * 0.78; pz = ride.y + Math.cos(fp.head) * 0.78;
-    eyeY = groundH(ride.x, ride.y) + 0.06 + 1.02;
+    const h = Math.PI - ride.ang;   // 가는 방향. 기차가 돌면 함께 돈다
+    if (fp.head === null || fp.head === undefined) { fp.head = h; fp.yaw = h; fp.pitch = -0.14; fp.seat = null; }
+    fp.yaw += Math.atan2(Math.sin(h - fp.head), Math.cos(h - fp.head));
+    fp.head = h;
+    if (me.seat != null) { inCar.x = 0; inCar.z = SEATS[me.seat].z; }
+    const at = riderSpot(me);
+    // 막 앉았으면 맞은편 창을 바라본다
+    if (fp.seat !== (me.seat ?? null)) {
+      fp.seat = me.seat ?? null;
+      if (at.sit) { fp.yaw = Math.atan2(Math.sin(at.rot), -Math.cos(at.rot)); fp.pitch = -0.08; }
+    }
+    px = at.x; pz = at.y;
+    eyeY = groundH(ride.x, ride.y) + 0.06 + (at.sit ? 0.92 : 1.14);
   }
   const cp = Math.cos(fp.pitch);
   const fe = [px, eyeY, pz], ft = [px + Math.sin(fp.yaw) * cp, eyeY + Math.sin(fp.pitch), pz - Math.cos(fp.yaw) * cp];

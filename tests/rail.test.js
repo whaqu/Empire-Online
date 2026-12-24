@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as W from '../public/shared/world.js';
 import { RAIL } from '../public/shared/data.js';
-import { railNet, lineWith, stopStation } from '../public/shared/rail.js';
+import { railNet, lineWith, stopStation, carToWorld, worldToCar } from '../public/shared/rail.js';
 import { setup } from './helpers.js';
 
 test('철도: 선로·역 두 개면 기차가 다니고, 보내기 역 창고 → 받기 역 창고', () => {
@@ -89,4 +89,43 @@ test('기차 타기: 역에 섰을 때 타고 내린다, 타는 중엔 못 걷�
   game.close(a.conn, clock.now);
   assert.equal(a.conn.att.tr, null);
   assert.ok([st, far].some((s) => Math.hypot(p.x - s.x - 0.5, p.y - s.y - 0.5) < 4));
+});
+
+test('기차 자리: 앉고 일어서기, 같은 자리는 한 사람만, 내리면 풀림', () => {
+  const t = setup(); const { game, join, teleport, clock } = t;
+  const a = join('앉는이'), b = join('옆사람');
+  let pi = 0; while (!(W.parcelInfo(pi).buyable && !W.parcelInfo(pi).res) || game.parcels.has(pi)) pi++;
+  const o = W.parcelOrigin(pi);
+  let row = -1;
+  for (let y = 0; y < 8 && row < 0; y++) { let ok = true; for (let x = 0; x < 8; x++) if (!W.walkable(o.x + x + 0.5, o.y + y + 0.5)) ok = false; if (ok) row = y; }
+  game.parcels.set(pi, { o: 'p:' + a.p.id, b: [null, null, null, null], fx: { m: [[0, row, 'station', 0, 'load', clock.now], ...[1, 2, 3, 4, 5, 6].map((x) => [x, row, 'rail', 0]), [7, row, 'station', 0, 'unload', clock.now]], st: {}, t: clock.now } });
+  const st = { x: o.x, y: o.y + row };
+  const line = lineWith(railNet(game.parcels), st);
+  a.send({ t: 'seat', k: 0 });
+  assert.equal(a.conn.att.seat ?? null, null, '안 탔으면 못 앉음');
+  let n = 0; while (stopStation(line, clock.now / 1000)?.x !== st.x && n++ < 400) clock.advance(500);
+  for (const q of [a, b]) { teleport(q, st.x + 0.5, st.y + 0.5); q.send({ t: 'board', x: st.x, y: st.y }); assert.ok(q.conn.att.tr, q.conn.errs().join('/')); }
+  clock.advance(1100);
+  a.send({ t: 'seat', k: 2 });
+  assert.equal(a.conn.att.seat, 2);
+  assert.equal(b.conn.last('pl').p.seat, 2, '다른 사람에게도 보임');
+  b.send({ t: 'seat', k: 2 });
+  assert.match(b.conn.errs().at(-1), /앉은 자리/);
+  b.send({ t: 'seat', k: 99 });
+  assert.equal(b.conn.att.seat ?? null, null);
+  clock.advance(1100);
+  a.send({ t: 'seat', k: null });
+  assert.equal(a.conn.att.seat, null);
+  b.send({ t: 'seat', k: 2 });
+  assert.equal(b.conn.att.seat, 2);
+  n = 0; while (!stopStation(line, clock.now / 1000) && n++ < 400) clock.advance(500);
+  b.send({ t: 'alight' });
+  assert.equal(b.conn.att.seat, null);
+  assert.equal(a.conn.last('pl').p.seat, null);
+});
+
+test('객차 좌표: 세상 ↔ 객차 변환이 서로 맞다', () => {
+  const car = { x: 10, y: 20, ang: 0.7 };
+  const w = carToWorld(car, 0.3, -0.9), q = worldToCar(car, w.x - car.x, w.y - car.y);
+  assert.ok(Math.abs(q.x - 0.3) < 1e-9 && Math.abs(q.z + 0.9) < 1e-9);
 });

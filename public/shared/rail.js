@@ -75,7 +75,19 @@ export function trainAt(line, t) {
 }
 
 // ---------- 사람 타기 ----------
-export const CAR_BACK = { coach: 2.1, wagon: 3.9 };   // 기관차에서 뒤로 몇 칸
+export const CAR_BACK = { coach: 2.55, wagon: 4.8 };   // 기관차에서 뒤로 몇 칸
+// 객차 안 (객차 기준 좌표: x 옆, z 앞뒤): 긴 의자 자리 8개, 걸어 다니는 통로
+export const COACH = { half: 1.5, aisleX: 0.15, aisleZ: 1.27, walk: 1.3 };
+export const SEATS = [-1, 1].flatMap((s) => [-0.9, -0.3, 0.3, 0.9].map((z) => ({ x: s * 0.31, z })));
+// 객차: 앞뒤 바퀴 자리를 이은 방향 → 모퉁이를 부드럽게 돈다
+export function coachAt(line, tr) {
+  const c = carAt(line, tr, CAR_BACK.coach), a = carAt(line, tr, CAR_BACK.coach - 1), b = carAt(line, tr, CAR_BACK.coach + 1);
+  const dx = a.x - b.x, dy = a.y - b.y;
+  return Math.hypot(dx, dy) > 0.3 ? { ...c, ang: Math.atan2(dx, dy) } : c;
+}
+// 객차 좌표 ↔ 세상 좌표
+export const carToWorld = (car, x, z) => ({ x: car.x + x * Math.cos(car.ang) + z * Math.sin(car.ang), y: car.y - x * Math.sin(car.ang) + z * Math.cos(car.ang) });
+export const worldToCar = (car, dx, dy) => ({ x: dx * Math.cos(car.ang) - dy * Math.sin(car.ang), z: dx * Math.sin(car.ang) + dy * Math.cos(car.ang) });
 // 그 역(세상 칸 {x,y})이 있는, 기차가 다니는 노선
 export const lineWith = (lines, st) => lines.find((l) => l.T && l.stations.some((s) => s.x === st.x && s.y === st.y));
 // 기관차가 back 칸 앞서 갈 때 그 뒤 칸(객차·화차)의 자리와 방향. tr = trainAt 결과

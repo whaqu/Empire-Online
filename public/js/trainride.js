@@ -1,6 +1,6 @@
 // 🚂 사람이 타는 기차 (브라우저): 노선 캐시, 탄 사람 자리, 타기·내리기 버튼, 역에 서면 저절로 타고 내리기.
 import { RAIL } from '../shared/data.js';
-import { railNet, trainAt, carAt, lineWith, stopStation, arriveIn, CAR_BACK } from '../shared/rail.js';
+import { railNet, trainAt, coachAt, lineWith, stopStation, arriveIn, SEATS, COACH, worldToCar, carToWorld } from '../shared/rail.js';
 import { S, now } from './state.js';
 
 let ver = -1, cache = [];
@@ -14,7 +14,43 @@ export function rideView(st) {
   const line = lineWith(lines(), st);
   if (!line) return null;
   const tr = trainAt(line, now() / 1000);
-  return { ...carAt(line, tr, CAR_BACK.coach), line, stop: tr.stop };
+  return { ...coachAt(line, tr), line, stop: tr.stop };
+}
+
+// ---------- 객차 안: 걸어 다니기 · 앉기 ----------
+export const inCar = { x: 0, z: -0.9 };   // 객차 좌표에서 내 자리 (걸을 때)
+let standAsk = 0;
+// 방향 입력(세상 방향 [dx,dz], 없으면 null)만큼 통로를 걷는다. 앉아 있으면 먼저 일어선다
+export function walkCar(ui, dir, dt) {
+  const p = me(), v = p && p.tr && rideView(p.tr);
+  if (!v || !dir) return;
+  if (p.seat != null) { if (performance.now() - standAsk > 1000) { standAsk = performance.now(); ui.send({ t: 'seat', k: null }); } return; }
+  const d = worldToCar(v, dir[0], dir[1]), k = COACH.walk * dt;
+  inCar.x = Math.max(-COACH.aisleX, Math.min(COACH.aisleX, inCar.x + d.x * k));
+  inCar.z = Math.max(-COACH.aisleZ, Math.min(COACH.aisleZ, inCar.z + d.z * k));
+}
+// 객차 안 사람의 자리: 앉았으면 의자, 아니면 (나는) 걷던 곳 / (남은) 통로 한 곳
+export function riderSpot(p) {
+  const v = rideView(p.tr);
+  if (!v) return null;
+  const seat = p.seat != null ? SEATS[p.seat] : null;
+  let h = 0; for (const c of String(p.id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const at = seat || (p.id === S.you ? inCar : { x: ((h % 3) - 1) * 0.08, z: ((h >> 3) % 9) * 0.26 - 1.04 });
+  const w = carToWorld(v, at.x, at.z);
+  // 앉으면 등받이를 뒤로 하고 가운데를 본다
+  return { car: v, x: w.x, y: w.y, sit: !!seat, rot: seat ? v.ang - Math.sign(seat.x) * Math.PI / 2 : v.ang };
+}
+// 가장 가까운 빈 자리
+function freeSeat() {
+  const p = me(), line = lineWith(lines(), p.tr);
+  const taken = new Set();
+  for (const q of S.players.values()) if (q.id !== S.you && q.tr && q.seat != null && lineWith(lines(), q.tr) === line) taken.add(q.seat);
+  let best = null, bd = Infinity;
+  SEATS.forEach((s, k) => {
+    const d = Math.abs(s.z - inCar.z) + Math.abs(s.x - inCar.x) * 0.2;
+    if (!taken.has(k) && d < bd) { bd = d; best = k; }
+  });
+  return best;
 }
 function nearStation(pos) {
   let best = null, bd = RAIL.reach;
@@ -33,6 +69,8 @@ export function trainActions(ui, add) {
     const v = rideView(p.tr), at = v && stopStation(v.line, now() / 1000);
     if (at) add('alight', '🚉', '내리기', () => ui.send({ t: 'alight' }), '역에 섰어요');
     else add('alight', '🚉', ui.trainOff ? '다음 역에서 내려요' : '다음 역에서 내리기', () => { ui.trainOff = !ui.trainOff; }, ui.trainOff ? '누르면 취소' : '');
+    if (p.seat != null) add('stand', '🧍', '일어서기', () => ui.send({ t: 'seat', k: null }), '움직여도 일어나요');
+    else { const k = freeSeat(); if (k !== null) add('sit', '💺', '자리에 앉기', () => ui.send({ t: 'seat', k })); }
     return true;
   }
   const near = p && nearStation(ui.myPos());
@@ -58,6 +96,7 @@ export function trainTick(ui) {
     return;
   }
   ui.trainOff = false; ui.trainLeft = false;
+  inCar.x = 0; inCar.z = -0.9;   // 다음에 타면 뒷문 쪽에서
   const w = ui.trainWait;
   if (!w) return;
   const line = lineWith(lines(), w), pos = ui.myPos();
