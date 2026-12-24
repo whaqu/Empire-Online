@@ -505,15 +505,19 @@ export class Scene {
       r.add(m.arrow, x, gy + 2.6 + Math.abs(Math.sin(t * 3.2)) * 0.5, y, t * 1.5, 1, 0.82, 0.25, 1);
     }
     // 선택 표시 (지형을 따라감)
-    const sk = this.selected ? this.selected.parcel + '_' + this.selected.slot + '_' + this.visKey : '';
+    const sk = (this.selected ? this.selected.parcel + '_' + this.selected.slot + '_' + this.visKey : '') + (this.excList ? 'x' + this.excList.join() : '');
     if (sk !== this.selKey) {
       this.selKey = sk;
       if (this.selMesh) { r.free(this.selMesh); this.selMesh = null; }
-      if (this.selected) {
-        const { parcel, slot } = this.selected;
-        const o = parcelOrigin(parcel);
-        const segs = square(o.x, o.y, 8, [1, 1, 1], 0.05);
-        if (slot != null) { const c = slotCenter(parcel, slot); segs.push(...square(c.x - 1.85, c.y - 1.85, 3.7, [1, 0.85, 0.35])); }
+      if (this.selected || this.excList) {
+        const segs = [];
+        if (this.selected) {
+          const { parcel, slot } = this.selected;
+          const o = parcelOrigin(parcel);
+          segs.push(...square(o.x, o.y, 8, [1, 1, 1], 0.05));
+          if (slot != null) { const c = slotCenter(parcel, slot); segs.push(...square(c.x - 1.85, c.y - 1.85, 3.7, [1, 0.85, 0.35])); }
+        }
+        for (const i of this.excList || []) { const o = parcelOrigin(i); segs.push(...square(o.x + 0.2, o.y + 0.2, 7.6, [1, 0.25, 0.2], 0.08)); }   // 🚜 치울 땅
         this.selMesh = r.mesh(stripGeo(segs, 0.16, 0.09), 1); r.single(this.selMesh);
       }
     }

@@ -4,6 +4,7 @@
 // store: { put(key, obj), del(key) }   — 변경분만 쓴다
 // conn : { send(obj), att, saveAtt(), close(code, reason) }
 //        att 는 연결에 붙어 다니는 작은 상태(이동·채집). 동면 후에도 살아남는다.
+import { excavator } from './excavator.js';
 import { perms } from './perms.js';
 import { fill } from './fill.js';
 import { bmove } from './bmove.js';
@@ -452,7 +453,7 @@ export class Game {
     return { id: pid, name: p.name, n: p.nation, mv: c ? c.att.mv : null, g: c && c.att.g ? c.att.g.node : null, in: !!(c && c.att.in), tr: (c && c.att.tr) || null, seat: c && c.att.tr ? c.att.seat ?? null : null, ...(p.mount ? { rk: p.ride } : {}), ...(p.ai ? { ai: 1 } : {}) };
   }
   me(p) {
-    return { t: 'me', bp: p.bp || {}, id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null, sl: this.slaveOf(p), rest: Math.round(p.rest || 0), rd: this.rideInfo(p, this.now || Date.now()), nor: p.noRide ? 1 : 0 };
+    return { t: 'me', bp: p.bp || {}, id: p.id, name: p.name, gold: p.gold, bag: p.bag, fame: p.fame, n: p.nation, xp: p.xp || 0, lv: p.lv || 1, bl: p.bagLv || 0, boat: p.boat ? 1 : 0, cap: this.capOf(p, this.now || Date.now()), q: p.q || 0, qn: p.qn || 0, home: p.home || null, sl: this.slaveOf(p), rest: Math.round(p.rest || 0), rd: this.rideInfo(p, this.now || Date.now()), nor: p.noRide ? 1 : 0, exc: p.exc ? 1 : 0 };
   }
 
   // ---------- 성장: 경험치·레벨·퀘스트 ----------
@@ -2060,4 +2061,4 @@ export class Game {
 export { bagCount };
 
 // 나라 시장·땅 분양 기능 붙이기
-Object.assign(Game.prototype, perms, fill, bmove, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port, palace);
+Object.assign(Game.prototype, perms, fill, bmove, gifts, natMarket, residents, freeBuild, stall, landRes, factory, war, ai, farm, rail, island, plant, fair, defend, slave, ride, port, palace, excavator);

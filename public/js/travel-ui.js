@@ -1,8 +1,28 @@
 // 🐎⛴ 교통 화면: 행동 바(마차 상인·항구), 말 타기/먹이 버튼, 배 도착 알리기. 판정은 서버(ride.js·port.js).
-import { RIDE, HORSE, PORT, RES, PLAYER } from '../shared/data.js';
+import { RIDE, HORSE, PORT, RES, PLAYER, EXCAVATOR } from '../shared/data.js';
+import { excPlan } from '../shared/excavator.js';
 import { posAt, parcelIndex } from '../shared/world.js';
 import { MERCHANT, harborList, restedStamina } from '../shared/travel.js';
-import { S, now, myNation } from './state.js';
+import { S, now, myNation, myCan } from './state.js';
+
+// 🚜 서 있는 땅에서 굴착기를 쓰면 치워질 것
+function planHere(p) {
+  const n = myNation(), mine = (v) => v.o === 'p:' + S.you || (!!n && v.o === 'n:' + n.id && myCan('land'));
+  return excPlan(S.parcels, parcelIndex(p.x, p.y), mine, (id) => !!(S.nodes.get(id) || {}).g);
+}
+function excActions(add, ui, p) {
+  if (!S.me.exc) { ui.excArm = null; return; }
+  const here = parcelIndex(p.x, p.y), plan = planHere(p);
+  if (ui.excArm && (ui.excArm.i !== here || !plan.ids.length)) ui.excArm = null;   // 자리를 옮기면 취소
+  if (!plan.ids.length) return;
+  const sub = `땅 ${plan.list.length}곳 · 나무 ${plan.tree} · 바위 ${plan.rock}`;
+  if (!ui.excArm) add('exc', '🚜', '굴착기 쓰기', () => { ui.excArm = { i: here, list: plan.list }; }, sub);
+  else {
+    ui.excArm.list = plan.list;
+    add('excgo', '✅', '빨간 테두리 안 치우기', () => { ui.send({ t: 'excuse', i: here }); ui.excArm = null; }, sub + ' · 되돌릴 수 없어요');
+    add('excno', '✖', '취소', () => { ui.excArm = null; });
+  }
+}
 
 const cost = (def) => [`국고 ${def.gold}골드`, ...Object.entries(def.res).map(([k, v]) => `${RES[k].name} ${v}`)].join(' · ');
 
@@ -11,7 +31,9 @@ export function travelActions(add, ui, p) {
   if (Math.hypot(p.x - MERCHANT.x, p.y - MERCHANT.y) <= PLAYER.interactRange) {
     if (!rd) add('horse', '🐎', '말 사기', () => ui.send({ t: 'horsebuy', k: 'horse' }), `마차 상인 · ${RIDE.horse.cost}골드`);
     else if (rd.k === 'horse') add('cart', '🛞', '마차 사기', () => ui.send({ t: 'horsebuy', k: 'cart' }), `마차 상인 · ${RIDE.cart.cost}골드 · 더 멀리`);
+    if (!S.me.exc) add('excbuy', '🚜', '굴착기 빌리기', () => ui.send({ t: 'excbuy' }), `1회용 · ${EXCAVATOR.cost}골드 · 땅 ${EXCAVATOR.parcels}곳 나무·바위 치움`);
   }
+  excActions(add, ui, p);
   harborList().forEach((h, k) => {
     const lv = S.ports[k] || 0, atIsle = Math.hypot(p.x - h.isle.x, p.y - h.isle.y), atMain = Math.hypot(p.x - h.main.x, p.y - h.main.y);
     if (lv && (atIsle <= 5 || atMain <= 5)) add('sail', '⛴', atIsle <= 5 ? '육지로 가기' : `${h.name}로 가기`, () => ui.send({ t: 'sail', k }), `${PORT.levels[lv - 1].name} 타기`);

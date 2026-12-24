@@ -1,5 +1,5 @@
 // 배포할 때마다 바꾼다: 서버와 브라우저 버전이 다르면 브라우저가 한 번 새로고침해서 새 화면을 받는다.
-export const VERSION = '2026-12-24b';
+export const VERSION = '2026-12-24c';
 
 // Empire Online — 모든 수치는 이 파일 한 곳에서 관리한다.
 // 서버와 클라이언트가 같은 파일을 쓴다.
@@ -569,6 +569,8 @@ export const ISLAND_RULE = {
   annexRate: 2 / 3,
 };
 // 🐎 마차 상인(마을 동쪽)에서 사는 탈것. speed = 걷기 대비 배율, stamina = 달릴 수 있는 거리(타일), restSec = 빈 체력이 다 차는 시간
+// 🚜 1회용 다목적 굴착기 (마차 상인에게서 빌림): 내 땅 parcels 곳의 나무·바위를 없앤다
+export const EXCAVATOR = { cost: 1000, parcels: 4 };
 export const RIDE = {
   horse: { name: '말', cost: 800, speed: 1.8, stamina: 500, restSec: 180 },
   cart: { name: '마차', cost: 1500, speed: 1.6, stamina: 1500, restSec: 360 },   // 말이 있어야 산다
